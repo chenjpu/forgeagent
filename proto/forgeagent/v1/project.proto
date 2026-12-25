@@ -33,6 +33,14 @@ message Triggers {
   bool reply_without_mention = 9;
 }
 
+// PermissionRule is one ordered tool permission rule for the project's agent
+// sessions (OpenCode action/resource/effect, effect is allow or deny).
+message PermissionRule {
+  string action = 1;
+  string resource = 2;
+  string effect = 3;
+}
+
 message Project {
   string id = 1;
   string name = 2;
@@ -50,6 +58,11 @@ message Project {
   bool token_set = 14;
   bool bot_token_set = 15;
   bool webhook_secret_set = 16;
+  // workdir overrides the workspace checkout directory inside the worker's
+  // workspace_root (default: project id). Absolute paths are used as-is.
+  string workdir = 17;
+  // permissions override worker-level tool rules for this project.
+  repeated PermissionRule permissions = 18;
 }
 
 message ListProjectsRequest {}

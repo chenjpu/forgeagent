@@ -165,28 +165,55 @@ func truncate(s string, n int) string {
 	return s[:n] + "..."
 }
 
+// SessionOptions describes a new OpenCode session. Directory optionally pins
+// the session location to an absolute project workspace path; empty keeps the
+// OpenCode server default. Empty Permissions falls back to DefaultPermissions
+// (deny all tools).
+type SessionOptions struct {
+	Title       string
+	Agent       string
+	Directory   string
+	Metadata    map[string]any
+	Permissions []PermissionRule
+}
+
 // CreateSession creates an independent root OpenCode session (no parentID)
 // using the client's default agent.
 func (c *Client) CreateSession(ctx context.Context, title string, metadata map[string]any, permissions []PermissionRule) (string, error) {
-	return c.CreateSessionWithAgent(ctx, title, c.agent, metadata, permissions)
+	return c.CreateSessionWithOptions(ctx, SessionOptions{Title: title, Metadata: metadata, Permissions: permissions})
 }
 
 // CreateSessionWithAgent is CreateSession with an explicit agent override.
 // An empty agent falls back to the client default.
 func (c *Client) CreateSessionWithAgent(ctx context.Context, title, agent string, metadata map[string]any, permissions []PermissionRule) (string, error) {
+	return c.CreateSessionWithOptions(ctx, SessionOptions{Title: title, Agent: agent, Metadata: metadata, Permissions: permissions})
+}
+
+// CreateSessionWithOptions creates an independent root OpenCode session with
+// an optional working directory (location.directory) and tool permissions.
+func (c *Client) CreateSessionWithOptions(ctx context.Context, opts SessionOptions) (string, error) {
+	permissions := opts.Permissions
 	if len(permissions) == 0 {
 		permissions = DefaultPermissions()
 	}
 	body := map[string]any{
-		"title":       title,
-		"metadata":    metadata,
+		"title":       opts.Title,
+		"metadata":    opts.Metadata,
 		"permissions": permissions,
 	}
-	if strings.TrimSpace(agent) == "" {
+	agent := strings.TrimSpace(opts.Agent)
+	if agent == "" {
 		agent = c.agent
 	}
 	if agent != "" {
 		body["agent"] = agent
+	}
+	if dir := strings.TrimSpace(opts.Directory); dir != "" {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return "", fmt.Errorf("resolve session directory: %w", err)
+		}
+		body["location"] = map[string]any{"directory": abs}
 	}
 	var resp struct {
 		Data struct {
@@ -233,7 +260,7 @@ func (c *Client) DeleteSession(ctx context.Context, sessionID string) error {
 // LatestAssistantText returns the newest assistant text in the session's
 // recent messages. The v2 message list is newest-first.
 func (c *Client) LatestAssistantText(ctx context.Context, sessionID string) (string, error) {
-	path := "/api/session/" + url.PathEscape(sessionID) + "/message?limit=20"
+	path := "/api/session/" + url.PathEscape(sessionID) + "/message?limit=20&order=desc&type=assistant"
 	var resp struct {
 		Data []struct {
 			ID      string `json:"id"`

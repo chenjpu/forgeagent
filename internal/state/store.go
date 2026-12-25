@@ -26,6 +26,10 @@ type ResourceState struct {
 	UpdatedAt     string `json:"updated_at,omitempty"`
 	LastCommentID int64  `json:"last_comment_id,omitempty"`
 	Deliveries    int    `json:"deliveries,omitempty"`
+	// SessionPolicy fingerprints the workspace directory, agent and effective
+	// tool permissions the current session was created with. When the desired
+	// policy changes the worker recreates the session.
+	SessionPolicy string `json:"session_policy,omitempty"`
 }
 
 // PendingEvent is one received but not yet completed event. Seq is a

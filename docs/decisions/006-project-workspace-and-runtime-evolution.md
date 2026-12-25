@@ -2,10 +2,10 @@
 id: 6
 title: "项目工作区与 Agent Runtime 适配器作为演进边界"
 area: architecture
-status: active
+status: amended
 tags: [workspace, workdir, clone, runtime, adapter, codex, opencode, permissions]
 related: [1, 2]
-changed_by: []
+changed_by: [8]
 code: [internal/worker/config.go, internal/worker/supervisor.go, internal/opencode/client.go]
 tests: [internal/worker/config_test.go, internal/worker/supervisor_test.go]
 ---

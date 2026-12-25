@@ -129,6 +129,68 @@ func (x *Triggers) GetReplyWithoutMention() bool {
 	return false
 }
 
+// PermissionRule is one ordered tool permission rule for the project's agent
+// sessions (OpenCode action/resource/effect, effect is allow or deny).
+type PermissionRule struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Action        string                 `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
+	Resource      string                 `protobuf:"bytes,2,opt,name=resource,proto3" json:"resource,omitempty"`
+	Effect        string                 `protobuf:"bytes,3,opt,name=effect,proto3" json:"effect,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PermissionRule) Reset() {
+	*x = PermissionRule{}
+	mi := &file_forgeagent_v1_project_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PermissionRule) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PermissionRule) ProtoMessage() {}
+
+func (x *PermissionRule) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_project_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PermissionRule.ProtoReflect.Descriptor instead.
+func (*PermissionRule) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *PermissionRule) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *PermissionRule) GetResource() string {
+	if x != nil {
+		return x.Resource
+	}
+	return ""
+}
+
+func (x *PermissionRule) GetEffect() string {
+	if x != nil {
+		return x.Effect
+	}
+	return ""
+}
+
 type Project struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Id               string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -147,13 +209,18 @@ type Project struct {
 	TokenSet         bool                   `protobuf:"varint,14,opt,name=token_set,json=tokenSet,proto3" json:"token_set,omitempty"`
 	BotTokenSet      bool                   `protobuf:"varint,15,opt,name=bot_token_set,json=botTokenSet,proto3" json:"bot_token_set,omitempty"`
 	WebhookSecretSet bool                   `protobuf:"varint,16,opt,name=webhook_secret_set,json=webhookSecretSet,proto3" json:"webhook_secret_set,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// workdir overrides the workspace checkout directory inside the worker's
+	// workspace_root (default: project id). Absolute paths are used as-is.
+	Workdir string `protobuf:"bytes,17,opt,name=workdir,proto3" json:"workdir,omitempty"`
+	// permissions override worker-level tool rules for this project.
+	Permissions   []*PermissionRule `protobuf:"bytes,18,rep,name=permissions,proto3" json:"permissions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Project) Reset() {
 	*x = Project{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[1]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -165,7 +232,7 @@ func (x *Project) String() string {
 func (*Project) ProtoMessage() {}
 
 func (x *Project) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[1]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -178,7 +245,7 @@ func (x *Project) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Project.ProtoReflect.Descriptor instead.
 func (*Project) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{1}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Project) GetId() string {
@@ -293,6 +360,20 @@ func (x *Project) GetWebhookSecretSet() bool {
 	return false
 }
 
+func (x *Project) GetWorkdir() string {
+	if x != nil {
+		return x.Workdir
+	}
+	return ""
+}
+
+func (x *Project) GetPermissions() []*PermissionRule {
+	if x != nil {
+		return x.Permissions
+	}
+	return nil
+}
+
 type ListProjectsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -301,7 +382,7 @@ type ListProjectsRequest struct {
 
 func (x *ListProjectsRequest) Reset() {
 	*x = ListProjectsRequest{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[2]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -313,7 +394,7 @@ func (x *ListProjectsRequest) String() string {
 func (*ListProjectsRequest) ProtoMessage() {}
 
 func (x *ListProjectsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[2]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -326,7 +407,7 @@ func (x *ListProjectsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProjectsRequest.ProtoReflect.Descriptor instead.
 func (*ListProjectsRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{2}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{3}
 }
 
 type ListProjectsResponse struct {
@@ -340,7 +421,7 @@ type ListProjectsResponse struct {
 
 func (x *ListProjectsResponse) Reset() {
 	*x = ListProjectsResponse{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[3]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -352,7 +433,7 @@ func (x *ListProjectsResponse) String() string {
 func (*ListProjectsResponse) ProtoMessage() {}
 
 func (x *ListProjectsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[3]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -365,7 +446,7 @@ func (x *ListProjectsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProjectsResponse.ProtoReflect.Descriptor instead.
 func (*ListProjectsResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{3}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListProjectsResponse) GetRevision() int64 {
@@ -398,7 +479,7 @@ type GetProjectRequest struct {
 
 func (x *GetProjectRequest) Reset() {
 	*x = GetProjectRequest{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[4]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -410,7 +491,7 @@ func (x *GetProjectRequest) String() string {
 func (*GetProjectRequest) ProtoMessage() {}
 
 func (x *GetProjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[4]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -423,7 +504,7 @@ func (x *GetProjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProjectRequest.ProtoReflect.Descriptor instead.
 func (*GetProjectRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{4}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetProjectRequest) GetId() string {
@@ -442,7 +523,7 @@ type GetProjectResponse struct {
 
 func (x *GetProjectResponse) Reset() {
 	*x = GetProjectResponse{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[5]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -454,7 +535,7 @@ func (x *GetProjectResponse) String() string {
 func (*GetProjectResponse) ProtoMessage() {}
 
 func (x *GetProjectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[5]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -467,7 +548,7 @@ func (x *GetProjectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProjectResponse.ProtoReflect.Descriptor instead.
 func (*GetProjectResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{5}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetProjectResponse) GetProject() *Project {
@@ -486,7 +567,7 @@ type PutProjectRequest struct {
 
 func (x *PutProjectRequest) Reset() {
 	*x = PutProjectRequest{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[6]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -498,7 +579,7 @@ func (x *PutProjectRequest) String() string {
 func (*PutProjectRequest) ProtoMessage() {}
 
 func (x *PutProjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[6]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -511,7 +592,7 @@ func (x *PutProjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutProjectRequest.ProtoReflect.Descriptor instead.
 func (*PutProjectRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{6}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *PutProjectRequest) GetProject() *Project {
@@ -532,7 +613,7 @@ type PutProjectResponse struct {
 
 func (x *PutProjectResponse) Reset() {
 	*x = PutProjectResponse{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[7]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -544,7 +625,7 @@ func (x *PutProjectResponse) String() string {
 func (*PutProjectResponse) ProtoMessage() {}
 
 func (x *PutProjectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[7]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -557,7 +638,7 @@ func (x *PutProjectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutProjectResponse.ProtoReflect.Descriptor instead.
 func (*PutProjectResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{7}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *PutProjectResponse) GetProject() *Project {
@@ -591,7 +672,7 @@ type DeleteProjectRequest struct {
 
 func (x *DeleteProjectRequest) Reset() {
 	*x = DeleteProjectRequest{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[8]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -603,7 +684,7 @@ func (x *DeleteProjectRequest) String() string {
 func (*DeleteProjectRequest) ProtoMessage() {}
 
 func (x *DeleteProjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[8]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -616,7 +697,7 @@ func (x *DeleteProjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteProjectRequest.ProtoReflect.Descriptor instead.
 func (*DeleteProjectRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{8}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *DeleteProjectRequest) GetId() string {
@@ -645,7 +726,7 @@ type DeleteProjectResponse struct {
 
 func (x *DeleteProjectResponse) Reset() {
 	*x = DeleteProjectResponse{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[9]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -657,7 +738,7 @@ func (x *DeleteProjectResponse) String() string {
 func (*DeleteProjectResponse) ProtoMessage() {}
 
 func (x *DeleteProjectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[9]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -670,7 +751,7 @@ func (x *DeleteProjectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteProjectResponse.ProtoReflect.Descriptor instead.
 func (*DeleteProjectResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{9}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DeleteProjectResponse) GetDeleted() string {
@@ -710,7 +791,7 @@ type CheckBotRequest struct {
 
 func (x *CheckBotRequest) Reset() {
 	*x = CheckBotRequest{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[10]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -722,7 +803,7 @@ func (x *CheckBotRequest) String() string {
 func (*CheckBotRequest) ProtoMessage() {}
 
 func (x *CheckBotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[10]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -735,7 +816,7 @@ func (x *CheckBotRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckBotRequest.ProtoReflect.Descriptor instead.
 func (*CheckBotRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{10}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CheckBotRequest) GetId() string {
@@ -760,7 +841,7 @@ type CheckBotResponse struct {
 
 func (x *CheckBotResponse) Reset() {
 	*x = CheckBotResponse{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[11]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -772,7 +853,7 @@ func (x *CheckBotResponse) String() string {
 func (*CheckBotResponse) ProtoMessage() {}
 
 func (x *CheckBotResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[11]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -785,7 +866,7 @@ func (x *CheckBotResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckBotResponse.ProtoReflect.Descriptor instead.
 func (*CheckBotResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{11}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CheckBotResponse) GetProject() string {
@@ -852,7 +933,7 @@ type Hook struct {
 
 func (x *Hook) Reset() {
 	*x = Hook{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[12]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -864,7 +945,7 @@ func (x *Hook) String() string {
 func (*Hook) ProtoMessage() {}
 
 func (x *Hook) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[12]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -877,7 +958,7 @@ func (x *Hook) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Hook.ProtoReflect.Descriptor instead.
 func (*Hook) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{12}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Hook) GetId() int64 {
@@ -938,7 +1019,7 @@ type GetWebhookRequest struct {
 
 func (x *GetWebhookRequest) Reset() {
 	*x = GetWebhookRequest{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[13]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -950,7 +1031,7 @@ func (x *GetWebhookRequest) String() string {
 func (*GetWebhookRequest) ProtoMessage() {}
 
 func (x *GetWebhookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[13]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -963,7 +1044,7 @@ func (x *GetWebhookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWebhookRequest.ProtoReflect.Descriptor instead.
 func (*GetWebhookRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{13}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetWebhookRequest) GetId() string {
@@ -986,7 +1067,7 @@ type GetWebhookResponse struct {
 
 func (x *GetWebhookResponse) Reset() {
 	*x = GetWebhookResponse{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[14]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -998,7 +1079,7 @@ func (x *GetWebhookResponse) String() string {
 func (*GetWebhookResponse) ProtoMessage() {}
 
 func (x *GetWebhookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[14]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1011,7 +1092,7 @@ func (x *GetWebhookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWebhookResponse.ProtoReflect.Descriptor instead.
 func (*GetWebhookResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{14}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetWebhookResponse) GetProject() string {
@@ -1060,7 +1141,7 @@ type RegisterWebhookRequest struct {
 
 func (x *RegisterWebhookRequest) Reset() {
 	*x = RegisterWebhookRequest{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[15]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1072,7 +1153,7 @@ func (x *RegisterWebhookRequest) String() string {
 func (*RegisterWebhookRequest) ProtoMessage() {}
 
 func (x *RegisterWebhookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[15]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1085,7 +1166,7 @@ func (x *RegisterWebhookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterWebhookRequest.ProtoReflect.Descriptor instead.
 func (*RegisterWebhookRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{15}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RegisterWebhookRequest) GetId() string {
@@ -1121,7 +1202,7 @@ type RegisterWebhookResponse struct {
 
 func (x *RegisterWebhookResponse) Reset() {
 	*x = RegisterWebhookResponse{}
-	mi := &file_forgeagent_v1_project_proto_msgTypes[16]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1133,7 +1214,7 @@ func (x *RegisterWebhookResponse) String() string {
 func (*RegisterWebhookResponse) ProtoMessage() {}
 
 func (x *RegisterWebhookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_project_proto_msgTypes[16]
+	mi := &file_forgeagent_v1_project_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1146,7 +1227,7 @@ func (x *RegisterWebhookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterWebhookResponse.ProtoReflect.Descriptor instead.
 func (*RegisterWebhookResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{16}
+	return file_forgeagent_v1_project_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RegisterWebhookResponse) GetAction() string {
@@ -1196,7 +1277,11 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\x15reply_without_mention\x18\t \x01(\bR\x13replyWithoutMention\x1a?\n" +
 	"\x11LabelPromptsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x84\x04\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\\\n" +
+	"\x0ePermissionRule\x12\x16\n" +
+	"\x06action\x18\x01 \x01(\tR\x06action\x12\x1a\n" +
+	"\bresource\x18\x02 \x01(\tR\bresource\x12\x16\n" +
+	"\x06effect\x18\x03 \x01(\tR\x06effect\"\xdf\x04\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -1214,7 +1299,9 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\btriggers\x18\r \x01(\v2\x17.forgeagent.v1.TriggersR\btriggers\x12\x1b\n" +
 	"\ttoken_set\x18\x0e \x01(\bR\btokenSet\x12\"\n" +
 	"\rbot_token_set\x18\x0f \x01(\bR\vbotTokenSet\x12,\n" +
-	"\x12webhook_secret_set\x18\x10 \x01(\bR\x10webhookSecretSet\"\x15\n" +
+	"\x12webhook_secret_set\x18\x10 \x01(\bR\x10webhookSecretSet\x12\x18\n" +
+	"\aworkdir\x18\x11 \x01(\tR\aworkdir\x12?\n" +
+	"\vpermissions\x18\x12 \x03(\v2\x1d.forgeagent.v1.PermissionRuleR\vpermissions\"\x15\n" +
 	"\x13ListProjectsRequest\"\x85\x01\n" +
 	"\x14ListProjectsResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x03R\brevision\x12\x1d\n" +
@@ -1309,55 +1396,57 @@ func file_forgeagent_v1_project_proto_rawDescGZIP() []byte {
 	return file_forgeagent_v1_project_proto_rawDescData
 }
 
-var file_forgeagent_v1_project_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_forgeagent_v1_project_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_forgeagent_v1_project_proto_goTypes = []any{
 	(*Triggers)(nil),                // 0: forgeagent.v1.Triggers
-	(*Project)(nil),                 // 1: forgeagent.v1.Project
-	(*ListProjectsRequest)(nil),     // 2: forgeagent.v1.ListProjectsRequest
-	(*ListProjectsResponse)(nil),    // 3: forgeagent.v1.ListProjectsResponse
-	(*GetProjectRequest)(nil),       // 4: forgeagent.v1.GetProjectRequest
-	(*GetProjectResponse)(nil),      // 5: forgeagent.v1.GetProjectResponse
-	(*PutProjectRequest)(nil),       // 6: forgeagent.v1.PutProjectRequest
-	(*PutProjectResponse)(nil),      // 7: forgeagent.v1.PutProjectResponse
-	(*DeleteProjectRequest)(nil),    // 8: forgeagent.v1.DeleteProjectRequest
-	(*DeleteProjectResponse)(nil),   // 9: forgeagent.v1.DeleteProjectResponse
-	(*CheckBotRequest)(nil),         // 10: forgeagent.v1.CheckBotRequest
-	(*CheckBotResponse)(nil),        // 11: forgeagent.v1.CheckBotResponse
-	(*Hook)(nil),                    // 12: forgeagent.v1.Hook
-	(*GetWebhookRequest)(nil),       // 13: forgeagent.v1.GetWebhookRequest
-	(*GetWebhookResponse)(nil),      // 14: forgeagent.v1.GetWebhookResponse
-	(*RegisterWebhookRequest)(nil),  // 15: forgeagent.v1.RegisterWebhookRequest
-	(*RegisterWebhookResponse)(nil), // 16: forgeagent.v1.RegisterWebhookResponse
-	nil,                             // 17: forgeagent.v1.Triggers.LabelPromptsEntry
+	(*PermissionRule)(nil),          // 1: forgeagent.v1.PermissionRule
+	(*Project)(nil),                 // 2: forgeagent.v1.Project
+	(*ListProjectsRequest)(nil),     // 3: forgeagent.v1.ListProjectsRequest
+	(*ListProjectsResponse)(nil),    // 4: forgeagent.v1.ListProjectsResponse
+	(*GetProjectRequest)(nil),       // 5: forgeagent.v1.GetProjectRequest
+	(*GetProjectResponse)(nil),      // 6: forgeagent.v1.GetProjectResponse
+	(*PutProjectRequest)(nil),       // 7: forgeagent.v1.PutProjectRequest
+	(*PutProjectResponse)(nil),      // 8: forgeagent.v1.PutProjectResponse
+	(*DeleteProjectRequest)(nil),    // 9: forgeagent.v1.DeleteProjectRequest
+	(*DeleteProjectResponse)(nil),   // 10: forgeagent.v1.DeleteProjectResponse
+	(*CheckBotRequest)(nil),         // 11: forgeagent.v1.CheckBotRequest
+	(*CheckBotResponse)(nil),        // 12: forgeagent.v1.CheckBotResponse
+	(*Hook)(nil),                    // 13: forgeagent.v1.Hook
+	(*GetWebhookRequest)(nil),       // 14: forgeagent.v1.GetWebhookRequest
+	(*GetWebhookResponse)(nil),      // 15: forgeagent.v1.GetWebhookResponse
+	(*RegisterWebhookRequest)(nil),  // 16: forgeagent.v1.RegisterWebhookRequest
+	(*RegisterWebhookResponse)(nil), // 17: forgeagent.v1.RegisterWebhookResponse
+	nil,                             // 18: forgeagent.v1.Triggers.LabelPromptsEntry
 }
 var file_forgeagent_v1_project_proto_depIdxs = []int32{
-	17, // 0: forgeagent.v1.Triggers.label_prompts:type_name -> forgeagent.v1.Triggers.LabelPromptsEntry
+	18, // 0: forgeagent.v1.Triggers.label_prompts:type_name -> forgeagent.v1.Triggers.LabelPromptsEntry
 	0,  // 1: forgeagent.v1.Project.triggers:type_name -> forgeagent.v1.Triggers
-	1,  // 2: forgeagent.v1.ListProjectsResponse.projects:type_name -> forgeagent.v1.Project
-	1,  // 3: forgeagent.v1.GetProjectResponse.project:type_name -> forgeagent.v1.Project
-	1,  // 4: forgeagent.v1.PutProjectRequest.project:type_name -> forgeagent.v1.Project
-	1,  // 5: forgeagent.v1.PutProjectResponse.project:type_name -> forgeagent.v1.Project
-	12, // 6: forgeagent.v1.GetWebhookResponse.hooks:type_name -> forgeagent.v1.Hook
-	12, // 7: forgeagent.v1.RegisterWebhookResponse.hook:type_name -> forgeagent.v1.Hook
-	2,  // 8: forgeagent.v1.ProjectService.ListProjects:input_type -> forgeagent.v1.ListProjectsRequest
-	4,  // 9: forgeagent.v1.ProjectService.GetProject:input_type -> forgeagent.v1.GetProjectRequest
-	6,  // 10: forgeagent.v1.ProjectService.PutProject:input_type -> forgeagent.v1.PutProjectRequest
-	8,  // 11: forgeagent.v1.ProjectService.DeleteProject:input_type -> forgeagent.v1.DeleteProjectRequest
-	10, // 12: forgeagent.v1.ProjectService.CheckBot:input_type -> forgeagent.v1.CheckBotRequest
-	13, // 13: forgeagent.v1.WebhookService.GetWebhook:input_type -> forgeagent.v1.GetWebhookRequest
-	15, // 14: forgeagent.v1.WebhookService.RegisterWebhook:input_type -> forgeagent.v1.RegisterWebhookRequest
-	3,  // 15: forgeagent.v1.ProjectService.ListProjects:output_type -> forgeagent.v1.ListProjectsResponse
-	5,  // 16: forgeagent.v1.ProjectService.GetProject:output_type -> forgeagent.v1.GetProjectResponse
-	7,  // 17: forgeagent.v1.ProjectService.PutProject:output_type -> forgeagent.v1.PutProjectResponse
-	9,  // 18: forgeagent.v1.ProjectService.DeleteProject:output_type -> forgeagent.v1.DeleteProjectResponse
-	11, // 19: forgeagent.v1.ProjectService.CheckBot:output_type -> forgeagent.v1.CheckBotResponse
-	14, // 20: forgeagent.v1.WebhookService.GetWebhook:output_type -> forgeagent.v1.GetWebhookResponse
-	16, // 21: forgeagent.v1.WebhookService.RegisterWebhook:output_type -> forgeagent.v1.RegisterWebhookResponse
-	15, // [15:22] is the sub-list for method output_type
-	8,  // [8:15] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	1,  // 2: forgeagent.v1.Project.permissions:type_name -> forgeagent.v1.PermissionRule
+	2,  // 3: forgeagent.v1.ListProjectsResponse.projects:type_name -> forgeagent.v1.Project
+	2,  // 4: forgeagent.v1.GetProjectResponse.project:type_name -> forgeagent.v1.Project
+	2,  // 5: forgeagent.v1.PutProjectRequest.project:type_name -> forgeagent.v1.Project
+	2,  // 6: forgeagent.v1.PutProjectResponse.project:type_name -> forgeagent.v1.Project
+	13, // 7: forgeagent.v1.GetWebhookResponse.hooks:type_name -> forgeagent.v1.Hook
+	13, // 8: forgeagent.v1.RegisterWebhookResponse.hook:type_name -> forgeagent.v1.Hook
+	3,  // 9: forgeagent.v1.ProjectService.ListProjects:input_type -> forgeagent.v1.ListProjectsRequest
+	5,  // 10: forgeagent.v1.ProjectService.GetProject:input_type -> forgeagent.v1.GetProjectRequest
+	7,  // 11: forgeagent.v1.ProjectService.PutProject:input_type -> forgeagent.v1.PutProjectRequest
+	9,  // 12: forgeagent.v1.ProjectService.DeleteProject:input_type -> forgeagent.v1.DeleteProjectRequest
+	11, // 13: forgeagent.v1.ProjectService.CheckBot:input_type -> forgeagent.v1.CheckBotRequest
+	14, // 14: forgeagent.v1.WebhookService.GetWebhook:input_type -> forgeagent.v1.GetWebhookRequest
+	16, // 15: forgeagent.v1.WebhookService.RegisterWebhook:input_type -> forgeagent.v1.RegisterWebhookRequest
+	4,  // 16: forgeagent.v1.ProjectService.ListProjects:output_type -> forgeagent.v1.ListProjectsResponse
+	6,  // 17: forgeagent.v1.ProjectService.GetProject:output_type -> forgeagent.v1.GetProjectResponse
+	8,  // 18: forgeagent.v1.ProjectService.PutProject:output_type -> forgeagent.v1.PutProjectResponse
+	10, // 19: forgeagent.v1.ProjectService.DeleteProject:output_type -> forgeagent.v1.DeleteProjectResponse
+	12, // 20: forgeagent.v1.ProjectService.CheckBot:output_type -> forgeagent.v1.CheckBotResponse
+	15, // 21: forgeagent.v1.WebhookService.GetWebhook:output_type -> forgeagent.v1.GetWebhookResponse
+	17, // 22: forgeagent.v1.WebhookService.RegisterWebhook:output_type -> forgeagent.v1.RegisterWebhookResponse
+	16, // [16:23] is the sub-list for method output_type
+	9,  // [9:16] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_forgeagent_v1_project_proto_init() }
@@ -1371,7 +1460,7 @@ func file_forgeagent_v1_project_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_forgeagent_v1_project_proto_rawDesc), len(file_forgeagent_v1_project_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

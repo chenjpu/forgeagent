@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -203,5 +204,53 @@ func TestParseConfigBotAccountCredentials(t *testing.T) {
 	bad := `{"opencode":{"url":"http://127.0.0.1:28894","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"truthy","bot_token_env":"TEST_MISSING_BOT_ENV"}]}`
 	if _, err := ParseConfig([]byte(bad)); err == nil {
 		t.Fatal("expected empty bot_token_env to be rejected")
+	}
+}
+
+func TestParseConfigWorkspaceAndPermissions(t *testing.T) {
+	raw := `{
+		"workspace_root": "  ./var/workspaces  ",
+		"opencode": {"url": "http://127.0.0.1:28894", "password": "pw",
+			"permissions": [{"action": "*", "resource": "*", "effect": "DENY"}, {"action": "read", "resource": "*", "effect": "allow"}]},
+		"projects": [{
+			"id": "demo", "gitea_url": "https://g", "repo": "o/r", "token": "t",
+			"workdir": "team/repo",
+			"permissions": [{"action": "edit", "resource": "*", "effect": "allow"}]
+		}]
+	}`
+	cfg, err := ParseConfig([]byte(raw))
+	if err != nil {
+		t.Fatalf("ParseConfig: %v", err)
+	}
+	if !filepath.IsAbs(cfg.WorkspaceRootPath()) || filepath.Base(cfg.WorkspaceRootPath()) != "workspaces" {
+		t.Fatalf("workspace root = %q", cfg.WorkspaceRootPath())
+	}
+	if len(cfg.OpenCode.Permissions) != 2 || cfg.OpenCode.Permissions[0].Effect != "deny" {
+		t.Fatalf("opencode permissions = %+v", cfg.OpenCode.Permissions)
+	}
+	p := cfg.Projects[0]
+	if p.Workdir != "team/repo" || len(p.Permissions) != 1 || p.Permissions[0].Action != "edit" {
+		t.Fatalf("project workspace config = %+v", p)
+	}
+
+	withoutRoot := `{
+		"opencode": {"url": "http://127.0.0.1:28894", "password": "pw"},
+		"projects": [{"id": "demo", "gitea_url": "https://g", "repo": "o/r", "token": "t", "workdir": "rel"}]
+	}`
+	if _, err := ParseConfig([]byte(withoutRoot)); err == nil {
+		t.Fatal("expected relative workdir without workspace_root to be rejected")
+	}
+	cases := map[string]string{
+		"dotdot workdir": `{"workspace_root":"./ws","opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t","workdir":"../escape"}]}`,
+		"ask project":    `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t","permissions":[{"action":"shell","resource":"*","effect":"ask"}]}]}`,
+		"ask global":     `{"opencode":{"url":"http://127.0.0.1:1","password":"pw","permissions":[{"action":"shell","resource":"*","effect":"ask"}]},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t"}]}`,
+		"bad effect":     `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t","permissions":[{"action":"shell","resource":"*","effect":"grant"}]}]}`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseConfig([]byte(body)); err == nil {
+				t.Fatal("expected config error")
+			}
+		})
 	}
 }
