@@ -22,13 +22,15 @@ func TestJournalInflightAndDLQLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// All nine buckets exist with the configured TTLs for the new journals.
+	// All buckets exist with the configured TTLs for the new journals/accounts.
 	for _, tc := range []struct {
 		bucket string
 		ttl    time.Duration
 	}{
 		{prefix + "_inflight", 3 * time.Hour},
 		{prefix + "_dlq", 2 * time.Hour},
+		{prefix + "_users", 0},
+		{prefix + "_sessions", 7 * 24 * time.Hour},
 	} {
 		st, err := js.KeyValue(tc.bucket)
 		if err != nil {

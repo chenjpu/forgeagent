@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +21,7 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 
 	"github.com/chenjpu/forgeagent/gen/forgeagent/v1/forgeagentv1connect"
+	"github.com/chenjpu/forgeagent/internal/auth"
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
 	"github.com/chenjpu/forgeagent/internal/settings"
@@ -60,13 +60,17 @@ func NewServer(cfg *Config, backend Backend, pub Publisher, logger *log.Logger) 
 	if logger == nil {
 		logger = log.New(io.Discard, "", 0)
 	}
-	return &Server{
+	s := &Server{
 		cfg:     cfg,
 		backend: backend,
 		pub:     pub,
 		logger:  logger,
 		now:     func() time.Time { return time.Now().UTC() },
-	}, nil
+	}
+	if err := s.ensureBootstrapOwner(); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 func (s *Server) logf(format string, args ...any) { s.logger.Printf(format, args...) }
@@ -100,17 +104,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, out any) error {
 	return nil
 }
 
-func (s *Server) authorized(r *http.Request) bool {
-	user, pass, ok := r.BasicAuth()
-	if !ok {
-		return false
-	}
-	uOK := subtle.ConstantTimeCompare([]byte(user), []byte(s.cfg.AdminUser)) == 1
-	pOK := subtle.ConstantTimeCompare([]byte(pass), []byte(s.cfg.adminPassword)) == 1
-	return uOK && pOK
-}
-
-// Handler returns the authenticated HTTP handler (UI + JSON API).
+// Handler returns the authenticated HTTP handler (UI + Connect + legacy REST).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
@@ -148,6 +142,8 @@ func (s *Server) Handler() http.Handler {
 	forgeagentv1connect.RegisterWorkerServiceHandler(connectServer, connectSvc)
 	forgeagentv1connect.RegisterStateServiceHandler(connectServer, connectSvc)
 	forgeagentv1connect.RegisterReplyServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterAuthServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterUserServiceHandler(connectServer, connectSvc)
 	connecthttp.Mount(mux, connectServer)
 
 	// Optional React static SPA hosting: when web_dir points at the Vite build
@@ -155,17 +151,18 @@ func (s *Server) Handler() http.Handler {
 	// In production Nginx/object storage can serve the same dist externally.
 	if s.cfg.WebDir != "" {
 		mux.Handle("GET /assets/", http.FileServer(http.Dir(s.cfg.WebDir)))
-		for _, route := range []string{"/login", "/projects", "/deliveries", "/sessions", "/replies", "/dlq"} {
+		for _, route := range []string{"/login", "/projects", "/deliveries", "/sessions", "/replies", "/dlq", "/users"} {
 			mux.HandleFunc("GET "+route, s.handleUI)
 		}
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || s.isPublicSPA(r.URL.Path) {
+		if r.URL.Path == "/healthz" || s.isPublicSPA(r.URL.Path) || isPublicConnectPath(r.URL.Path) {
 			mux.ServeHTTP(w, r)
 			return
 		}
-		if !s.authorized(r) {
+		principal, ok := s.authenticate(r)
+		if !ok {
 			if strings.HasPrefix(r.URL.Path, "/forgeagent.v1.") {
 				writeJSON(w, http.StatusUnauthorized, map[string]string{
 					"code": "unauthenticated", "message": "authentication required",
@@ -176,7 +173,11 @@ func (s *Server) Handler() http.Handler {
 			}
 			return
 		}
-		mux.ServeHTTP(w, r)
+		if strings.HasPrefix(r.URL.Path, "/api/") && !restAllowed(principal.Role, r.Method, r.URL.Path) {
+			writeError(w, http.StatusForbidden, "insufficient permissions")
+			return
+		}
+		mux.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), principal)))
 	})
 }
 
@@ -191,7 +192,7 @@ func (s *Server) isPublicSPA(path string) bool {
 	if path == "/" || strings.HasPrefix(path, "/assets/") {
 		return true
 	}
-	for _, route := range []string{"/login", "/projects", "/deliveries", "/sessions", "/replies", "/dlq"} {
+	for _, route := range []string{"/login", "/projects", "/deliveries", "/sessions", "/replies", "/dlq", "/users"} {
 		if path == route {
 			return true
 		}

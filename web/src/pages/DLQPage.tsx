@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
-import { overviewQueryKey } from "../features/auth/hooks";
+import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { dlqClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import type { DLQRecord } from "../gen/forgeagent/v1/delivery_pb";
@@ -13,6 +13,9 @@ export function DLQPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
+  const me = useMe();
+  const role = me.data?.user?.role ?? "viewer";
+  const canOperator = role === "owner" || role === "admin" || role === "operator";
   const dlq = useQuery({
     queryKey: ["dlq"],
     queryFn: () => dlqClient.listDLQ({ limit: 200 }),
@@ -118,6 +121,7 @@ export function DLQPage() {
                         <Button
                           size="small"
                           icon={<PlayCircleOutlined />}
+                          disabled={!canOperator}
                           loading={replay.isPending}
                           onClick={() => replay.mutate(r.id)}
                         >
@@ -127,6 +131,7 @@ export function DLQPage() {
                           size="small"
                           danger
                           icon={<DeleteOutlined />}
+                          disabled={!canOperator}
                           loading={remove.isPending}
                           onClick={() => confirmDelete(r.id)}
                         >

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
-import { overviewQueryKey } from "../features/auth/hooks";
+import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { eventClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import type { HookEvent } from "../gen/forgeagent/v1/delivery_pb";
@@ -19,6 +19,9 @@ export function DeliveriesPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
+  const me = useMe();
+  const role = me.data?.user?.role ?? "viewer";
+  const canOperator = role === "owner" || role === "admin" || role === "operator";
   const events = useQuery({
     queryKey: ["events"],
     queryFn: () => eventClient.listEvents({ limit: 200 }),
@@ -101,7 +104,7 @@ export function DeliveriesPage() {
                     <Button
                       size="small"
                       icon={<PlayCircleOutlined />}
-                      disabled={!ev.project || !ev.domain || !ev.number}
+                      disabled={!canOperator || !ev.project || !ev.domain || !ev.number}
                       loading={replay.isPending}
                       onClick={() => replay.mutate(ev)}
                     >

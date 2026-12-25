@@ -12,6 +12,7 @@ import (
 
 	v1 "github.com/chenjpu/forgeagent/gen/forgeagent/v1"
 	"github.com/chenjpu/forgeagent/gen/forgeagent/v1/forgeagentv1connect"
+	"github.com/chenjpu/forgeagent/internal/auth"
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
 	"github.com/chenjpu/forgeagent/internal/settings"
@@ -212,7 +213,10 @@ func (h *connectService) Health(_ context.Context, _ *v1.HealthRequest) (*v1.Hea
 	return &v1.HealthResponse{Status: "ok", Version: version.Version}, nil
 }
 
-func (h *connectService) GetOverview(_ context.Context, _ *v1.GetOverviewRequest) (*v1.GetOverviewResponse, error) {
+func (h *connectService) GetOverview(ctx context.Context, _ *v1.GetOverviewRequest) (*v1.GetOverviewResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
+		return nil, err
+	}
 	s := h.s
 	doc, _, err := s.loadDoc()
 	if err != nil {
@@ -264,7 +268,10 @@ func (h *connectService) GetOverview(_ context.Context, _ *v1.GetOverviewRequest
 
 // ---- ProjectService ----
 
-func (h *connectService) ListProjects(_ context.Context, _ *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error) {
+func (h *connectService) ListProjects(ctx context.Context, _ *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
+		return nil, err
+	}
 	doc, _, err := h.s.loadDoc()
 	if err != nil {
 		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
@@ -285,7 +292,10 @@ func sortProjects(list []*v1.Project) {
 	}
 }
 
-func (h *connectService) GetProject(_ context.Context, req *v1.GetProjectRequest) (*v1.GetProjectResponse, error) {
+func (h *connectService) GetProject(ctx context.Context, req *v1.GetProjectRequest) (*v1.GetProjectResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
+		return nil, err
+	}
 	id := strings.TrimSpace(req.GetId())
 	doc, _, err := h.s.loadDoc()
 	if err != nil {
@@ -298,7 +308,10 @@ func (h *connectService) GetProject(_ context.Context, req *v1.GetProjectRequest
 	return &v1.GetProjectResponse{Project: protoProjectView(doc.Projects[idx])}, nil
 }
 
-func (h *connectService) PutProject(_ context.Context, req *v1.PutProjectRequest) (*v1.PutProjectResponse, error) {
+func (h *connectService) PutProject(ctx context.Context, req *v1.PutProjectRequest) (*v1.PutProjectResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleAdmin); err != nil {
+		return nil, err
+	}
 	s := h.s
 	in := settingsProjectFromProto(req.GetProject())
 	id := strings.TrimSpace(in.ID)
@@ -354,7 +367,10 @@ func (h *connectService) PutProject(_ context.Context, req *v1.PutProjectRequest
 	return &v1.PutProjectResponse{Project: protoProjectView(in), Revision: saved.Revision, UpdatedAt: saved.UpdatedAt}, nil
 }
 
-func (h *connectService) DeleteProject(_ context.Context, req *v1.DeleteProjectRequest) (*v1.DeleteProjectResponse, error) {
+func (h *connectService) DeleteProject(ctx context.Context, req *v1.DeleteProjectRequest) (*v1.DeleteProjectResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleOwner); err != nil {
+		return nil, err
+	}
 	s := h.s
 	id := strings.TrimSpace(req.GetId())
 	s.setupMu.Lock()
@@ -387,6 +403,9 @@ func (h *connectService) DeleteProject(_ context.Context, req *v1.DeleteProjectR
 }
 
 func (h *connectService) CheckBot(ctx context.Context, req *v1.CheckBotRequest) (*v1.CheckBotResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleOperator); err != nil {
+		return nil, err
+	}
 	s := h.s
 	id := strings.TrimSpace(req.GetId())
 	doc, _, err := s.loadDoc()
@@ -443,6 +462,9 @@ func (s *Server) projectByID(id string) (settings.Project, bool, error) {
 }
 
 func (h *connectService) GetWebhook(ctx context.Context, req *v1.GetWebhookRequest) (*v1.GetWebhookResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
+		return nil, err
+	}
 	s := h.s
 	p, found, err := s.projectByID(req.GetId())
 	if err != nil {
@@ -475,6 +497,9 @@ func (h *connectService) GetWebhook(ctx context.Context, req *v1.GetWebhookReque
 }
 
 func (h *connectService) RegisterWebhook(ctx context.Context, req *v1.RegisterWebhookRequest) (*v1.RegisterWebhookResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleAdmin); err != nil {
+		return nil, err
+	}
 	s := h.s
 	p, found, err := s.projectByID(req.GetId())
 	if err != nil {
@@ -530,7 +555,10 @@ func (h *connectService) RegisterWebhook(ctx context.Context, req *v1.RegisterWe
 
 // ---- EventService ----
 
-func (h *connectService) ListEvents(_ context.Context, req *v1.ListEventsRequest) (*v1.ListEventsResponse, error) {
+func (h *connectService) ListEvents(ctx context.Context, req *v1.ListEventsRequest) (*v1.ListEventsResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
+		return nil, err
+	}
 	events, err := h.s.backend.ListEvents(clampLimit(req.GetLimit(), 100, 500))
 	if err != nil {
 		h.s.logf("control: list events failed: %v", err)
@@ -544,6 +572,9 @@ func (h *connectService) ListEvents(_ context.Context, req *v1.ListEventsRequest
 }
 
 func (h *connectService) ReplayEvent(ctx context.Context, req *v1.ReplayEventRequest) (*v1.ReplayEventResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleOperator); err != nil {
+		return nil, err
+	}
 	s := h.s
 	projectID := strings.TrimSpace(req.GetProject())
 	domain := strings.TrimSpace(req.GetDomain())
@@ -619,7 +650,10 @@ func (h *connectService) ReplayEvent(ctx context.Context, req *v1.ReplayEventReq
 
 // ---- DLQService ----
 
-func (h *connectService) ListDLQ(_ context.Context, req *v1.ListDLQRequest) (*v1.ListDLQResponse, error) {
+func (h *connectService) ListDLQ(ctx context.Context, req *v1.ListDLQRequest) (*v1.ListDLQResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
+		return nil, err
+	}
 	b, ok := h.s.dlqBackend()
 	if !ok {
 		return &v1.ListDLQResponse{Supported: false}, nil
@@ -636,7 +670,10 @@ func (h *connectService) ListDLQ(_ context.Context, req *v1.ListDLQRequest) (*v1
 	return resp, nil
 }
 
-func (h *connectService) GetDLQ(_ context.Context, req *v1.GetDLQRequest) (*v1.GetDLQResponse, error) {
+func (h *connectService) GetDLQ(ctx context.Context, req *v1.GetDLQRequest) (*v1.GetDLQResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
+		return nil, err
+	}
 	id := strings.TrimSpace(req.GetId())
 	if id == "" {
 		return nil, connectErr(connect.CodeInvalidArgument, "dead-letter id is required")
@@ -656,7 +693,10 @@ func (h *connectService) GetDLQ(_ context.Context, req *v1.GetDLQRequest) (*v1.G
 	return &v1.GetDLQResponse{Record: protoDLQRecord(rec)}, nil
 }
 
-func (h *connectService) DeleteDLQ(_ context.Context, req *v1.DeleteDLQRequest) (*v1.DeleteDLQResponse, error) {
+func (h *connectService) DeleteDLQ(ctx context.Context, req *v1.DeleteDLQRequest) (*v1.DeleteDLQResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleOperator); err != nil {
+		return nil, err
+	}
 	id := strings.TrimSpace(req.GetId())
 	if id == "" {
 		return nil, connectErr(connect.CodeInvalidArgument, "dead-letter id is required")
@@ -674,6 +714,9 @@ func (h *connectService) DeleteDLQ(_ context.Context, req *v1.DeleteDLQRequest) 
 }
 
 func (h *connectService) ReplayDLQ(ctx context.Context, req *v1.ReplayDLQRequest) (*v1.ReplayDLQResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleOperator); err != nil {
+		return nil, err
+	}
 	s := h.s
 	id := strings.TrimSpace(req.GetId())
 	if id == "" {
@@ -763,7 +806,10 @@ func (h *connectService) ReplayDLQ(ctx context.Context, req *v1.ReplayDLQRequest
 
 // ---- WorkerService ----
 
-func (h *connectService) ListWorkers(_ context.Context, _ *v1.ListWorkersRequest) (*v1.ListWorkersResponse, error) {
+func (h *connectService) ListWorkers(ctx context.Context, _ *v1.ListWorkersRequest) (*v1.ListWorkersResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
+		return nil, err
+	}
 	workers, err := h.s.backend.ListWorkers(h.s.now())
 	if err != nil {
 		h.s.logf("control: list workers failed: %v", err)
@@ -781,7 +827,10 @@ func (h *connectService) ListWorkers(_ context.Context, _ *v1.ListWorkersRequest
 	return resp, nil
 }
 
-func (h *connectService) DeleteWorker(_ context.Context, req *v1.DeleteWorkerRequest) (*v1.DeleteWorkerResponse, error) {
+func (h *connectService) DeleteWorker(ctx context.Context, req *v1.DeleteWorkerRequest) (*v1.DeleteWorkerResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleOperator); err != nil {
+		return nil, err
+	}
 	id := strings.TrimSpace(req.GetId())
 	if id == "" {
 		return nil, connectErr(connect.CodeInvalidArgument, "worker id is required")
@@ -794,7 +843,10 @@ func (h *connectService) DeleteWorker(_ context.Context, req *v1.DeleteWorkerReq
 
 // ---- StateService ----
 
-func (h *connectService) GetState(_ context.Context, _ *v1.GetStateRequest) (*v1.GetStateResponse, error) {
+func (h *connectService) GetState(ctx context.Context, _ *v1.GetStateRequest) (*v1.GetStateResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
+		return nil, err
+	}
 	s := h.s
 	resources, err := s.backend.Resources()
 	if err != nil {
@@ -840,7 +892,10 @@ func (h *connectService) GetState(_ context.Context, _ *v1.GetStateRequest) (*v1
 	return resp, nil
 }
 
-func (h *connectService) ResetSession(_ context.Context, req *v1.ResetSessionRequest) (*v1.ResetSessionResponse, error) {
+func (h *connectService) ResetSession(ctx context.Context, req *v1.ResetSessionRequest) (*v1.ResetSessionResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleOperator); err != nil {
+		return nil, err
+	}
 	key := strings.TrimSpace(req.GetKey())
 	if key == "" {
 		if strings.TrimSpace(req.GetProject()) == "" || strings.TrimSpace(req.GetDomain()) == "" || req.GetNumber() <= 0 {
@@ -861,7 +916,10 @@ func (h *connectService) ResetSession(_ context.Context, req *v1.ResetSessionReq
 
 // ---- ReplyService ----
 
-func (h *connectService) ListReplies(_ context.Context, req *v1.ListRepliesRequest) (*v1.ListRepliesResponse, error) {
+func (h *connectService) ListReplies(ctx context.Context, req *v1.ListRepliesRequest) (*v1.ListRepliesResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
+		return nil, err
+	}
 	replies, err := h.s.backend.ListReplies(clampLimit(req.GetLimit(), 50, 500))
 	if err != nil {
 		h.s.logf("control: list replies failed: %v", err)

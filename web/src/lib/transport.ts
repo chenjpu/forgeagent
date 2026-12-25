@@ -1,6 +1,6 @@
 import { createConnectTransport } from "@connectrpc/connect-web";
 
-import { getBasicAuth } from "./auth";
+import { getToken } from "./auth";
 
 const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").trim() || "/";
 
@@ -10,9 +10,9 @@ export const transport = createConnectTransport({
   baseUrl,
   fetch: (input, init) => {
     const headers = new Headers(init?.headers);
-    const auth = getBasicAuth();
-    if (auth) {
-      headers.set("Authorization", auth);
+    const token = getToken();
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
     }
     return globalThis.fetch(input, {
       ...init,

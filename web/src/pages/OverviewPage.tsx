@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
-import { overviewQueryKey, useOverview } from "../features/auth/hooks";
+import { overviewQueryKey, useMe, useOverview } from "../features/auth/hooks";
 import { workerClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import type { Worker } from "../gen/forgeagent/v1/runtime_pb";
@@ -13,6 +13,9 @@ export function OverviewPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
+  const me = useMe();
+  const role = me.data?.user?.role ?? "viewer";
+  const canOperator = role === "owner" || role === "admin" || role === "operator";
   const overview = useOverview();
   const workers = useQuery({
     queryKey: ["workers"],
@@ -136,6 +139,7 @@ export function OverviewPage() {
                             size="small"
                             danger
                             icon={<DeleteOutlined />}
+                            disabled={!canOperator}
                             loading={deleteWorker.isPending}
                             onClick={() => handleForget(w.workerId)}
                           >

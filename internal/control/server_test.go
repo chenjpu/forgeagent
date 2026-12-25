@@ -34,10 +34,16 @@ type memBackend struct {
 	resources map[string]state.ResourceState
 	pending   map[string][]state.PendingEvent
 	dlq       map[string]state.DLQRecord
+	users     map[string]state.UserAccount
+	sessions  map[string]state.SessionRecord
 }
 
 func newMemBackend() *memBackend {
-	return &memBackend{resources: map[string]state.ResourceState{}, pending: map[string][]state.PendingEvent{}, dlq: map[string]state.DLQRecord{}}
+	return &memBackend{
+		resources: map[string]state.ResourceState{}, pending: map[string][]state.PendingEvent{},
+		dlq: map[string]state.DLQRecord{}, users: map[string]state.UserAccount{},
+		sessions: map[string]state.SessionRecord{},
+	}
 }
 
 func (m *memBackend) LoadPlatformConfig() (settings.Document, bool, error) {
@@ -132,6 +138,74 @@ func (m *memBackend) ResetSession(key string) error {
 	rec.SessionID = ""
 	rec.Title = ""
 	m.resources[key] = rec
+	return nil
+}
+
+func (m *memBackend) ListUsers() ([]state.UserAccount, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]state.UserAccount, 0, len(m.users))
+	for _, u := range m.users {
+		out = append(out, u)
+	}
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j-1].Username > out[j].Username; j-- {
+			out[j-1], out[j] = out[j], out[j-1]
+		}
+	}
+	return out, nil
+}
+
+func (m *memBackend) GetUser(username string) (state.UserAccount, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[strings.TrimSpace(username)]
+	return u, ok, nil
+}
+
+func (m *memBackend) PutUser(user state.UserAccount) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.users[user.Username] = user
+	return nil
+}
+
+func (m *memBackend) DeleteUser(username string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.users, strings.TrimSpace(username))
+	return nil
+}
+
+func (m *memBackend) PutSession(tokenHash string, rec state.SessionRecord) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sessions[tokenHash] = rec
+	return nil
+}
+
+func (m *memBackend) GetSession(tokenHash string) (state.SessionRecord, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.sessions[tokenHash]
+	return rec, ok, nil
+}
+
+func (m *memBackend) DeleteSession(tokenHash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.sessions, tokenHash)
+	return nil
+}
+
+func (m *memBackend) DeleteUserSessions(username string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, rec := range m.sessions {
+		if rec.Username == username {
+			delete(m.sessions, k)
+		}
+	}
 	return nil
 }
 

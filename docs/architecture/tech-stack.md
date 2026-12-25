@@ -45,7 +45,8 @@ forgeagent-control
 | 契约生成 | `buf` + `protoc-gen-go` + `protoc-gen-connect-go` + `@bufbuild/protoc-gen-es` | `buf.yaml` / `buf.gen.yaml`；生成物提交 `gen/`、`web/src/gen/` |
 | 平台集成 | `internal/gitea` REST v1 客户端 | HMAC 验签、webhook 归一化、Issue/评论/diff、hook 管理、`CurrentUser` |
 | Agent 运行时 | OpenCode v2 HTTP 客户端 | 当前内置；可扩展 Codex/CLI/HTTP runtime（规划） |
-| 控制面认证 | HTTP Basic Auth | 除 `/healthz` 外全部接口/UI；Connect 未认证返回 `unauthenticated` |
+| 控制面认证 | 会话 token（KV sessions，7d）+ HTTP Basic Auth 兼容 | 首次启动从 `admin_user`/`admin_password(_env)` 创建默认 owner；`AuthService` Login/Logout/Me/ChangePassword；除 `/healthz`、登录与静态 SPA 外全部接口认证；未认证 Connect 返回 `unauthenticated` |
+| 控制台 RBAC | owner / admin / operator / viewer | 用户存 `<prefix>_users`（bcrypt 哈希）；`UserService` 仅 owner 可管理；最后一个启用 owner 受保护；变更/禁用/改密吊销会话；旧 REST 同步校验角色 |
 | 日志 | `log` 标准库 | 内容脱敏，不输出 token/secret；后续可迁移 slog JSON |
 | 测试 | Go `testing` + 临时 `nats-server -js` 集成测试 | 无 `nats-server` 时相关测试显式 `t.Skip` |
 
@@ -66,6 +67,7 @@ cmd/forgeagent-control/        control main
 cmd/forgeagent-worker/         worker main
 proto/forgeagent/v1/           唯一 API 契约
 gen/                           buf generate Go 产物（提交）
+internal/auth/                 控制台角色、bcrypt 密码、会话 token、principal context
 internal/event/                事件模型、subject、校验
 internal/eventstream/          JetStream stream/consumer/Publisher/journal
 internal/gitea/                webhook 归一化、验签、REST client
@@ -73,7 +75,7 @@ internal/opencode/             OpenCode runtime adapter 客户端
 internal/settings/             平台配置类型与触发规则归一化
 internal/relay/                webhook server、去重、KV 协调数据
 internal/worker/               supervisor、触发、prompt、心跳、reconcile、JS 消费
-internal/state/                Store、KV 9 桶、journal/DLQ/sweeper、平台配置/watch、文件 fallback
+internal/state/                Store、KV 11 桶、journal/DLQ/sweeper、用户/会话、平台配置/watch、文件 fallback
 internal/control/              控制面 Server、Connect handlers、兼容 REST、webhook/bot/重放/DLQ
 internal/scheduler/            单 key 串行调度 + 重试退避
 web/                           React 静态 SPA 控制台
@@ -84,7 +86,7 @@ docs/                          架构、流程、决策
 ## 3. 存储与 TTL 约定
 
 - 事件流 `FORGEAGENT_<prefix>_EVENTS`：`WorkQueuePolicy`、`MaxAge=event_ttl`（默认 24h）、`Duplicates=min(2m,event_ttl)`；Ack 后消息移除。
-- KV 9 桶（默认前缀 `forgeagent`）：`resources`/`pending`（无 TTL，必须显式清理/归档）、`deliveries`（默认 7d）、`workers`（7d）、`events`（默认 24h 观测缓存）、`replies`（默认 24h）、`config`（单 key）、`inflight`（`event_ttl + 24h`）、`dlq`（`dlq_ttl` 默认 7d）。
+- KV 11 桶（默认前缀 `forgeagent`）：`resources`/`pending`（无 TTL，必须显式清理/归档）、`deliveries`（默认 7d）、`workers`（7d）、`events`（默认 24h 观测缓存）、`replies`（默认 24h）、`config`（单 key）、`inflight`（`event_ttl + 24h`）、`dlq`（`dlq_ttl` 默认 7d）、`users`（无 TTL，bcrypt 哈希）、`sessions`（默认 7d，token SHA-256）。
 - Gitea 历史不复制进中间层；`events`/`replies` 不是权威记录，应作为可选短期观测缓存，容量敏感场景缩短 TTL 或外接日志/分析存储。
 - 变更 TTL/清理策略属于 L 级决策，需新增 decision 并补测试。
 
@@ -101,7 +103,7 @@ docs/                          架构、流程、决策
 | 测试 | Vitest | `npm test`；覆盖错误映射、i18n 完整性、viewState 等；后续补 Playwright E2E |
 | 状态组件 | `PageLoading` / `PageError` / `EmptyState` / `AsyncView` | 页面统一使用，不复制加载/错误/空态 |
 
-- 认证：`src/lib/auth.ts` 将管理员用户名/密码编码为 Basic Auth 存入当前标签页 `sessionStorage`；`transport.ts` 每次请求注入 `Authorization`；`RequireAuth` 通过 `SystemService.GetOverview` 校验凭据，未认证跳转 `/login`。
+- 认证与角色（决策 7）：启动时若用户桶为空，用配置 `admin_user` + `admin_password`/`admin_password_env` 创建默认 owner；已有用户时不重复创建。`AuthService.Login` 返回 bearer 会话 token（KV sessions 只存 SHA-256，TTL 7 天），`Logout`/`ChangePassword` 吊销会话；HTTP Basic Auth 对同一用户储兼容脚本调用。`UserService`（仅 owner）提供 List/Create/Update/Delete，密码 bcrypt 哈希且永不返回；禁用/改密/改角色吊销该用户全部会话；最后一个启用 owner 不能删除、禁用或降级。
 - 目录：`src/pages`（路由页面）、`src/features`（业务 hooks/守卫）、`src/components`（通用组件）、`src/lib`（Auth/transport/clients/errors/i18n/viewState/redirect/queryClient）、`src/gen`（生成物，不手改）。
 - 不引入 Tailwind；样式集中 `src/styles.css` 与 Ant Design token。
 

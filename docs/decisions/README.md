@@ -52,3 +52,4 @@ tests: [path/to/test]
 | [4](004-bot-credentials-separated-and-controlled.md) | 机器人账号凭据与操作凭据分离，由控制面配置并校验 | active | security |
 | [5](005-connectrpc-protobuf-single-api-react-spa.md) | 控制面以 protobuf + ConnectRPC v2 为唯一契约，React 纯静态 SPA | active | api/frontend |
 | [6](006-project-workspace-and-runtime-evolution.md) | 项目工作区与 Agent Runtime 适配器作为演进边界 | active | architecture |
+| [7](007-user-auth-rbac.md) | 控制台多用户会话认证与四级角色（owner/admin/operator/viewer） | active | security |

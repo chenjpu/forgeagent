@@ -1,11 +1,15 @@
 import { createClient } from "@connectrpc/connect";
 
+import { AuthService } from "../gen/forgeagent/v1/auth_pb";
 import { DLQService, EventService } from "../gen/forgeagent/v1/delivery_pb";
 import { ProjectService, WebhookService } from "../gen/forgeagent/v1/project_pb";
 import { ReplyService, StateService, WorkerService } from "../gen/forgeagent/v1/runtime_pb";
 import { SystemService } from "../gen/forgeagent/v1/system_pb";
+import { UserService } from "../gen/forgeagent/v1/user_pb";
 import { transport } from "./transport";
 
+export const authClient = createClient(AuthService, transport);
+export const userClient = createClient(UserService, transport);
 export const systemClient = createClient(SystemService, transport);
 export const projectClient = createClient(ProjectService, transport);
 export const webhookClient = createClient(WebhookService, transport);

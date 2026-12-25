@@ -35,6 +35,8 @@ type KVOptions struct {
 	InflightTTL time.Duration
 	// DLQTTL bounds how long dead-letter records are kept (default 7d).
 	DLQTTL time.Duration
+	// SessionTTL bounds how long console login sessions are kept (default 7d).
+	SessionTTL time.Duration
 }
 
 // KVStore is the JetStream KV backed implementation of the worker state
@@ -54,6 +56,8 @@ type KVStore struct {
 	config     nats.KeyValue
 	inflight   nats.KeyValue
 	dlq        nats.KeyValue
+	users      nats.KeyValue
+	sessions   nats.KeyValue
 
 	now func() time.Time
 
@@ -86,6 +90,9 @@ func OpenKV(nc *nats.Conn, opt KVOptions) (*KVStore, error) {
 	}
 	if opt.DLQTTL <= 0 {
 		opt.DLQTTL = 7 * 24 * time.Hour
+	}
+	if opt.SessionTTL <= 0 {
+		opt.SessionTTL = 7 * 24 * time.Hour
 	}
 
 	js, err := nc.JetStream()
@@ -130,6 +137,12 @@ func OpenKV(nc *nats.Conn, opt KVOptions) (*KVStore, error) {
 	}
 	if s.dlq, err = mk("dlq", opt.DLQTTL); err != nil {
 		return nil, fmt.Errorf("open dlq bucket: %w", err)
+	}
+	if s.users, err = mk("users", 0); err != nil {
+		return nil, fmt.Errorf("open users bucket: %w", err)
+	}
+	if s.sessions, err = mk("sessions", opt.SessionTTL); err != nil {
+		return nil, fmt.Errorf("open sessions bucket: %w", err)
 	}
 	return s, nil
 }

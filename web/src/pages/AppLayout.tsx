@@ -6,14 +6,15 @@ import {
   LogoutOutlined,
   ProjectOutlined,
   ReloadOutlined,
+  TeamOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
-import { Button, Layout, Menu, Space, Typography } from "antd";
+import { Button, Layout, Menu, Space, Tag, Typography } from "antd";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Outlet, useLocation, useNavigate } from "react-router";
 
-import { useLogout } from "../features/auth/hooks";
+import { useLogout, useMe } from "../features/auth/hooks";
 
 const { Header, Sider, Content } = Layout;
 
@@ -22,8 +23,10 @@ export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const me = useMe();
   const logout = useLogout();
   const fetching = useIsFetching();
+  const user = me.data?.user;
 
   const items = [
     { key: "/", icon: <AppstoreOutlined />, label: t("nav.overview") },
@@ -32,6 +35,9 @@ export function AppLayout() {
     { key: "/sessions", icon: <InboxOutlined />, label: t("nav.sessions") },
     { key: "/replies", icon: <CommentOutlined />, label: t("nav.replies") },
     { key: "/dlq", icon: <BugOutlined />, label: t("nav.dlq") },
+    ...(user?.role === "owner"
+      ? [{ key: "/users", icon: <TeamOutlined />, label: t("nav.users") }]
+      : []),
   ];
 
   const selectedKey =
@@ -52,6 +58,12 @@ export function AppLayout() {
           {t("app.title")} <span style={{ fontWeight: 400, opacity: 0.75 }}>· {t("app.subtitle")}</span>
         </Typography.Title>
         <Space>
+          {user ? (
+            <Space size={6}>
+              <span style={{ color: "#fff" }}>{user.displayName || user.username}</span>
+              <Tag color="blue">{t(`roles.${user.role}`, { defaultValue: user.role })}</Tag>
+            </Space>
+          ) : null}
           <Button
             icon={<ReloadOutlined />}
             loading={fetching > 0}

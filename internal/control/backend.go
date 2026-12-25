@@ -29,6 +29,14 @@ type Backend interface {
 	PendingByKey() (map[string][]state.PendingEvent, error)
 	ResetSession(key string) error
 	DeleteProjectState(project string) (int, error)
+	ListUsers() ([]state.UserAccount, error)
+	GetUser(username string) (state.UserAccount, bool, error)
+	PutUser(user state.UserAccount) error
+	DeleteUser(username string) error
+	PutSession(tokenHash string, rec state.SessionRecord) error
+	GetSession(tokenHash string) (state.SessionRecord, bool, error)
+	DeleteSession(tokenHash string) error
+	DeleteUserSessions(username string) error
 }
 
 // Publisher publishes a event to the JetStream event stream (used for replay).

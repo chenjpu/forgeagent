@@ -2,20 +2,19 @@ import { Navigate, Outlet, useLocation } from "react-router";
 
 import { PageError } from "../../components/PageError";
 import { PageLoading } from "../../components/PageLoading";
-import { clearBasicAuth, hasBasicAuth } from "../../lib/auth";
+import { hasToken } from "../../lib/auth";
 import { isUnauthenticated } from "../../lib/errors";
-import { useOverview } from "./hooks";
+import { useMe } from "./hooks";
 
 /**
- * Route guard: requires stored Basic Auth credentials and validates them by
- * calling SystemService.GetOverview. Unauthenticated users are redirected to
- * /login while preserving the internal return path.
+ * Route guard: requires a session token and resolves the current user via
+ * AuthService.Me. Invalid sessions clear the local token and redirect to /login.
  */
 export function RequireAuth() {
   const location = useLocation();
-  const me = useOverview({ enabled: hasBasicAuth() });
+  const me = useMe();
 
-  if (!hasBasicAuth()) {
+  if (!hasToken()) {
     const from = `${location.pathname}${location.search}${location.hash}`;
     return <Navigate to="/login" replace state={{ from }} />;
   }
@@ -26,7 +25,6 @@ export function RequireAuth() {
 
   if (me.isError) {
     if (isUnauthenticated(me.error)) {
-      clearBasicAuth();
       const from = `${location.pathname}${location.search}${location.hash}`;
       return <Navigate to="/login" replace state={{ from }} />;
     }
@@ -37,6 +35,11 @@ export function RequireAuth() {
         retrying={me.isFetching}
       />
     );
+  }
+
+  if (!me.data?.user) {
+    const from = `${location.pathname}${location.search}${location.hash}`;
+    return <Navigate to="/login" replace state={{ from }} />;
   }
 
   return <Outlet />;

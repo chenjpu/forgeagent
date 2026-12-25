@@ -5,8 +5,8 @@ import { useTranslation } from "react-i18next";
 import { Navigate, useLocation, useNavigate } from "react-router";
 
 import { PageLoading } from "../components/PageLoading";
-import { useLogin, useOverview } from "../features/auth/hooks";
-import { hasBasicAuth } from "../lib/auth";
+import { useLogin, useMe } from "../features/auth/hooks";
+import { hasToken } from "../lib/auth";
 import { errorMessageKey } from "../lib/errors";
 import { safeRedirectPath } from "../lib/redirect";
 
@@ -19,17 +19,17 @@ export function LoginPage() {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const [initialCreds] = useState(() => hasBasicAuth());
-  const me = useOverview({ enabled: initialCreds });
+  const [initialToken] = useState(() => hasToken());
+  const me = useMe({ enabled: initialToken });
   const login = useLogin();
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const target = safeRedirectPath(location.state);
 
-  if (initialCreds && me.isPending) {
+  if (initialToken && me.isPending) {
     return <PageLoading />;
   }
 
-  if (initialCreds && me.data) {
+  if (initialToken && me.data?.user) {
     return <Navigate to={target} replace />;
   }
 

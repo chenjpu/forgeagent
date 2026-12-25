@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package forgeagent.v1;
+
+option go_package = "github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv1";
+
+// AuthService authenticates console users. Login returns a bearer token stored
+// in the KV sessions bucket (only its SHA-256 hash is persisted). Basic Auth
+// against the same user store remains supported for scripts.
+service AuthService {
+  rpc Login(LoginRequest) returns (LoginResponse);
+  rpc Logout(LogoutRequest) returns (LogoutResponse);
+  rpc Me(MeRequest) returns (MeResponse);
+  rpc ChangePassword(ChangePasswordRequest) returns (ChangePasswordResponse);
+}
+
+message UserInfo {
+  string username = 1;
+  string display_name = 2;
+  string role = 3;
+}
+
+message LoginRequest {
+  string username = 1;
+  string password = 2;
+}
+
+message LoginResponse {
+  string token = 1;
+  UserInfo user = 2;
+  string expires_at = 3;
+}
+
+message LogoutRequest {}
+
+message LogoutResponse {}
+
+message MeRequest {}
+
+message MeResponse {
+  UserInfo user = 1;
+}
+
+message ChangePasswordRequest {
+  string old_password = 1;
+  string new_password = 2;
+}
+
+message ChangePasswordResponse {}

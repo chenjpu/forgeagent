@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
-import { overviewQueryKey } from "../features/auth/hooks";
+import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { stateClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import type { Pending, Resource } from "../gen/forgeagent/v1/runtime_pb";
@@ -13,6 +13,9 @@ export function SessionsPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
+  const me = useMe();
+  const role = me.data?.user?.role ?? "viewer";
+  const canOperator = role === "owner" || role === "admin" || role === "operator";
   const state = useQuery({
     queryKey: ["state"],
     queryFn: () => stateClient.getState({}),
@@ -86,7 +89,7 @@ export function SessionsPage() {
                         <Button
                           size="small"
                           icon={<UndoOutlined />}
-                          disabled={!r.sessionId}
+                          disabled={!canOperator || !r.sessionId}
                           loading={resetSession.isPending}
                           onClick={() => confirmReset(r.key)}
                         >

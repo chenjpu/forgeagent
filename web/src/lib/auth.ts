@@ -1,30 +1,21 @@
-const storageKey = "forgeagent.basicAuth";
+const storageKey = "forgeagent.sessionToken";
 
-function encodeBasic(username: string, password: string): string {
-  const bytes = new TextEncoder().encode(`${username}:${password}`);
-  let binary = "";
-  for (const b of bytes) {
-    binary += String.fromCharCode(b);
-  }
-  return `Basic ${btoa(binary)}`;
-}
-
-/** Returns the current Basic Auth header value, if the operator is logged in. */
-export function getBasicAuth(): string | null {
+/** Returns the current bearer session token, if the operator is logged in. */
+export function getToken(): string | null {
   return sessionStorage.getItem(storageKey);
 }
 
-/** Stores HTTP Basic credentials for the current browser tab session. */
-export function setBasicAuth(username: string, password: string): void {
-  sessionStorage.setItem(storageKey, encodeBasic(username, password));
+/** Stores the bearer session token for the current browser tab session. */
+export function setToken(token: string): void {
+  sessionStorage.setItem(storageKey, token);
 }
 
-/** Clears stored credentials. */
-export function clearBasicAuth(): void {
+/** Clears the stored session token. */
+export function clearToken(): void {
   sessionStorage.removeItem(storageKey);
 }
 
-/** Reports whether credentials have been configured in this tab. */
-export function hasBasicAuth(): boolean {
-  return getBasicAuth() !== null;
+/** Reports whether a session token is present in this tab. */
+export function hasToken(): boolean {
+  return getToken() !== null;
 }

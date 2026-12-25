@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
-import { overviewQueryKey } from "../features/auth/hooks";
+import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { projectClient, webhookClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import {
@@ -71,6 +71,11 @@ export function ProjectsPage() {
   const [form] = Form.useForm<ProjectFormValues>();
   const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  const me = useMe();
+  const role = me.data?.user?.role ?? "viewer";
+  const canAdmin = role === "owner" || role === "admin";
+  const canOperator = canAdmin || role === "operator";
+  const canOwner = role === "owner";
 
   const projects = useQuery({
     queryKey: ["projects"],
@@ -231,7 +236,7 @@ export function ProjectsPage() {
           <h2>{t("projects.title")}</h2>
           <p className="page-subtitle">{t("projects.subtitle")}</p>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+        <Button type="primary" icon={<PlusOutlined />} disabled={!canAdmin} onClick={openCreate}>
           {t("projects.newProject")}
         </Button>
       </div>
@@ -321,12 +326,13 @@ export function ProjectsPage() {
                   width: 330,
                   render: (_: unknown, p) => (
                     <Space size={[4, 4]} wrap>
-                      <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(p.id)}>
+                      <Button size="small" icon={<EditOutlined />} disabled={!canAdmin} onClick={() => openEdit(p.id)}>
                         {t("common.edit")}
                       </Button>
                       <Button
                         size="small"
                         icon={<CheckCircleOutlined />}
+                        disabled={!canOperator}
                         loading={checkBot.isPending}
                         onClick={() => checkBot.mutate(p.id)}
                       >
@@ -342,6 +348,7 @@ export function ProjectsPage() {
                       <Button
                         size="small"
                         icon={<LinkOutlined />}
+                        disabled={!canAdmin}
                         loading={registerWebhook.isPending}
                         onClick={() => registerWebhook.mutate(p.id)}
                       >
@@ -351,6 +358,7 @@ export function ProjectsPage() {
                         size="small"
                         danger
                         icon={<DeleteOutlined />}
+                        disabled={!canOwner}
                         loading={deleteProject.isPending}
                         onClick={() => confirmDelete(p.id)}
                       >

@@ -26,6 +26,9 @@ const RepliesPage = lazy(() =>
 const DLQPage = lazy(() =>
   import("./pages/DLQPage").then((module) => ({ default: module.DLQPage })),
 );
+const UsersPage = lazy(() =>
+  import("./pages/UsersPage").then((module) => ({ default: module.UsersPage })),
+);
 
 function lazyNode(node: React.ReactNode) {
   return <Suspense fallback={<PageLoading />}>{node}</Suspense>;
@@ -45,6 +48,7 @@ export const router = createBrowserRouter([
           { path: "/sessions", element: lazyNode(<SessionsPage />) },
           { path: "/replies", element: lazyNode(<RepliesPage />) },
           { path: "/dlq", element: lazyNode(<DLQPage />) },
+          { path: "/users", element: lazyNode(<UsersPage />) },
         ],
       },
     ],

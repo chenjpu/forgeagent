@@ -42,7 +42,8 @@
 - **机器人账号**：`bot_username` 忽略该账号的评论防止自循环，并自动作为 Gitea `@<bot_username>` 提及触发词；分配/审核触发也以该账号为准。
 - **回复有效性**：OpenCode 返回原始 tool-call 标记（DSML/XML invoke/function_call 等）时不得发到 Gitea，worker 必须请求纯文本修正，仍失败则报错重试/DLQ。
 - **TTL 与容量**：审计/已处理/回复/inflight/DLQ 必须有界；`events`/`replies` 是可选观测缓存，不是长期历史库；`resources`/`pending` 不设 TTL（丢了会破坏会话映射或待处理事件），需显式清理/归档策略。
-- **认证与脱敏**：控制面除 `/healthz` 外全部要求 HTTP Basic Auth（Connect 未认证返回 `unauthenticated`）；禁止把内部错误原文或驱动错误返回给客户端。
+- **认证与脱敏**：控制面除 `/healthz`、`AuthService.Login`、`SystemService.Health` 与静态 SPA 入口外全部要求认证；默认 owner 仅在用户桶为空时由配置 `admin_user` + `admin_password(_env)` 创建；密码只存 bcrypt 哈希，会话 KV 只存 token 的 SHA-256；Connect 未认证返回 `unauthenticated`，无权限返回 `permission_denied`；旧 REST 同步角色校验；禁止把内部错误原文或驱动错误返回给客户端。
+- **用户与角色**：owner（用户管理 + 全部操作，含删除项目）、admin（项目/凭据/规则/Webhook + 运维操作，不能管用户/删项目）、operator（查看 + CheckBot/重放/DLQ 删除/重置会话/忘记 worker）、viewer（只读）；至少保留一个启用 owner；禁用/改密/改角色吊销该用户全部会话；所有权限必须在服务端 Connect handler 与旧 REST 校验，前端隐藏只是体验。
 - **proto 契约**：新增字段保持 wire 兼容；破坏性变更必须走 L 级人工评审；请求校验在 handler/服务层完成，错误统一映射到 Connect Code。
 - **前端**：React 19 + TypeScript + Ant Design + TanStack Query + Connect-Web；用户文案统一走 `src/lib/i18n.ts` 的 zh-CN 资源，Connect 错误码经 `src/lib/errors.ts` 映射（不回显服务端原文）；加载/错误/空态使用共享 `PageLoading`/`PageError`/`EmptyState`/`AsyncView`；不要引入 Tailwind 或第二套样式体系。
 - **凭据只走环境变量/密钥管理**；配置文件示例只能引用 env 名。
@@ -56,6 +57,7 @@
 | `cmd/forgeagent-worker/` | worker 入口：消费事件、触发判定、OpenCode 编排、回写 Gitea |
 | `internal/event/` | `forgeagent.v1` 元数据事件模型、subject 生成、校验 |
 | `internal/eventstream/` | JetStream stream/consumer 管理、Publisher、MsgId 去重、inflight journal |
+| `internal/auth/` | 控制台角色（owner/admin/operator/viewer）、bcrypt 密码哈希、会话 token、请求 principal context |
 | `internal/gitea/` | HMAC 验签、webhook 归一化、Gitea REST v1 客户端（Issue/评论/diff/hook/CurrentUser） |
 | `internal/opencode/` | OpenCode v2 HTTP 客户端（session/prompt/wait/message、泄漏检测） |
 | `internal/settings/` | 共享平台配置 `Project`/`Triggers` 与归一化 |
