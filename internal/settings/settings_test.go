@@ -35,6 +35,49 @@ func TestNormalizePermissionsPreservesOrderAndValidates(t *testing.T) {
 	}
 }
 
+func TestNormalizeToolPolicyProfiles(t *testing.T) {
+	profile, rules, err := NormalizeToolPolicy(" Read_Only ", []PermissionRule{
+		{Action: " read ", Resource: "*.env", Effect: " DENY "},
+	})
+	if err != nil {
+		t.Fatalf("NormalizeToolPolicy: %v", err)
+	}
+	if profile != ToolProfileReadOnly || len(rules) != 1 || rules[0].Effect != "deny" {
+		t.Fatalf("normalized = %q %+v", profile, rules)
+	}
+	// read_write/custom allow shell/edit rules (command/path whitelists).
+	if _, _, err := NormalizeToolPolicy(ToolProfileReadWrite, []PermissionRule{{Action: "shell", Resource: "git status *", Effect: "allow"}}); err != nil {
+		t.Fatalf("read_write shell allowlist rejected: %v", err)
+	}
+	if _, _, err := NormalizeToolPolicy(ToolProfileCustom, []PermissionRule{{Action: "shell", Resource: "*", Effect: "allow"}}); err != nil {
+		t.Fatalf("custom shell allow rejected: %v", err)
+	}
+	if _, _, err := NormalizeToolPolicy("", []PermissionRule{{Action: "edit", Resource: "*", Effect: "allow"}}); err != nil {
+		t.Fatalf("legacy raw rules rejected: %v", err)
+	}
+
+	for name, tc := range map[string]struct {
+		profile string
+		rules   []PermissionRule
+	}{
+		"unknown profile":    {profile: "superuser"},
+		"read_only edit":     {profile: ToolProfileReadOnly, rules: []PermissionRule{{Action: "edit", Resource: "*", Effect: "allow"}}},
+		"read_only shell":    {profile: ToolProfileReadOnly, rules: []PermissionRule{{Action: "shell", Resource: "git status *", Effect: "allow"}}},
+		"read_only subagent": {profile: ToolProfileReadOnly, rules: []PermissionRule{{Action: "subagent", Resource: "*", Effect: "allow"}}},
+		"deny_all allow":     {profile: ToolProfileDenyAll, rules: []PermissionRule{{Action: "read", Resource: "*", Effect: "allow"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, _, err := NormalizeToolPolicy(tc.profile, tc.rules); err == nil {
+				t.Fatal("expected validation error")
+			}
+		})
+	}
+	// read_only may still narrow access with deny rules.
+	if _, _, err := NormalizeToolPolicy(ToolProfileReadOnly, []PermissionRule{{Action: "read", Resource: "*.env", Effect: "deny"}}); err != nil {
+		t.Fatalf("read_only deny narrowing rejected: %v", err)
+	}
+}
+
 func TestValidateWorkdir(t *testing.T) {
 	abs := filepath.Join(t.TempDir(), "repo")
 	for _, ok := range []string{"", "repo", "team/repo", "repo-one", abs} {

@@ -847,22 +847,53 @@ func excerpt(s string, limit int) string {
 	return s
 }
 
-// sessionPermissions returns the effective OpenCode tool rules for a session:
-// project rules override worker-level defaults, an empty configuration keeps
-// the deny-all safe default, and explicit allowlists are confined to the
-// project workspace by appending an external_directory deny unless the
-// operator configured external_directory rules explicitly.
+// effectiveToolPolicy returns the project's explicit tool policy when it has
+// one, otherwise the worker-level default policy. A project with either a
+// tool_profile or permissions overrides the worker configuration as a unit.
+func (s *Supervisor) effectiveToolPolicy(project *ProjectConfig) (string, []settings.PermissionRule) {
+	if project.ToolProfile != "" || len(project.Permissions) > 0 {
+		return project.ToolProfile, project.Permissions
+	}
+	return s.cfg.OpenCode.ToolProfile, s.cfg.OpenCode.Permissions
+}
+
+// sessionPermissions returns the effective OpenCode tool rules for a session.
+// Every policy starts with an explicit deny-all base (so the runtime's default
+// allow-all policy can never leak through), then the tool profile preset, then
+// explicit project/worker rules in order (last match wins). Without an
+// explicit policy a workspace session defaults to read_only and a non-workspace
+// session stays deny_all. Explicit allowlists are confined to the workspace by
+// appending an external_directory deny unless external_directory rules were
+// configured on purpose.
 func (s *Supervisor) sessionPermissions(project *ProjectConfig, wsDir string) []opencode.PermissionRule {
-	src := project.Permissions
-	if len(src) == 0 {
-		src = s.cfg.OpenCode.Permissions
+	profile, explicit := s.effectiveToolPolicy(project)
+	profile = strings.ToLower(strings.TrimSpace(profile))
+	if profile == "" && len(explicit) == 0 {
+		if wsDir != "" {
+			profile = settings.ToolProfileReadOnly
+		} else {
+			profile = settings.ToolProfileDenyAll
+		}
 	}
-	if len(src) == 0 {
-		return opencode.DefaultPermissions()
+	rules := []opencode.PermissionRule{{Action: "*", Resource: "*", Effect: "deny"}}
+	allowAll := func(action string) {
+		rules = append(rules, opencode.PermissionRule{Action: action, Resource: "*", Effect: "allow"})
 	}
-	rules := make([]opencode.PermissionRule, 0, len(src)+1)
+	switch profile {
+	case settings.ToolProfileReadOnly:
+		allowAll("read")
+		allowAll("glob")
+		allowAll("grep")
+	case settings.ToolProfileReadWrite:
+		allowAll("read")
+		allowAll("glob")
+		allowAll("grep")
+		allowAll("edit")
+	case settings.ToolProfileDenyAll, settings.ToolProfileCustom, "":
+		// deny_all/custom/legacy-raw rely only on the explicit rules below.
+	}
 	hasExternal := false
-	for _, r := range src {
+	for _, r := range explicit {
 		if strings.EqualFold(r.Action, "external_directory") {
 			hasExternal = true
 		}

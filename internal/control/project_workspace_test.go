@@ -32,6 +32,11 @@ func TestValidateProjectWorkspaceAndPermissions(t *testing.T) {
 		"empty action": func(p *settings.Project) {
 			p.Permissions = []settings.PermissionRule{{Resource: "*", Effect: "allow"}}
 		},
+		"bad profile": func(p *settings.Project) { p.ToolProfile = "root" },
+		"read_only conflict": func(p *settings.Project) {
+			p.ToolProfile = settings.ToolProfileReadOnly
+			p.Permissions = []settings.PermissionRule{{Action: "edit", Resource: "*", Effect: "allow"}}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			bad := p
@@ -46,18 +51,19 @@ func TestValidateProjectWorkspaceAndPermissions(t *testing.T) {
 func TestProjectWorkspaceProtoRoundTrip(t *testing.T) {
 	in := settings.Project{
 		ID: "demo", GiteaURL: "https://git.example.com", Repo: "o/r", Agent: "general",
-		Workdir: "team/repo",
+		Workdir:     "team/repo",
+		ToolProfile: settings.ToolProfileReadWrite,
 		Permissions: []settings.PermissionRule{
 			{Action: "*", Resource: "*", Effect: "deny"},
 			{Action: "read", Resource: "*", Effect: "allow"},
 		},
 	}
 	view := protoProjectView(in)
-	if view.GetWorkdir() != "team/repo" || len(view.GetPermissions()) != 2 || view.GetPermissions()[1].GetAction() != "read" {
+	if view.GetWorkdir() != "team/repo" || view.GetToolProfile() != settings.ToolProfileReadWrite || len(view.GetPermissions()) != 2 || view.GetPermissions()[1].GetAction() != "read" {
 		t.Fatalf("proto view = %+v", view)
 	}
 	out := settingsProjectFromProto(view)
-	if out.Workdir != in.Workdir || len(out.Permissions) != len(in.Permissions) || out.Permissions[0].Effect != "deny" || out.Permissions[1].Resource != "*" {
+	if out.Workdir != in.Workdir || out.ToolProfile != in.ToolProfile || len(out.Permissions) != len(in.Permissions) || out.Permissions[0].Effect != "deny" || out.Permissions[1].Resource != "*" {
 		t.Fatalf("round trip = %+v", out)
 	}
 	// Secret-bearing fields must stay empty in views.

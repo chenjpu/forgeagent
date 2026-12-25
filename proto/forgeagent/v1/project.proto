@@ -61,8 +61,13 @@ message Project {
   // workdir overrides the workspace checkout directory inside the worker's
   // workspace_root (default: project id). Absolute paths are used as-is.
   string workdir = 17;
-  // permissions override worker-level tool rules for this project.
+  // permissions override worker-level tool rules for this project. They are
+  // appended after the tool profile preset.
   repeated PermissionRule permissions = 18;
+  // tool_profile selects the base tool permission preset: deny_all,
+  // read_only, read_write or custom. Empty inherits the worker default
+  // (read_only when a workspace is enabled, deny_all otherwise).
+  string tool_profile = 19;
 }
 
 message ListProjectsRequest {}

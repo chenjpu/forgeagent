@@ -110,6 +110,7 @@ func protoProjectView(p settings.Project) *v1.Project {
 		WebhookSecretEnv: p.WebhookSecretEnv,
 		Agent:            p.Agent,
 		Workdir:          p.Workdir,
+		ToolProfile:      p.ToolProfile,
 		Triggers:         protoTriggersFromSettings(p.Triggers),
 		TokenSet:         p.Token != "" || p.TokenEnv != "",
 		BotTokenSet:      p.BotToken != "" || p.BotTokenEnv != "",
@@ -139,6 +140,7 @@ func settingsProjectFromProto(in *v1.Project) settings.Project {
 		WebhookSecretEnv: in.GetWebhookSecretEnv(),
 		Agent:            in.GetAgent(),
 		Workdir:          in.GetWorkdir(),
+		ToolProfile:      in.GetToolProfile(),
 		Triggers:         settingsTriggersFromProto(in.GetTriggers()),
 	}
 	for _, r := range in.GetPermissions() {

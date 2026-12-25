@@ -113,7 +113,7 @@ docs/                          架构、流程、决策
 - 默认端口：relay `18787`，control `18788`，worker 无入站监听；NATS 默认 `nats://127.0.0.1:4222`。
 - 健康检查：`GET /healthz` 公开；其余控制面路径 Basic Auth；relay `/healthz` 返回 projects 数量与版本。
 - 凭据：控制面 `token`/`token_env` 管理 webhook；worker `bot_token`/`bot_token_env` 执行 Gitea 后端操作（缺省回退 operator token）；`bot_username` 用于防循环、分配/review 触发、prompt 身份，并自动作为 `@<bot_username>` 提及触发词。
-- 工作区与工具权限（决策 8）：worker 配置 `workspace_root` 后按项目准备 git 工作区（`<workspace_root>/<workdir 或 project id>`，项目可配 `workdir` 覆盖；缺失 clone、存在 fetch；凭据经 git `GIT_CONFIG_*` 环境变量注入，不入 remote URL/日志），OpenCode 会话通过 `location.directory` 固定在项目工作区。工具权限按“项目 `permissions` > worker `opencode.permissions` > 默认 deny-all”解析，仅支持 `allow`/`deny`（`ask` 对无人值守 worker 不可用），显式规则工作区会自动追加 `external_directory: * deny`（除非显式配置）。策略变化通过资源状态里的 `session_policy` 指纹触发下次触发时重建会话。
+- 工作区与工具权限（决策 8、9）：worker 配置 `workspace_root` 后按项目准备 git 工作区（`<workspace_root>/<workdir 或 project id>`，项目可配 `workdir` 覆盖；缺失 clone、存在 fetch；凭据经 git `GIT_CONFIG_*` 环境变量注入，不入 remote URL/日志），OpenCode 会话通过 `location.directory` 固定在项目工作区。每次会话权限以显式 `* * deny` 为底，再叠加 `tool_profile`（`deny_all`/`read_only`/`read_write`/`custom`）与显式 `permissions`（项目配置存在时整体覆盖 worker `opencode` 策略；否则继承 worker，再否则有工作区默认 `read_only`、无工作区 `deny_all`）。`read_only` 仅允许 `read`/`glob`/`grep` 并拒绝显式 allow `edit`/`shell`/`subagent` 等；`read_write` 额外开放 `edit`，`shell` 需显式命令白名单。仅支持 `allow`/`deny`（`ask` 对无人值守 worker 不可用），启用工作区且未显式配置 `external_directory` 时自动追加 `external_directory: * deny`。策略变化通过资源状态里的 `session_policy` 指纹触发下次触发时重建会话；git token 不进入会话 prompt/metadata。
 - 当前边界：Codex/Forge 多适配器与 `AgentRuntime` 接口抽象仍属后续演进，尚未实现；实现前不得在文档/UI 中宣称已具备。
 
 ## 6. 质量门禁

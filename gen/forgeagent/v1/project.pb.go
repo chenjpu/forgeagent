@@ -212,8 +212,13 @@ type Project struct {
 	// workdir overrides the workspace checkout directory inside the worker's
 	// workspace_root (default: project id). Absolute paths are used as-is.
 	Workdir string `protobuf:"bytes,17,opt,name=workdir,proto3" json:"workdir,omitempty"`
-	// permissions override worker-level tool rules for this project.
-	Permissions   []*PermissionRule `protobuf:"bytes,18,rep,name=permissions,proto3" json:"permissions,omitempty"`
+	// permissions override worker-level tool rules for this project. They are
+	// appended after the tool profile preset.
+	Permissions []*PermissionRule `protobuf:"bytes,18,rep,name=permissions,proto3" json:"permissions,omitempty"`
+	// tool_profile selects the base tool permission preset: deny_all,
+	// read_only, read_write or custom. Empty inherits the worker default
+	// (read_only when a workspace is enabled, deny_all otherwise).
+	ToolProfile   string `protobuf:"bytes,19,opt,name=tool_profile,json=toolProfile,proto3" json:"tool_profile,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -372,6 +377,13 @@ func (x *Project) GetPermissions() []*PermissionRule {
 		return x.Permissions
 	}
 	return nil
+}
+
+func (x *Project) GetToolProfile() string {
+	if x != nil {
+		return x.ToolProfile
+	}
+	return ""
 }
 
 type ListProjectsRequest struct {
@@ -1281,7 +1293,7 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\x0ePermissionRule\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x12\x1a\n" +
 	"\bresource\x18\x02 \x01(\tR\bresource\x12\x16\n" +
-	"\x06effect\x18\x03 \x01(\tR\x06effect\"\xdf\x04\n" +
+	"\x06effect\x18\x03 \x01(\tR\x06effect\"\x82\x05\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -1301,7 +1313,8 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\rbot_token_set\x18\x0f \x01(\bR\vbotTokenSet\x12,\n" +
 	"\x12webhook_secret_set\x18\x10 \x01(\bR\x10webhookSecretSet\x12\x18\n" +
 	"\aworkdir\x18\x11 \x01(\tR\aworkdir\x12?\n" +
-	"\vpermissions\x18\x12 \x03(\v2\x1d.forgeagent.v1.PermissionRuleR\vpermissions\"\x15\n" +
+	"\vpermissions\x18\x12 \x03(\v2\x1d.forgeagent.v1.PermissionRuleR\vpermissions\x12!\n" +
+	"\ftool_profile\x18\x13 \x01(\tR\vtoolProfile\"\x15\n" +
 	"\x13ListProjectsRequest\"\x85\x01\n" +
 	"\x14ListProjectsResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x03R\brevision\x12\x1d\n" +

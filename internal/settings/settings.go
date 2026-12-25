@@ -22,6 +22,63 @@ type PermissionRule struct {
 	Effect   string `json:"effect"`
 }
 
+// Tool profile names. An empty profile means inherit/auto: with a workspace
+// the worker defaults to read_only, without one to deny_all. Any explicit
+// permissions are appended after the profile preset so they can narrow or
+// extend it (last matching rule wins).
+const (
+	ToolProfileDenyAll   = "deny_all"
+	ToolProfileReadOnly  = "read_only"
+	ToolProfileReadWrite = "read_write"
+	ToolProfileCustom    = "custom"
+)
+
+// readOnlyBlockedAllowActions are actions a read_only profile must never
+// grant explicitly: they mutate files, execute commands, spawn subagents that
+// could escape the policy, or run code.
+var readOnlyBlockedAllowActions = map[string]bool{
+	"shell": true, "edit": true, "write": true, "patch": true, "execute": true, "subagent": true,
+}
+
+// NormalizeToolProfile trims/lowercases a tool profile name and validates it.
+func NormalizeToolProfile(raw string) (string, error) {
+	p := strings.ToLower(strings.TrimSpace(raw))
+	switch p {
+	case "", ToolProfileDenyAll, ToolProfileReadOnly, ToolProfileReadWrite, ToolProfileCustom:
+		return p, nil
+	default:
+		return "", fmt.Errorf("invalid tool_profile %q (want deny_all, read_only, read_write or custom)", raw)
+	}
+}
+
+// NormalizeToolPolicy normalizes a profile/rules pair and validates that the
+// explicit rules do not contradict the profile (for example allowing edit or
+// shell under read_only, or any allow rule under deny_all).
+func NormalizeToolPolicy(profile string, rules []PermissionRule) (string, []PermissionRule, error) {
+	p, err := NormalizeToolProfile(profile)
+	if err != nil {
+		return "", nil, err
+	}
+	r, err := NormalizePermissions(rules)
+	if err != nil {
+		return "", nil, err
+	}
+	for i, rule := range r {
+		if rule.Effect != "allow" {
+			continue
+		}
+		switch p {
+		case ToolProfileDenyAll:
+			return "", nil, fmt.Errorf("permission rule %d: profile deny_all cannot allow %q", i+1, rule.Action)
+		case ToolProfileReadOnly:
+			if readOnlyBlockedAllowActions[strings.ToLower(rule.Action)] {
+				return "", nil, fmt.Errorf("permission rule %d: profile read_only cannot allow %q (use read_write or custom)", i+1, rule.Action)
+			}
+		}
+	}
+	return p, r, nil
+}
+
 // Triggers defines generic human-AI collaboration wake-up rules.
 type Triggers struct {
 	MentionNames        []string          `json:"mention_names,omitempty"`
@@ -55,8 +112,13 @@ type Project struct {
 	// path is resolved against the worker's workspace_root (default: project
 	// id); an absolute path is used as-is.
 	Workdir string `json:"workdir,omitempty"`
+	// ToolProfile selects the base tool permission preset for this project
+	// (deny_all / read_only / read_write / custom). Empty inherits the worker
+	// default (read_only when a workspace is enabled, deny_all otherwise).
+	ToolProfile string `json:"tool_profile,omitempty"`
 	// Permissions overrides the worker's default OpenCode tool rules for this
-	// project. Empty falls back to the worker-level opencode.permissions.
+	// project; they are appended after the profile preset. Empty falls back to
+	// the worker-level opencode.tool_profile / opencode.permissions.
 	Permissions []PermissionRule `json:"permissions,omitempty"`
 	Triggers    Triggers         `json:"triggers"`
 }
