@@ -107,6 +107,15 @@ func validateProject(p *settings.Project) error {
 	p.BotTokenEnv = strings.TrimSpace(p.BotTokenEnv)
 	p.WebhookSecret = strings.TrimSpace(p.WebhookSecret)
 	p.WebhookSecretEnv = strings.TrimSpace(p.WebhookSecretEnv)
+	p.Workdir = strings.TrimSpace(p.Workdir)
+	if err := settings.ValidateWorkdir(p.Workdir); err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	rules, err := settings.NormalizePermissions(p.Permissions)
+	if err != nil {
+		return fmt.Errorf("project %q: permissions: %w", p.ID, err)
+	}
+	p.Permissions = rules
 	if !event.ValidProject(p.ID) {
 		return fmt.Errorf("invalid project id %q (lowercase letters, digits, _ and -)", p.ID)
 	}

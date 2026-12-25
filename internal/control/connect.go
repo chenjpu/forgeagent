@@ -99,7 +99,7 @@ func settingsTriggersFromProto(t *v1.Triggers) settings.Triggers {
 
 // protoProjectView returns a secret-free project view for API responses.
 func protoProjectView(p settings.Project) *v1.Project {
-	return &v1.Project{
+	out := &v1.Project{
 		Id:               p.ID,
 		Name:             p.Name,
 		GiteaUrl:         p.GiteaURL,
@@ -109,18 +109,23 @@ func protoProjectView(p settings.Project) *v1.Project {
 		BotTokenEnv:      p.BotTokenEnv,
 		WebhookSecretEnv: p.WebhookSecretEnv,
 		Agent:            p.Agent,
+		Workdir:          p.Workdir,
 		Triggers:         protoTriggersFromSettings(p.Triggers),
 		TokenSet:         p.Token != "" || p.TokenEnv != "",
 		BotTokenSet:      p.BotToken != "" || p.BotTokenEnv != "",
 		WebhookSecretSet: p.WebhookSecret != "" || p.WebhookSecretEnv != "",
 	}
+	for _, r := range p.Permissions {
+		out.Permissions = append(out.Permissions, &v1.PermissionRule{Action: r.Action, Resource: r.Resource, Effect: r.Effect})
+	}
+	return out
 }
 
 func settingsProjectFromProto(in *v1.Project) settings.Project {
 	if in == nil {
 		return settings.Project{}
 	}
-	return settings.Project{
+	out := settings.Project{
 		ID:               in.GetId(),
 		Name:             in.GetName(),
 		GiteaURL:         in.GetGiteaUrl(),
@@ -133,8 +138,13 @@ func settingsProjectFromProto(in *v1.Project) settings.Project {
 		WebhookSecret:    in.GetWebhookSecret(),
 		WebhookSecretEnv: in.GetWebhookSecretEnv(),
 		Agent:            in.GetAgent(),
+		Workdir:          in.GetWorkdir(),
 		Triggers:         settingsTriggersFromProto(in.GetTriggers()),
 	}
+	for _, r := range in.GetPermissions() {
+		out.Permissions = append(out.Permissions, settings.PermissionRule{Action: r.GetAction(), Resource: r.GetResource(), Effect: r.GetEffect()})
+	}
+	return out
 }
 
 func protoEventFromState(b event.Event) *v1.Event {

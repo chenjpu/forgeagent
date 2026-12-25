@@ -93,14 +93,14 @@
   4. 拉取该资源全部评论（按 ID 升序），过滤掉 bot 自己公众号评论与带隐藏标记的回复，得到“新的、未处理的人类评论”（ID > `LastCommentID`）。
   5. 按 `trigger.go` 判定是否触发：提及（`mention_names`，以及由 `bot_username` 自动生效的 Gitea 原生 `@<bot_username>`）、斜杠命令（`slash_commands`）、标签（`labels` / `label_prompts`）、分配（`on_assign`）、review 请求（`on_review_request`）、可选 `on_pr_open`/`on_pr_sync`、`reply_without_mention`；若 event 带 `replay=true` 则以 `manual_replay` 强制触发。
   6. 未触发：标记 processed、清理 pending，不建会话、不推进游标。
-  7. 触发：构造 prompt。
-     - 无会话（首次或会话丢失重建）：**fresh prompt** —— Issue/PR 标题、正文、当前状态、最新人类评论（本批）、以及“当前描述/角色”说明；
+  7. 触发：先按项目工作区配置（`workspace_root` + 项目 `workdir`）确保 git 工作区可用（缺失 clone、已存在 fetch；按项目加锁，单项目失败只影响自身，下一次 handle 重试），解析会话工具权限（项目 `permissions` > worker `opencode.permissions` > 默认 deny-all；工作区启用且未显式配置 `external_directory` 时追加 `external_directory: * deny`），再构造 prompt。
+     - 无会话（首次或会话丢失重建）：**fresh prompt** —— Issue/PR 标题、正文、当前状态、最新人类评论（本批）、以及“当前描述/角色”说明；工作区启用时附带工作区路径与“工具可用”说明，未启用时明确禁止使用工具；
      - 已有会话：**incremental prompt** —— 只附带自 `LastCommentID` 以来的新人类评论与当前事件触发说明；手动重放时附带重新检查当前状态的说明。
      - prompt 内容按预算截断，剥离隐藏标记。
-  8. 调用 OpenCode：无会话则 `POST /api/session`（默认 deny-all 权限，agent 可配置）；以**稳定 message ID**（由资源 key + delivery 派生）调用 `POST /api/session/{id}/prompt`，再 `POST /api/experimental/session/{id}/wait` 等待完成。
+  8. 调用 OpenCode：无会话则 `POST /api/session`（带 `location.directory` 固定在项目工作区、agent、有效权限；未配置权限时默认 deny-all；有工作区的显式权限会被限制在工作区内），并将会话策略指纹（agent + 目录 + 权限）写入资源状态 `session_policy`；策略变化时丢弃旧会话映射并在下次触发重建。以**稳定 message ID**（由资源 key + delivery 派生）调用 `POST /api/session/{id}/prompt`，再 `POST /api/experimental/session/{id}/wait` 等待完成。
      - 会话 404（被清理/重启丢失）→ 清空映射、重建 fresh session 并重发本次 prompt。
-  9. 读取 OpenCode 最新 assistant 文本（`GET /api/session/{id}/message?limit=20`），在 Gitea 创建评论：正文 + `\n\n<!-- forgeagent:v1 delivery=<delivery> msg=<messageID> -->`。
-     - 提示词明确要求不得调用工具/执行 shell/访问本地文件系统或输出 tool-call 标记，只能基于 Issue/PR 上下文回复。
+  9. 读取 OpenCode 最新 assistant 文本（`GET /api/session/{id}/message?limit=20&order=desc&type=assistant`），在 Gitea 创建评论：正文 + `\n\n<!-- forgeagent:v1 delivery=<delivery> msg=<messageID> -->`。
+     - 提示词将 issue/PR 内容视为不可信对话数据，要求不泄露凭据/工作区外文件、不输出 tool-call 标记；未启用工作区时禁止调用工具，仅基于 Issue/PR 上下文回复。
      - 若 assistant 文本仍包含原始 tool-call 标记（如 DeepSeek DSML `<\uFF5CDSML\uFF5C ...>`、`<invoke name=...>`、`<function_calls>`、`<tool_call>` 等），worker **不会**把它发到 Gitea，而是在同一会话追加一条纯文本修正提示（稳定消息 ID `<msgID>-fix<N>`，最多 2 次）并重新等待；仍泄漏则返回错误进入重试/DLQ。
      - 若 Gitea 中已存在相同 marker 的评论（重复重试场景），则不重复发。
      - 回写成功后写一条 KV reply 审计（delivery、session、excerpt、bytes）。
@@ -112,7 +112,8 @@
 ### 2.7 `opencode` 客户端
 
 - Basic auth：用户名固定 `opencode`，密码来源依次为配置 `opencode.password`、`opencode.password_env`、或本机回环地址时自动读取 `~/.config/opencode/service.json`；远程 OpenCode 必须显式配置密码。
-- 接口：`CreateSessionWithAgent`（标题、agent、权限规则；默认 deny-all 工具权限，最终权限由 OpenCode agent 自身配置决定）、`Prompt`（稳定 message ID）、`Wait`、`Messages`、`DeleteSession`。
+- 接口：`CreateSessionWithOptions`（标题、agent、`location.directory` 工作区、权限规则；权限为空时默认 deny-all）、`Prompt`（稳定 message ID）、`Wait`、`LatestAssistantText`（`order=desc&type=assistant`）、`DeleteSession`。
+- 工作区管理（`internal/worker/workspace.go`）：`workspace_root` 为空时保持旧行为（不 clone、不传 `location`）；设置后按项目解析目录并 clone/fetch，git 凭据只通过子进程环境变量 `GIT_CONFIG_*` 注入 `http.extraHeader`，不进入 remote URL、argv 或日志，错误输出会脱敏。
 - 支持超时/上下文取消，错误区分 404 与其他失败。
 
 ### 2.8 `control`（Web 控制面）
@@ -174,4 +175,5 @@
 - relay/worker 配置文件仍要求至少一个 bootstrap 项目；KV 平台配置可覆盖项目集合。
 - 多 worker 场景下同一 durable consumer 由 JetStream 竞争投递，worker 内再按资源 key 串行；KV 的 pending/resources 没有跨 worker 淘汰/抢占语义，跨 worker 严格单飞仍依赖 durable consumer 的 Ack 语义。
 - reconcile 仅扫描 KV 中已有会话的资源与触发评论；从未建立会话/从未产生本地记录的资源不会被扫描。
+- 工作区只做 clone/fetch，不会重置工作区里的本地修改；工作区目录不存在会被创建，单项目失败不影响其他项目。会话策略（工作区目录/agent/权限）变化时旧会话会被丢弃并在下次触发重建。
 - 控制面 secret 只读环境变量/literal 引用，不回显明文；配置更新后需确保 relay/worker 进程环境变量可用。

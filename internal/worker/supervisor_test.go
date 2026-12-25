@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -1097,5 +1099,162 @@ func TestSupervisorHeartbeatSummary(t *testing.T) {
 	sum = f.sup.snapshotSummary()
 	if sum.PendingTotal != 1 || len(sum.Pending) != 1 || sum.Pending[0].Key != "gitea/demo/issue/7" || sum.Pending[0].Count != 1 {
 		t.Fatalf("summary pending after AddPending = %+v", sum.Pending)
+	}
+}
+
+func newWorkspaceFixture(t *testing.T) (*fixture, string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not found on PATH")
+	}
+	g := newFakeGitea(t, "o/r", "gitea-token", "botuser")
+	o := newFakeOpenCode(t, "oc-password")
+
+	seed := filepath.Join(t.TempDir(), "seed")
+	bare := filepath.Join(t.TempDir(), "remote.git")
+	runTestGit(t, t.TempDir(), "init", "--bare", "--initial-branch=main", bare)
+	runTestGit(t, t.TempDir(), "init", "--initial-branch=main", seed)
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("seed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runTestGit(t, seed, "add", "README.md")
+	runTestGit(t, seed, "commit", "-m", "seed")
+	runTestGit(t, seed, "push", bare, "main")
+
+	root := filepath.Join(t.TempDir(), "workspaces")
+	dir := filepath.Join(root, "demo")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runTestGit(t, root, "clone", "--quiet", bare, dir)
+
+	statePath := filepath.Join(t.TempDir(), "state", "worker-state.json")
+	raw := fmt.Sprintf(`{
+		"nats_url": "nats://127.0.0.1:4222",
+		"state_file": %q,
+		"workspace_root": %q,
+		"opencode": {"url": %q, "password": "oc-password", "agent": "general", "wait_timeout": "5s"},
+		"retry": {"max_attempts": 2, "backoff": "1ms"},
+		"projects": [{
+			"id": "demo", "name": "Demo", "gitea_url": %q, "repo": "o/r",
+			"token": "gitea-token", "bot_username": "botuser", "workdir": "",
+			"permissions": [
+				{"action": "*", "resource": "*", "effect": "deny"},
+				{"action": "read", "resource": "*", "effect": "allow"}
+			],
+			"triggers": {"mention_names": ["@agent"]}
+		}]
+	}`, statePath, root, o.server.URL, g.server.URL)
+	cfg, err := ParseConfig([]byte(raw))
+	if err != nil {
+		t.Fatalf("parse config: %v", err)
+	}
+	fs, err := state.Load(cfg.StateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := state.NewFileStore(fs)
+	oc := opencode.NewClient(cfg.OpenCode.URL, cfg.OpenCode.Password, cfg.OpenCode.Agent)
+	sup, err := NewSupervisor(cfg, store, oc, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &fixture{t: t, g: g, o: o, store: store, sup: sup, statePath: statePath}, dir
+}
+
+func TestSupervisorWorkspaceSessionAndPolicyChange(t *testing.T) {
+	f, dir := newWorkspaceFixture(t)
+	ctx := context.Background()
+	f.g.seedIssue(21, gitea.Issue{Title: "Workspace task", Body: "Inspect README.md.", State: "open"})
+	f.g.addHumanComment(21, "alice", "@agent what does the readme say?")
+	if err := f.sup.handle(ctx, issueCommentEvent("ws-1", 21)); err != nil {
+		t.Fatalf("handle ws-1: %v", err)
+	}
+	creations := f.o.creationRequests()
+	if len(creations) != 1 {
+		t.Fatalf("creations = %d", len(creations))
+	}
+	loc, _ := creations[0]["location"].(map[string]any)
+	if loc == nil || filepath.Clean(fmt.Sprint(loc["directory"])) != filepath.Clean(dir) {
+		t.Fatalf("session location = %v, want %s", creations[0]["location"], dir)
+	}
+	perms, _ := creations[0]["permissions"].([]any)
+	if len(perms) != 3 {
+		t.Fatalf("permissions = %v", creations[0]["permissions"])
+	}
+	if last, _ := perms[2].(map[string]any); last["action"] != "external_directory" || last["effect"] != "deny" {
+		t.Fatalf("workspace sandbox rule missing: %v", perms)
+	}
+	prompt := f.o.prompts("ses_1")[0]
+	if !strings.Contains(prompt, dir) || !strings.Contains(prompt, "Repository workspace") {
+		t.Fatalf("prompt missing workspace path:\n%s", prompt)
+	}
+	if strings.Contains(prompt, "Do not use tools") {
+		t.Fatalf("workspace prompt still forbids tools:\n%s", prompt)
+	}
+	rec, _ := f.resource("gitea/demo/issue/21")
+	if rec.SessionPolicy == "" {
+		t.Fatal("session policy fingerprint was not persisted")
+	}
+
+	// Changing tool permissions must recreate the session with the new rules.
+	p := f.sup.cfg.Projects[0]
+	p.Permissions = []settings.PermissionRule{
+		{Action: "*", Resource: "*", Effect: "deny"},
+		{Action: "edit", Resource: "*", Effect: "allow"},
+	}
+	if err := f.sup.ApplyProjects([]settings.Project{p}); err != nil {
+		t.Fatalf("ApplyProjects: %v", err)
+	}
+	f.g.addHumanComment(21, "alice", "@agent please update it")
+	if err := f.sup.handle(ctx, issueCommentEvent("ws-2", 21)); err != nil {
+		t.Fatalf("handle ws-2: %v", err)
+	}
+	if f.o.sessionCount() != 2 {
+		t.Fatalf("sessions = %d, want 2 after policy change", f.o.sessionCount())
+	}
+	creations = f.o.creationRequests()
+	loc2, _ := creations[1]["location"].(map[string]any)
+	if loc2 == nil || filepath.Clean(fmt.Sprint(loc2["directory"])) != filepath.Clean(dir) {
+		t.Fatalf("recreated session location = %v", creations[1]["location"])
+	}
+	perms2, _ := creations[1]["permissions"].([]any)
+	foundEdit := false
+	for _, raw := range perms2 {
+		if m, _ := raw.(map[string]any); m["action"] == "edit" && m["effect"] == "allow" {
+			foundEdit = true
+		}
+	}
+	if !foundEdit {
+		t.Fatalf("recreated session missing edit allow rule: %v", perms2)
+	}
+	rec, _ = f.resource("gitea/demo/issue/21")
+	if rec.SessionID != "ses_2" || rec.Deliveries != 2 {
+		t.Fatalf("state after policy change = %+v", rec)
+	}
+}
+
+func TestSessionPermissionsPrecedenceAndSandbox(t *testing.T) {
+	sup := &Supervisor{cfg: &Config{}}
+	if got := sup.sessionPermissions(&ProjectConfig{ID: "demo"}, "/ws"); len(got) != 1 || got[0].Effect != "deny" {
+		t.Fatalf("default permissions = %+v", got)
+	}
+	sup.cfg.OpenCode.Permissions = []settings.PermissionRule{{Action: "read", Resource: "*", Effect: "allow"}}
+	got := sup.sessionPermissions(&ProjectConfig{ID: "demo"}, "/ws")
+	if len(got) != 2 || got[0].Action != "read" || got[1].Action != "external_directory" || got[1].Effect != "deny" {
+		t.Fatalf("global + sandbox permissions = %+v", got)
+	}
+	project := &ProjectConfig{ID: "demo", Permissions: []settings.PermissionRule{
+		{Action: "edit", Resource: "*", Effect: "allow"},
+		{Action: "external_directory", Resource: "/data/*", Effect: "allow"},
+	}}
+	got = sup.sessionPermissions(project, "/ws")
+	if len(got) != 2 || got[0].Action != "edit" || got[1].Action != "external_directory" || got[1].Effect != "allow" {
+		t.Fatalf("project override should keep explicit external_directory rule: %+v", got)
+	}
+	// Without a workspace directory no extra sandbox rule is injected.
+	got = sup.sessionPermissions(&ProjectConfig{ID: "demo", Permissions: []settings.PermissionRule{{Action: "read", Resource: "*", Effect: "allow"}}}, "")
+	if len(got) != 1 || got[0].Action != "read" {
+		t.Fatalf("no-workspace permissions = %+v", got)
 	}
 }

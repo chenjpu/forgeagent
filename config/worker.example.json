@@ -13,10 +13,17 @@
   "max_deliver": 5,
   "dlq_ttl": "168h",
   "sweep_interval": "30s",
+  "workspace_root": "./var/workspaces",
   "opencode": {
     "url": "http://127.0.0.1:28894",
     "agent": "general",
-    "wait_timeout": "3m"
+    "wait_timeout": "10m",
+    "permissions": [
+      { "action": "*", "resource": "*", "effect": "deny" },
+      { "action": "read", "resource": "*", "effect": "allow" },
+      { "action": "glob", "resource": "*", "effect": "allow" },
+      { "action": "grep", "resource": "*", "effect": "allow" }
+    ]
   },
   "retry": {
     "max_attempts": 3,
@@ -33,6 +40,16 @@
       "webhook_secret_env": "FORGEAGENT_DEMO_WEBHOOK_SECRET",
       "bot_username": "agent-bot",
       "agent": "general",
+      "workdir": "demo",
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" },
+        { "action": "read", "resource": "*", "effect": "allow" },
+        { "action": "glob", "resource": "*", "effect": "allow" },
+        { "action": "grep", "resource": "*", "effect": "allow" },
+        { "action": "edit", "resource": "*", "effect": "allow" },
+        { "action": "shell", "resource": "git status *", "effect": "allow" },
+        { "action": "shell", "resource": "git diff *", "effect": "allow" }
+      ],
       "triggers": {
         "mention_names": ["@agent-bot"],
         "slash_commands": ["/agent"],

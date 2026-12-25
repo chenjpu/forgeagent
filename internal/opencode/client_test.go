@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -73,6 +74,54 @@ func TestSessionFlowAgainstFakeServer(t *testing.T) {
 	err = c.DeleteSession(ctx, "ses_missing")
 	if !IsNotFound(err) {
 		t.Fatalf("expected not found, got %v", err)
+	}
+}
+
+func TestCreateSessionWithOptionsPinsLocationAndPermissions(t *testing.T) {
+	var created map[string]any
+	var msgQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/session":
+			_ = json.NewDecoder(r.Body).Decode(&created)
+			_, _ = w.Write([]byte(`{"data":{"id":"ses_loc"}}`))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/message"):
+			msgQuery = r.URL.RawQuery
+			_, _ = w.Write([]byte(`{"data":[{"id":"m1","type":"assistant","content":[{"type":"text","text":"ok"}]}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	dir := filepath.Join(t.TempDir(), "repo")
+	perms := []PermissionRule{
+		{Action: "*", Resource: "*", Effect: "deny"},
+		{Action: "read", Resource: "*", Effect: "allow"},
+	}
+	c := NewClient(srv.URL, "", "general")
+	sid, err := c.CreateSessionWithOptions(context.Background(), SessionOptions{
+		Title: "located", Agent: "general", Directory: dir,
+		Metadata: map[string]any{"k": "v"}, Permissions: perms,
+	})
+	if err != nil || sid != "ses_loc" {
+		t.Fatalf("CreateSessionWithOptions = %q, %v", sid, err)
+	}
+	loc, _ := created["location"].(map[string]any)
+	if loc == nil || loc["directory"] != dir {
+		t.Fatalf("location = %v, want directory %q", created["location"], dir)
+	}
+	gotPerms, _ := created["permissions"].([]any)
+	if len(gotPerms) != 2 {
+		t.Fatalf("permissions = %v", created["permissions"])
+	}
+	if _, err := c.LatestAssistantText(context.Background(), sid); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"limit=20", "order=desc", "type=assistant"} {
+		if !strings.Contains(msgQuery, want) {
+			t.Fatalf("message query %q missing %q", msgQuery, want)
+		}
 	}
 }
 

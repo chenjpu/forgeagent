@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -36,6 +37,7 @@ type Config struct {
 	MaxDeliver        int             `json:"max_deliver,omitempty"`
 	DLQTTL            string          `json:"dlq_ttl,omitempty"`
 	SweepInterval     string          `json:"sweep_interval,omitempty"`
+	WorkspaceRoot     string          `json:"workspace_root,omitempty"`
 	OpenCode          OpenCodeConfig  `json:"opencode"`
 	Retry             RetryConfig     `json:"retry"`
 	Projects          []ProjectConfig `json:"projects"`
@@ -51,6 +53,7 @@ type Config struct {
 	dlqTTL            time.Duration
 	sweepInterval     time.Duration
 	stateStoreKind    string
+	workspaceRoot     string
 }
 
 // OpenCodeConfig configures the local/remote OpenCode v2 endpoint.
@@ -60,7 +63,7 @@ type OpenCodeConfig struct {
 	PasswordEnv string                    `json:"password_env,omitempty"`
 	Agent       string                    `json:"agent,omitempty"`
 	WaitTimeout string                    `json:"wait_timeout,omitempty"`
-	Permissions []opencode.PermissionRule `json:"permissions,omitempty"`
+	Permissions []settings.PermissionRule `json:"permissions,omitempty"`
 }
 
 // RetryConfig controls scheduler retries per wake-up.
@@ -86,6 +89,10 @@ func (c *Config) HeartbeatPeriod() time.Duration { return c.heartbeatInterval }
 
 // StateStoreKind returns "jetstream" (default) or "file".
 func (c *Config) StateStoreKind() string { return c.stateStoreKind }
+
+// WorkspaceRootPath returns the absolute workspace root, or "" when workspace
+// management is disabled.
+func (c *Config) WorkspaceRootPath() string { return c.workspaceRoot }
 
 // ReconcilePeriod returns the periodic reconcile interval (0 disables it).
 func (c *Config) ReconcilePeriod() time.Duration { return c.reconcileInterval }
@@ -221,6 +228,15 @@ func (c *Config) Validate() error {
 		return err
 	}
 
+	c.WorkspaceRoot = strings.TrimSpace(c.WorkspaceRoot)
+	if c.WorkspaceRoot != "" {
+		abs, err := filepath.Abs(c.WorkspaceRoot)
+		if err != nil {
+			return fmt.Errorf("invalid workspace_root %q: %w", c.WorkspaceRoot, err)
+		}
+		c.workspaceRoot = filepath.Clean(abs)
+	}
+
 	c.OpenCode.URL = strings.TrimRight(strings.TrimSpace(c.OpenCode.URL), "/")
 	if c.OpenCode.URL == "" {
 		c.OpenCode.URL = "http://127.0.0.1:28894"
@@ -239,6 +255,9 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("invalid opencode.wait_timeout %q", c.OpenCode.WaitTimeout)
 		}
 		c.waitTimeout = d
+	}
+	if c.OpenCode.Permissions, err = settings.NormalizePermissions(c.OpenCode.Permissions); err != nil {
+		return fmt.Errorf("opencode.permissions: %w", err)
 	}
 	if err := c.resolveOpenCodePassword(); err != nil {
 		return err
@@ -286,8 +305,29 @@ func (c *Config) Validate() error {
 		if err := resolveWorkerTokens(p); err != nil {
 			return err
 		}
+		if err := normalizeProjectWorkspace(p, c.workspaceRoot); err != nil {
+			return err
+		}
 		normalizeTriggers(&p.Triggers)
 	}
+	return nil
+}
+
+// normalizeProjectWorkspace trims and validates project workdir and tool
+// permission overrides against the worker's workspace root.
+func normalizeProjectWorkspace(p *ProjectConfig, workspaceRoot string) error {
+	p.Workdir = strings.TrimSpace(p.Workdir)
+	if err := settings.ValidateWorkdir(p.Workdir); err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	if p.Workdir != "" && !filepath.IsAbs(p.Workdir) && workspaceRoot == "" {
+		return fmt.Errorf("project %q: relative workdir %q requires workspace_root", p.ID, p.Workdir)
+	}
+	rules, err := settings.NormalizePermissions(p.Permissions)
+	if err != nil {
+		return fmt.Errorf("project %q: permissions: %w", p.ID, err)
+	}
+	p.Permissions = rules
 	return nil
 }
 

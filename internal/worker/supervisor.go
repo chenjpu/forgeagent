@@ -2,6 +2,9 @@ package worker
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -52,8 +55,9 @@ type Supervisor struct {
 	subs       map[string]*jsSubscription
 	subWg      sync.WaitGroup
 
-	sched *scheduler.Scheduler
-	hb    *http.Client
+	sched     *scheduler.Scheduler
+	hb        *http.Client
+	workspace *workspaceManager
 
 	reconcileMu sync.Mutex
 	statsMu     sync.Mutex
@@ -89,15 +93,16 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 		logf = func(string, ...any) {}
 	}
 	s := &Supervisor{
-		cfg:      cfg,
-		store:    store,
-		oc:       oc,
-		logf:     logf,
-		now:      func() time.Time { return time.Now().UTC() },
-		started:  time.Now().UTC(),
-		gitea:    make(map[string]*gitea.Client, len(cfg.Projects)),
-		projects: make(map[string]*ProjectConfig, len(cfg.Projects)),
-		hb:       &http.Client{Timeout: 5 * time.Second},
+		cfg:       cfg,
+		store:     store,
+		oc:        oc,
+		logf:      logf,
+		now:       func() time.Time { return time.Now().UTC() },
+		started:   time.Now().UTC(),
+		gitea:     make(map[string]*gitea.Client, len(cfg.Projects)),
+		projects:  make(map[string]*ProjectConfig, len(cfg.Projects)),
+		hb:        &http.Client{Timeout: 5 * time.Second},
+		workspace: newWorkspaceManager(cfg.WorkspaceRootPath(), logf),
 	}
 	for i := range cfg.Projects {
 		p := &cfg.Projects[i]
@@ -123,7 +128,7 @@ func (s *Supervisor) ApplyProjects(projects []settings.Project) error {
 	nextGitea := make(map[string]*gitea.Client, len(projects))
 	for i := range projects {
 		p := projects[i]
-		if err := validateWorkerProject(&p); err != nil {
+		if err := validateWorkerProject(&p, s.cfg.WorkspaceRootPath()); err != nil {
 			return err
 		}
 		if _, dup := nextProjects[p.ID]; dup {
@@ -146,10 +151,22 @@ func (s *Supervisor) ApplyProjects(projects []settings.Project) error {
 		s.logf("worker: reconcile subscriptions after config change failed: %v", err)
 		return err
 	}
+	// Refresh workspaces asynchronously after hot-reload; one project failing
+	// must not block others or the config watcher.
+	s.subMu.Lock()
+	started, runCtx := s.subStarted, s.runCtx
+	s.subMu.Unlock()
+	if started && runCtx != nil {
+		projectsCopy := make(map[string]*ProjectConfig, len(nextProjects))
+		for id, p := range nextProjects {
+			projectsCopy[id] = p
+		}
+		go s.prepareWorkspaces(runCtx, projectsCopy)
+	}
 	return nil
 }
 
-func validateWorkerProject(p *ProjectConfig) error {
+func validateWorkerProject(p *ProjectConfig, workspaceRoot string) error {
 	p.ID = strings.TrimSpace(p.ID)
 	p.Name = strings.TrimSpace(p.Name)
 	p.GiteaURL = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
@@ -171,8 +188,36 @@ func validateWorkerProject(p *ProjectConfig) error {
 	if err := resolveWorkerTokens(p); err != nil {
 		return err
 	}
+	if err := normalizeProjectWorkspace(p, workspaceRoot); err != nil {
+		return err
+	}
 	settings.NormalizeTriggers(&p.Triggers)
 	return nil
+}
+
+// prepareWorkspaces refreshes every configured project's checkout. Failures are
+// logged per project and never abort the remaining projects; the first event
+// for a failed project retries preparation on demand.
+func (s *Supervisor) prepareWorkspaces(ctx context.Context, projects map[string]*ProjectConfig) {
+	ids := make([]string, 0, len(projects))
+	for id := range projects {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return
+		}
+		p := projects[id]
+		dir, err := s.workspace.Refresh(ctx, p)
+		if err != nil {
+			s.logf("worker: workspace project=%s failed: %v", id, err)
+			continue
+		}
+		if dir != "" {
+			s.logf("worker: workspace project=%s ready dir=%s", id, dir)
+		}
+	}
 }
 
 // syncSubscriptions aligns durable JetStream pull subscriptions with the
@@ -246,6 +291,16 @@ func (s *Supervisor) project(id string) (*ProjectConfig, *gitea.Client) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.projects[id], s.gitea[id]
+}
+
+func (s *Supervisor) snapshotProjects() map[string]*ProjectConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[string]*ProjectConfig, len(s.projects))
+	for id, p := range s.projects {
+		out[id] = p
+	}
+	return out
 }
 
 func (s *Supervisor) projectIDs() []string {
@@ -325,6 +380,14 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		defer wg.Done()
 		s.reconcileLoop(runCtx)
 	}()
+	if s.workspace != nil && s.workspace.root != "" {
+		projects := s.snapshotProjects()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.prepareWorkspaces(runCtx, projects)
+		}()
+	}
 
 	pending, err := s.store.PendingAll()
 	if err != nil {
@@ -646,13 +709,25 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 	s.logf("worker: triggered key=%s delivery=%s reasons=%v new_human_comments=%d",
 		b.Key(), b.Delivery, decision.Reasons, len(decision.NewComments))
 
+	wsDir, err := s.workspace.Ensure(ctx, project)
+	if err != nil {
+		return fmt.Errorf("prepare project workspace: %w", err)
+	}
 	title := sessionTitle(project, b, res)
 	agent := project.Agent
 	if agent == "" {
 		agent = s.cfg.OpenCode.Agent
 	}
-	fresh := !hasSession
+	perms := s.sessionPermissions(project, wsDir)
+	policy := sessionPolicyFingerprint(agent, wsDir, perms)
 	sessionID := rec.SessionID
+	fresh := !hasSession
+	if sessionID != "" && rec.SessionPolicy != policy {
+		s.logf("worker: session policy changed key=%s session=%s; recreating session", b.Key(), sessionID)
+		sessionID = ""
+		rec.SessionID = ""
+		fresh = true
+	}
 	msgID := opencode.StableMessageID(b.Key(), b.Delivery)
 
 	var reply string
@@ -663,7 +738,13 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 				"repo": project.Repo, "domain": b.Domain, "number": b.Number,
 				"key": b.Key(), "url": b.URL,
 			}
-			sid, err := s.oc.CreateSessionWithAgent(ctx, title, agent, meta, s.cfg.OpenCode.Permissions)
+			sid, err := s.oc.CreateSessionWithOptions(ctx, opencode.SessionOptions{
+				Title:       title,
+				Agent:       agent,
+				Directory:   wsDir,
+				Metadata:    meta,
+				Permissions: perms,
+			})
 			if err != nil {
 				return fmt.Errorf("create opencode session: %w", err)
 			}
@@ -671,18 +752,20 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 			fresh = true
 			now := s.now().UTC().Format(time.RFC3339)
 			rec.SessionID = sessionID
+			rec.SessionPolicy = policy
 			rec.Title = title
 			rec.CreatedAt = now
 			rec.UpdatedAt = now
 			if err := s.store.PutResource(b.Key(), rec); err != nil {
 				return fmt.Errorf("persist session mapping: %w", err)
 			}
-			s.logf("worker: opencode session created key=%s session=%s fresh=%t", b.Key(), sessionID, fresh)
+			s.logf("worker: opencode session created key=%s session=%s workspace=%s fresh=%t", b.Key(), sessionID, wsDir, fresh)
 		}
 
 		prompt := buildPrompt(promptInput{
 			Project: project, Event: b, Issue: res.issue, PR: res.pr, Comments: res.comments,
 			Decision: decision, Diff: res.diff, Fresh: fresh, BotUsername: project.BotUsername,
+			WorkspaceDir: wsDir,
 		})
 		text, err := s.promptOpenCode(ctx, sessionID, msgID, prompt)
 		if err == nil {
@@ -732,6 +815,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 
 	now := s.now().UTC().Format(time.RFC3339)
 	rec.SessionID = sessionID
+	rec.SessionPolicy = policy
 	if rec.Title == "" {
 		rec.Title = title
 	}
@@ -761,6 +845,46 @@ func excerpt(s string, limit int) string {
 		return string(r[:limit]) + "…"
 	}
 	return s
+}
+
+// sessionPermissions returns the effective OpenCode tool rules for a session:
+// project rules override worker-level defaults, an empty configuration keeps
+// the deny-all safe default, and explicit allowlists are confined to the
+// project workspace by appending an external_directory deny unless the
+// operator configured external_directory rules explicitly.
+func (s *Supervisor) sessionPermissions(project *ProjectConfig, wsDir string) []opencode.PermissionRule {
+	src := project.Permissions
+	if len(src) == 0 {
+		src = s.cfg.OpenCode.Permissions
+	}
+	if len(src) == 0 {
+		return opencode.DefaultPermissions()
+	}
+	rules := make([]opencode.PermissionRule, 0, len(src)+1)
+	hasExternal := false
+	for _, r := range src {
+		if strings.EqualFold(r.Action, "external_directory") {
+			hasExternal = true
+		}
+		rules = append(rules, opencode.PermissionRule{Action: r.Action, Resource: r.Resource, Effect: r.Effect})
+	}
+	if wsDir != "" && !hasExternal {
+		rules = append(rules, opencode.PermissionRule{Action: "external_directory", Resource: "*", Effect: "deny"})
+	}
+	return rules
+}
+
+// sessionPolicyFingerprint hashes the session-affecting policy so a change to
+// the workspace directory, agent or tool permissions recreates existing
+// sessions instead of silently keeping the old location/rules.
+func sessionPolicyFingerprint(agent, wsDir string, perms []opencode.PermissionRule) string {
+	payload, _ := json.Marshal(struct {
+		Agent       string                    `json:"agent"`
+		Directory   string                    `json:"directory"`
+		Permissions []opencode.PermissionRule `json:"permissions"`
+	}{Agent: agent, Directory: wsDir, Permissions: perms})
+	sum := sha256.Sum256(payload)
+	return hex.EncodeToString(sum[:16])
 }
 
 const maxReplyCorrectionAttempts = 2

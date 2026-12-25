@@ -10,8 +10,10 @@ import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { projectClient, webhookClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import {
+  PermissionRuleSchema,
   ProjectSchema,
   TriggersSchema,
+  type PermissionRule,
   type Project,
 } from "../gen/forgeagent/v1/project_pb";
 
@@ -22,6 +24,8 @@ interface ProjectFormValues {
   repo: string;
   bot_username?: string;
   agent?: string;
+  workdir?: string;
+  permissions?: string;
   token?: string;
   token_env?: string;
   bot_token?: string;
@@ -62,6 +66,28 @@ function formatPrompts(map?: Record<string, string>): string {
   return Object.entries(map ?? {})
     .map(([k, v]) => `${k}=${v}`)
     .join("\n");
+}
+
+function parsePermissions(value?: string): PermissionRule[] {
+  const out: PermissionRule[] = [];
+  for (const raw of (value ?? "").split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const parts = line.split(/\s+/);
+    if (parts.length < 3) throw new Error("invalid permission rule");
+    const action = parts[0];
+    const effect = parts[parts.length - 1].toLowerCase();
+    const resource = parts.slice(1, -1).join(" ");
+    if ((effect !== "allow" && effect !== "deny") || !action || !resource) {
+      throw new Error("invalid permission rule");
+    }
+    out.push(create(PermissionRuleSchema, { action, resource, effect }));
+  }
+  return out;
+}
+
+function formatPermissions(rules?: PermissionRule[]): string {
+  return (rules ?? []).map((r) => `${r.action} ${r.resource} ${r.effect}`).join("\n");
 }
 
 export function ProjectsPage() {
@@ -161,6 +187,8 @@ export function ProjectsPage() {
       repo: p?.repo ?? "",
       bot_username: p?.botUsername ?? "",
       agent: p?.agent ?? "",
+      workdir: p?.workdir ?? "",
+      permissions: formatPermissions(p?.permissions),
       token: "",
       token_env: p?.tokenEnv ?? "",
       bot_token: "",
@@ -191,6 +219,13 @@ export function ProjectsPage() {
 
   const handleSave = async () => {
     const values = await form.validateFields();
+    let permissions: PermissionRule[];
+    try {
+      permissions = parsePermissions(values.permissions);
+    } catch {
+      message.error(t("projects.permissionsInvalid"));
+      return;
+    }
     const triggers = create(TriggersSchema, {
       mentionNames: splitList(values.mention_names),
       slashCommands: splitList(values.slash_commands),
@@ -209,6 +244,8 @@ export function ProjectsPage() {
       repo: values.repo.trim(),
       botUsername: (values.bot_username ?? "").trim(),
       agent: (values.agent ?? "").trim(),
+      workdir: (values.workdir ?? "").trim(),
+      permissions,
       token: (values.token ?? "").trim(),
       tokenEnv: (values.token_env ?? "").trim(),
       botToken: (values.bot_token ?? "").trim(),
@@ -412,6 +449,16 @@ export function ProjectsPage() {
               <Input placeholder={t("projects.agentPlaceholder")} />
             </Form.Item>
           </Space>
+          <Form.Item label={t("projects.workdir")} name="workdir">
+            <Input placeholder={t("projects.workdirPlaceholder")} />
+          </Form.Item>
+          <Form.Item
+            label={t("projects.permissions")}
+            name="permissions"
+            extra={t("projects.permissionsHint")}
+          >
+            <Input.TextArea rows={4} placeholder={t("projects.permissionsPlaceholder")} />
+          </Form.Item>
           <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
             {t("projects.secretsHint")}
           </Typography.Paragraph>
