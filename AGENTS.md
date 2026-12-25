@@ -1,0 +1,95 @@
+# AGENTS.md
+
+面向编码代理与维护者的 **ForgeAgent** 工作指南。ForgeAgent 是面向 Gitea/Forgejo 等代码托管平台的自托管 AI Agent 网关：Go 三进程（`relay` / `control` / `worker`）+ NATS JetStream 事件流与 KV 状态 + React 纯静态 SPA 控制台（Vite + TypeScript + Ant Design + TanStack Query + Connect-Web）。
+
+`CLAUDE.md` 只引用本文件；技能说明在 [`skills/forgeagent/SKILL.md`](skills/forgeagent/SKILL.md)；设计决策在 [`docs/decisions/`](docs/decisions/README.md)；前端与工程约定见 [`docs/architecture/tech-stack.md`](docs/architecture/tech-stack.md) 与 [`docs/process/workflow.md`](docs/process/workflow.md)。
+
+多数改动由编码代理编写和评审。下面两节是规则，不是建议：[开工前必读](#开工前必读) 与 [质量门禁](#质量门禁)。违反其中任何一条的改动都不算完成。
+
+## 开工前必读
+
+1. 先读 [`docs/architecture/tech-stack.md`](docs/architecture/tech-stack.md)、[`docs/process/workflow.md`](docs/process/workflow.md) 和 [`docs/decisions/README.md`](docs/decisions/README.md)，涉及架构/API/流程的选择不要静默偏离既有决策；冲突时新增决策文件。
+2. 修改 proto 契约前确认 `buf lint` / `buf generate` / `buf breaking`；生成的 `gen/` 与 `web/src/gen/` 提交到仓库，**不得手改**。
+3. 修改控制面 API 时以 ConnectRPC 为准：proto 是唯一契约，Go handler 与 React 客户端都从生成代码工作；旧 REST handler 仅为兼容保留，新功能不要再加业务 REST。
+4. 从最新 `main` 切短分支；多 Agent/多窗口并行时使用独立 worktree，主工作区保持干净 `main`。
+5. 事件/状态改动必须同步考虑：JetStream 事件流 TTL、Ack/Nak/Term、DLQ、幂等回写、KV TTL 与清理；不要把 Gitea 已有的历史数据（Issue/评论/diff）复制进中间层。
+6. 不提交密钥、`.env`、个人配置、`web/node_modules`、`web/dist` 或构建产物；前端只有 `VITE_` 前缀环境变量是公开的。
+
+## 质量门禁
+
+提交/推送前按顺序运行；任何一步失败都不得声称完成，也不得削弱或删除测试来变绿：
+
+| 步骤 | 命令 | 失败意味着 |
+|---|---|---|
+| 1 | `task lint`（等价 `make lint`） | `buf lint`、`buf generate`、`buf breaking`（基线 `main`）或 `go vet ./...` 失败 |
+| 2 | `task test`（等价 `make test`） | Go 单元/集成测试失败（含临时 `nats-server -js` 集成测试） |
+| 3 | `task web`（等价 `make web`） | `web/` 的 Vitest、`tsc --noEmit` 或 Vite 静态构建失败 |
+| 4 | `task check`（等价 `make check`） | 上述全部 + 生成物 `gen/`、`web/src/gen/` 漂移 |
+| 5 | 涉及控制面/worker 行为时人工/真实 E2E 验证 | 真实 Gitea webhook + 本地 OpenCode + 本地 NATS 全链路失败 |
+
+- 生成 proto 需要 `buf`、`protoc-gen-go`、`protoc-gen-connect-go`、Node 与 `web/node_modules`（先 `cd web && npm install`）。
+- 测试中临时 NATS 找不到 `nats-server` 会明确 `t.Skip`；跳过不等于通过。关键改动应在有本地 NATS 的环境跑过。
+- 报告实际跑过的步骤，未运行就写“未运行”；不要暗示全绿。
+- 修改决策/流程/目录后同步更新 `AGENTS.md`、`skills/forgeagent/SKILL.md` 与对应文档。
+
+## 硬规则（违反即缺陷）
+
+- **Gitea 是权威数据源**：Issue/PR、评论正文、标签、diff、会话历史以 Gitea 为准；ForgeAgent 只保存元数据、最小协调状态、会话指针与有限 TTL 的死信/观测缓存。
+- **事件只带元数据**：`forgeagent.v1` 事件不得包含评论正文、标题、diff、分支名、token/secret；正文由 worker 回查 Gitea。
+- **凭据隔离**：`token`/`token_env` 供控制面管理 webhook；`bot_token`/`bot_token_env` 供 worker 后端 Gitea 操作（缺省回退 `token`）；响应中所有 secret 字段清空，仅返回 `*_set` 与 env 名；日志不得输出 token/secret/password。
+- **至少一次 + 幂等**：JetStream WorkQueue 事件流 + durable consumer；worker 成功 Ack，失败 NakWithDelay，达到 max_deliver 或事件 TTL 过期进入 DLQ。回写 Gitea 使用稳定 message ID 与隐藏标记 `<!-- forgeagent:v1 delivery=... msg=... -->`，重复重试不得重复评论。
+- **多项目隔离**：webhook 按项目路由 `/hooks/{project}`，事件 subject/consumer/KV key 都带 project；payload repo 必须匹配项目配置；禁止跨项目误投。
+- **机器人账号**：`bot_username` 忽略该账号的评论防止自循环，并自动作为 Gitea `@<bot_username>` 提及触发词；分配/审核触发也以该账号为准。
+- **回复有效性**：OpenCode 返回原始 tool-call 标记（DSML/XML invoke/function_call 等）时不得发到 Gitea，worker 必须请求纯文本修正，仍失败则报错重试/DLQ。
+- **TTL 与容量**：审计/已处理/回复/inflight/DLQ 必须有界；`events`/`replies` 是可选观测缓存，不是长期历史库；`resources`/`pending` 不设 TTL（丢了会破坏会话映射或待处理事件），需显式清理/归档策略。
+- **认证与脱敏**：控制面除 `/healthz` 外全部要求 HTTP Basic Auth（Connect 未认证返回 `unauthenticated`）；禁止把内部错误原文或驱动错误返回给客户端。
+- **proto 契约**：新增字段保持 wire 兼容；破坏性变更必须走 L 级人工评审；请求校验在 handler/服务层完成，错误统一映射到 Connect Code。
+- **前端**：React 19 + TypeScript + Ant Design + TanStack Query + Connect-Web；用户文案统一走 `src/lib/i18n.ts` 的 zh-CN 资源，Connect 错误码经 `src/lib/errors.ts` 映射（不回显服务端原文）；加载/错误/空态使用共享 `PageLoading`/`PageError`/`EmptyState`/`AsyncView`；不要引入 Tailwind 或第二套样式体系。
+- **凭据只走环境变量/密钥管理**；配置文件示例只能引用 env 名。
+
+## 目录布局
+
+| 路径 | 放什么 |
+|---|---|
+| `cmd/forgeagent-relay/` | webhook 入口、验签、归一化、JetStream 发布、worker 心跳入口 |
+| `cmd/forgeagent-control/` | 控制面入口：ConnectRPC + 兼容 REST + 可选静态 SPA 托管 |
+| `cmd/forgeagent-worker/` | worker 入口：消费事件、触发判定、OpenCode 编排、回写 Gitea |
+| `internal/event/` | `forgeagent.v1` 元数据事件模型、subject 生成、校验 |
+| `internal/eventstream/` | JetStream stream/consumer 管理、Publisher、MsgId 去重、inflight journal |
+| `internal/gitea/` | HMAC 验签、webhook 归一化、Gitea REST v1 客户端（Issue/评论/diff/hook/CurrentUser） |
+| `internal/opencode/` | OpenCode v2 HTTP 客户端（session/prompt/wait/message、泄漏检测） |
+| `internal/settings/` | 共享平台配置 `Project`/`Triggers` 与归一化 |
+| `internal/relay/` | relay HTTP server、内存去重、KV 协调数据、webhook 处理 |
+| `internal/worker/` | 配置、触发、prompt、supervisor、心跳、reconcile、JetStream 消费 |
+| `internal/state/` | KV 存储抽象与实现、pending/deliveries/workers/events/replies/inflight/DLQ、配置 watch、文件 fallback |
+| `internal/control/` | 控制面 Server、项目/规则 CRUD、Connect handlers、webhook/bot 校验、重放、DLQ、旧 REST 兼容 |
+| `internal/scheduler/` | 资源 key 串行调度、重试退避、完成回调 |
+| `proto/forgeagent/v1/` | 唯一 API 契约（Protobuf + Connect services） |
+| `gen/`、`web/src/gen/` | `buf generate` 的 Go / TS 产物，提交仓库，不手改 |
+| `web/` | Vite + React 静态 SPA 控制台：`src/pages`、`src/features`、`src/components`、`src/lib`、`src/gen` |
+| `config/*.example.json` | 脱敏配置示例 |
+| `docs/architecture/`、`docs/process/`、`docs/decisions/` | 技术栈、协作流程、设计决策 |
+| `skills/forgeagent/SKILL.md` | 教编码代理在本仓库工作的技能说明 |
+| `Taskfile.yml` / `Makefile` | 统一工程命令入口（task 为主，make 兼容） |
+| `.github/` | GitHub Actions CI、Issue/PR 模板 |
+
+## 容易出错的地方
+
+- **JetStream 状态**：`WorkQueuePolicy` + `FilterSubject` 的 durable consumer 名字含 project/domain；修改命名或 stream TTL 需兼容已有 stream/consumer。TTL 变更要处理已存在 KV 桶（当前 `OpenKV` 只确保创建，不会自动更新旧桶配置）。
+- **重放与幂等**：`replay=true` 强制触发；回放生成新的 `replay-...` delivery；原 DLQ 记录保留直到显式删除；隐藏标记基于 delivery，不要改成非稳定 ID。
+- **Bot 账号**：`bot_username` 支持 `@name`/`name`，归一化去前导 `@`；`bot_token_env` 优先于字面量；worker 配置在 bot token 已配置时不要求 operator token env 存在；控制面 PUT 空密钥保留旧值，显式 env 切换清空字面量。
+- **触发边界**：`@agent` 不能匹配 `@agents`/`x@agent`；`/agent` 需行首/空白后；标签大小写不敏感去重；`@<bot_username>` 自动触发无需写入 `mention_names`。
+- **OpenCode 回复**：assistant `text` 可能包含 DSML/XML 工具调用泄漏；必须拒绝并有界修正；无法解析 session 404 时重建 fresh session。
+- **proto/Connect**：connect-go v2 handler 签名是 `func(ctx, *Req) (*Resp, error)`；`connecthttp.Mount` 与 `GET /` 模式冲突时使用 `GET /{$}`；未认证 Connect 响应需返回 `{"code":"unauthenticated",...}`；生成物漂移检查会失败。
+- **前端**：`web/dist` 不提交；生产可由 Nginx/CDN 托管或设置 `control.json` 的 `web_dir` 让 Go 托管；开发用 `npm run dev`（Vite 代理到 18788）。不要在组件中硬编码中文文案或展示服务端原始错误。
+- **Git 与 PR**：短分支、Conventional Commits、合并前 rebase；禁止对 `main` 强推；L 级改动（鉴权、proto 破坏性、TTL/存储策略、发布）必须人工评审。
+
+## 约定
+
+- **代码风格**：Go 用 `gofmt`；提交前只格式化改过的文件，不顺手重排全仓；导出标识符写清职责与错误语义；注释中英文与所在包一致。
+- **错误处理**：Connect handler 返回 `connect.NewError(connect.Code*, msg)`；未知内部错误记日志并返回泛化消息，绝不返回驱动/上游原文或 secret；HTTP 兼容层保持 4xx/5xx 语义。
+- **测试**：修 bug 先写失败测试；单元测试不依赖外部服务；需要真实依赖的集成测试缺环境时显式 `t.Skip` 并在验证说明注明；新增 API 同时补 proto/Go/前端类型检查。
+- **决策**：在两种行为间做选择、改变 API/TTL/存储/权限/流程约定时，在 `docs/decisions/` 新增下一个编号文件，更新 `README.md` 索引；不重写旧决策原文，用 `amended`/`superseded` 标记。
+- **文档同步**：改架构/选型同步 `docs/architecture/tech-stack.md`；改流程同步 `docs/process/workflow.md`；改门禁/目录同步 `AGENTS.md` 与 `skills/forgeagent/SKILL.md`。
+- **Git 与 PR**：分支 `feat/<slug>`、`fix/<slug>`、`docs/<slug>`、`chore/<slug>`；Conventional Commits；PR 按 `.github/PULL_REQUEST_TEMPLATE.md` 写目标/验收/设计/验证/风险；S/M/L 风险分级见 `docs/process/workflow.md`。
+- **不确定时先查源码、proto 与决策**，不要用其他项目经验猜接口。

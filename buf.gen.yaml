@@ -1,0 +1,15 @@
+version: v2
+plugins:
+  - local: protoc-gen-go
+    out: gen
+    opt: paths=source_relative
+  - local: protoc-gen-connect-go
+    out: gen
+    opt: paths=source_relative
+  # TS 生成依赖 web/node_modules（先执行 npm install）；用 node 直接调用避免平台 shim 差异。
+  - local:
+      - node
+      - web/node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es
+    out: web/src/gen
+    opt:
+      - target=ts

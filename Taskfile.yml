@@ -1,0 +1,58 @@
+version: '3'
+
+# ForgeAgent 工程命令统一入口（go-task Taskfile v3）。
+# 与根目录 Makefile 目标等价，`make` 入口保留兼容。
+# 用法：task --list；可用环境变量或 `task <name> VAR=value` 覆盖默认值。
+
+tasks:
+  generate:
+    desc: buf lint + buf generate（Go → gen/，TS → web/src/gen/；先 cd web && npm install）
+    cmds:
+      - buf lint
+      - buf generate
+
+  breaking:
+    desc: buf breaking 对 BUF_BREAKING_BASE（默认 main）检查 proto 兼容性
+    cmds:
+      - buf breaking --against '.git#branch={{.BUF_BREAKING_BASE | default "main"}}'
+
+  build:
+    desc: 构建三个 ForgeAgent 二进制到 bin/
+    cmds:
+      - mkdir -p bin
+      - go build -o bin/forgeagent-relay ./cmd/forgeagent-relay
+      - go build -o bin/forgeagent-control ./cmd/forgeagent-control
+      - go build -o bin/forgeagent-worker ./cmd/forgeagent-worker
+
+  test:
+    desc: 运行全部 Go 测试
+    cmds:
+      - go test ./... -count=1
+
+  vet:
+    desc: 静态检查（go vet ./...）
+    cmds:
+      - go vet ./...
+
+  web:
+    desc: 前端测试、类型检查与静态构建（Vite → web/dist）
+    dir: web
+    cmds:
+      - npm test
+      - npm run typecheck
+      - npm run build
+
+  lint:
+    desc: proto lint + breaking + go vet（同 make lint）
+    cmds:
+      - task: generate
+      - task: breaking
+      - task: vet
+
+  check:
+    desc: 本地完整质量门禁：lint + Go 测试 + 前端测试/类型检查/构建 + 生成物漂移检查
+    cmds:
+      - task: lint
+      - task: test
+      - task: web
+      - git diff --exit-code -- gen web/src/gen

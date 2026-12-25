@@ -4,13 +4,28 @@
 *.test
 *.out
 
+# Coverage and test artifacts
+coverage.out
+web/coverage/
+web/playwright-report/
+web/test-results/
+
 # Runtime state and local secrets
 /var/
 /state/
 *.local.json
+.env
+.env.*
 config/relay.json
 config/worker.json
+config/control.json
 results/
+
+# Generated frontend dependencies and build output
+web/node_modules/
+web/dist/
+web/.vite/
+*.tsbuildinfo
 
 # Editor/OS
 .idea/

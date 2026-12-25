@@ -1,0 +1,54 @@
+# 设计决策
+
+ForgeAgent 为什么这样工作。每个决策一个文件 `NNN-short-title.md`，按编号命名。编号永不复用、不重排；代码注释、Issue 与 PR 用“决策 N”引用。
+
+## 找到适用的决策
+
+- 改某个文件前，先看下面索引与相关决策；与既有决策冲突需要新增决策，不要悄悄改。
+- 后来被什么改了：搜 `status: amended` / `status: superseded`，每个文件写明变更来源。
+
+## 文件格式
+
+```markdown
+---
+id: 1
+title: "一句话标题"
+area: architecture
+status: active
+tags: [tag1, tag2]
+related: []
+changed_by: []
+code: [path/to/file]
+tests: [path/to/test]
+---
+
+# 1. 一句话标题
+
+**In short:** 一句话说明因为这条决策，现在的做法是什么。
+
+## Decision
+
+决定当时的原文：问题是什么、现在怎么做、拒绝了哪些替代方案及原因。
+```
+
+- `area`：`architecture`、`api`、`frontend`、`storage`、`security`、`testing`、`tooling`、`process`。
+- `status`：`active` / `amended` / `superseded` / `historical`。
+- `code`/`tests`：仓库根相对路径，非 `historical` 时必须存在。
+
+## 新增决策
+
+1. 取下一个编号；两个分支同时新增时后合并者重编号。
+2. 复制头部，写清问题、现在的做法、被拒绝的替代方案与原因。
+3. 若修订/取代已有决策：旧决策 `status` 改为 `amended`/`superseded`，把新编号加入 `changed_by`，不改写旧 `## Decision` 原文。
+4. 更新下面索引并一起提交。
+
+## 索引
+
+| # | 决策 | 状态 | 领域 |
+|---|---|---|---|
+| [1](001-three-process-jetstream-gateway.md) | 三进程网关：relay / control / worker + NATS JetStream | active | architecture |
+| [2](002-metadata-only-events-gitea-authoritative.md) | 事件只带元数据，Gitea 是权威历史与上下文源 | active | architecture |
+| [3](003-bounded-ttl-state-not-history-store.md) | 中间层只存有界协调状态与短 TTL 观测，不做事件历史库 | active | storage |
+| [4](004-bot-credentials-separated-and-controlled.md) | 机器人账号凭据与操作凭据分离，由控制面配置并校验 | active | security |
+| [5](005-connectrpc-protobuf-single-api-react-spa.md) | 控制面以 protobuf + ConnectRPC v2 为唯一契约，React 纯静态 SPA | active | api/frontend |
+| [6](006-project-workspace-and-runtime-evolution.md) | 项目工作区与 Agent Runtime 适配器作为演进边界 | active | architecture |

@@ -1,0 +1,145 @@
+syntax = "proto3";
+
+package forgeagent.v1;
+
+option go_package = "github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv1";
+
+// WorkerService reports worker heartbeats and lets operators forget stale
+// workers.
+service WorkerService {
+  rpc ListWorkers(ListWorkersRequest) returns (ListWorkersResponse);
+  rpc DeleteWorker(DeleteWorkerRequest) returns (DeleteWorkerResponse);
+}
+
+// StateService exposes per-resource sessions/pending events and resets a
+// resource's runtime session mapping.
+service StateService {
+  rpc GetState(GetStateRequest) returns (GetStateResponse);
+  rpc ResetSession(ResetSessionRequest) returns (ResetSessionResponse);
+}
+
+// ReplyService lists recent replies posted to Gitea.
+service ReplyService {
+  rpc ListReplies(ListRepliesRequest) returns (ListRepliesResponse);
+}
+
+message SessionSummary {
+  string key = 1;
+  string domain = 2;
+  int32 number = 3;
+  string session_id = 4;
+  string title = 5;
+  int32 deliveries = 6;
+  int64 last_comment_id = 7;
+  string updated_at = 8;
+}
+
+message PendingSummary {
+  string key = 1;
+  int32 count = 2;
+  repeated string deliveries = 3;
+}
+
+message WorkerSummary {
+  repeated SessionSummary sessions = 1;
+  repeated PendingSummary pending = 2;
+  int32 pending_total = 3;
+  string last_reconcile_at = 4;
+  int32 last_reconcile_checked = 5;
+  int32 last_reconcile_submitted = 6;
+}
+
+message Worker {
+  string worker_id = 1;
+  string hostname = 2;
+  string version = 3;
+  repeated string projects = 4;
+  string started_at = 5;
+  int32 interval_seconds = 6;
+  string ts = 7;
+  bool online = 8;
+  string last_seen = 9;
+  string remote_addr = 10;
+  int32 stale_after_seconds = 11;
+  WorkerSummary summary = 12;
+}
+
+message ListWorkersRequest {}
+
+message ListWorkersResponse {
+  repeated Worker workers = 1;
+}
+
+message DeleteWorkerRequest {
+  string id = 1;
+}
+
+message DeleteWorkerResponse {
+  string deleted = 1;
+}
+
+message Resource {
+  string key = 1;
+  string project = 2;
+  string domain = 3;
+  int32 number = 4;
+  string session_id = 5;
+  string title = 6;
+  int32 deliveries = 7;
+  int64 last_comment_id = 8;
+  string created_at = 9;
+  string updated_at = 10;
+}
+
+message Pending {
+  string key = 1;
+  string project = 2;
+  string domain = 3;
+  int32 number = 4;
+  string delivery = 5;
+  string kind = 6;
+  string action = 7;
+  string actor = 8;
+  string received_at = 9;
+  uint64 seq = 10;
+}
+
+message GetStateRequest {}
+
+message GetStateResponse {
+  repeated Resource resources = 1;
+  repeated Pending pending = 2;
+}
+
+message ResetSessionRequest {
+  string key = 1;
+  string project = 2;
+  string domain = 3;
+  int32 number = 4;
+}
+
+message ResetSessionResponse {
+  string status = 1;
+  string key = 2;
+}
+
+message Reply {
+  string time = 1;
+  string worker_id = 2;
+  string project = 3;
+  string key = 4;
+  string domain = 5;
+  int32 number = 6;
+  string delivery = 7;
+  string session_id = 8;
+  int32 bytes = 9;
+  string excerpt = 10;
+}
+
+message ListRepliesRequest {
+  int32 limit = 1;
+}
+
+message ListRepliesResponse {
+  repeated Reply replies = 1;
+}

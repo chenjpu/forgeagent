@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package forgeagent.v1;
+
+option go_package = "github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv1";
+
+// SystemService exposes process health and the control-plane overview.
+service SystemService {
+  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc GetOverview(GetOverviewRequest) returns (GetOverviewResponse);
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  string status = 1;
+  string version = 2;
+}
+
+message GetOverviewRequest {}
+
+message GetOverviewResponse {
+  string version = 1;
+  uint32 projects = 2;
+  int64 config_revision = 3;
+  string config_updated_at = 4;
+  uint32 workers_total = 5;
+  uint32 workers_online = 6;
+  uint32 resources = 7;
+  uint32 pending = 8;
+  uint32 dlq = 9;
+  string last_reconcile_at = 10;
+  uint32 last_reconcile_checked = 11;
+  uint32 last_reconcile_submitted = 12;
+}

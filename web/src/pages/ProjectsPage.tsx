@@ -1,0 +1,471 @@
+import { CheckCircleOutlined, DeleteOutlined, EditOutlined, LinkOutlined, PlusOutlined } from "@ant-design/icons";
+import { App, Button, Card, Checkbox, Form, Input, Modal, Space, Table, Tag, Typography } from "antd";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { create } from "@bufbuild/protobuf";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { AsyncView } from "../components/AsyncView";
+import { overviewQueryKey } from "../features/auth/hooks";
+import { projectClient, webhookClient } from "../lib/clients";
+import { errorMessageKey } from "../lib/errors";
+import {
+  ProjectSchema,
+  TriggersSchema,
+  type Project,
+} from "../gen/forgeagent/v1/project_pb";
+
+interface ProjectFormValues {
+  id: string;
+  name?: string;
+  gitea_url: string;
+  repo: string;
+  bot_username?: string;
+  agent?: string;
+  token?: string;
+  token_env?: string;
+  bot_token?: string;
+  bot_token_env?: string;
+  webhook_secret?: string;
+  webhook_secret_env?: string;
+  mention_names?: string;
+  slash_commands?: string;
+  labels?: string;
+  label_prompts?: string;
+  on_assign?: boolean;
+  on_review_request?: boolean;
+  on_pr_open?: boolean;
+  on_pr_sync?: boolean;
+  reply_without_mention?: boolean;
+}
+
+function splitList(value?: string): string[] {
+  return (value ?? "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+function parsePrompts(value?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of (value ?? "").split("\n")) {
+    const i = line.indexOf("=");
+    if (i <= 0) continue;
+    const k = line.slice(0, i).trim();
+    const v = line.slice(i + 1).trim();
+    if (k && v) out[k] = v;
+  }
+  return out;
+}
+
+function formatPrompts(map?: Record<string, string>): string {
+  return Object.entries(map ?? {})
+    .map(([k, v]) => `${k}=${v}`)
+    .join("\n");
+}
+
+export function ProjectsPage() {
+  const { t } = useTranslation();
+  const { message, modal } = App.useApp();
+  const queryClient = useQueryClient();
+  const [form] = Form.useForm<ProjectFormValues>();
+  const [formOpen, setFormOpen] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+
+  const projects = useQuery({
+    queryKey: ["projects"],
+    queryFn: () => projectClient.listProjects({}),
+  });
+
+  const invalidate = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["projects"] });
+    await queryClient.invalidateQueries({ queryKey: overviewQueryKey });
+  };
+
+  const putProject = useMutation({
+    mutationFn: (project: Project) => projectClient.putProject({ project }),
+    onSuccess: async (res) => {
+      message.success(t("projects.saved", { id: res.project?.id ?? "", revision: res.revision }));
+      setFormOpen(false);
+      setEditId(null);
+      await invalidate();
+    },
+    onError: (err) => message.error(t(errorMessageKey(err))),
+  });
+
+  const deleteProject = useMutation({
+    mutationFn: (id: string) => projectClient.deleteProject({ id, purge: true }),
+    onSuccess: async (res) => {
+      const extra = res.purgeError
+        ? res.purgeError
+        : res.purgedKeys > 0
+          ? t("projects.purged", { count: res.purgedKeys })
+          : "";
+      message.success(`${t("projects.deleted", { id: res.deleted })}${extra ? ` · ${extra}` : ""}`);
+      await invalidate();
+    },
+    onError: (err) => message.error(t(errorMessageKey(err))),
+  });
+
+  const checkBot = useMutation({
+    mutationFn: (id: string) => projectClient.checkBot({ id }),
+    onSuccess: (res) => {
+      const text = t("projects.botResult", {
+        login: res.login || "-",
+        source: res.source,
+        matches: res.matches ? "true" : "false",
+        mention: res.mention || "-",
+      });
+      if (res.matches) message.success(text);
+      else message.warning(text);
+    },
+    onError: (err) => message.error(t(errorMessageKey(err))),
+  });
+
+  const getWebhook = useMutation({
+    mutationFn: (id: string) => webhookClient.getWebhook({ id }),
+    onSuccess: (res) => {
+      if (res.configured) message.success(t("projects.webhookConfigured", { count: res.hooks.length }));
+      else message.warning(t("projects.webhookMissing", { url: res.webhookUrl }));
+    },
+    onError: (err) => message.error(t(errorMessageKey(err))),
+  });
+
+  const registerWebhook = useMutation({
+    mutationFn: (id: string) => webhookClient.registerWebhook({ id }),
+    onSuccess: (res) => {
+      message.success(
+        t("projects.webhookRegistered", {
+          action: res.action,
+          id: res.hook?.id ?? 0,
+          url: res.webhookUrl,
+        }),
+      );
+      void invalidate();
+    },
+    onError: (err) => message.error(t(errorMessageKey(err))),
+  });
+
+  useEffect(() => {
+    if (!formOpen) return;
+    const p = editId ? projects.data?.projects.find((item) => item.id === editId) : undefined;
+    form.setFieldsValue({
+      id: p?.id ?? "",
+      name: p?.name ?? "",
+      gitea_url: p?.giteaUrl ?? "",
+      repo: p?.repo ?? "",
+      bot_username: p?.botUsername ?? "",
+      agent: p?.agent ?? "",
+      token: "",
+      token_env: p?.tokenEnv ?? "",
+      bot_token: "",
+      bot_token_env: p?.botTokenEnv ?? "",
+      webhook_secret: "",
+      webhook_secret_env: p?.webhookSecretEnv ?? "",
+      mention_names: (p?.triggers?.mentionNames ?? []).join(", "),
+      slash_commands: (p?.triggers?.slashCommands ?? []).join(", "),
+      labels: (p?.triggers?.labels ?? []).join(", "),
+      label_prompts: formatPrompts(p?.triggers?.labelPrompts),
+      on_assign: p?.triggers?.onAssign ?? false,
+      on_review_request: p?.triggers?.onReviewRequest ?? false,
+      on_pr_open: p?.triggers?.onPrOpen ?? false,
+      on_pr_sync: p?.triggers?.onPrSync ?? false,
+      reply_without_mention: p?.triggers?.replyWithoutMention ?? false,
+    });
+  }, [formOpen, editId, projects.data, form]);
+
+  const openCreate = () => {
+    setEditId(null);
+    setFormOpen(true);
+  };
+
+  const openEdit = (id: string) => {
+    setEditId(id);
+    setFormOpen(true);
+  };
+
+  const handleSave = async () => {
+    const values = await form.validateFields();
+    const triggers = create(TriggersSchema, {
+      mentionNames: splitList(values.mention_names),
+      slashCommands: splitList(values.slash_commands),
+      labels: splitList(values.labels),
+      labelPrompts: parsePrompts(values.label_prompts),
+      onAssign: Boolean(values.on_assign),
+      onReviewRequest: Boolean(values.on_review_request),
+      onPrOpen: Boolean(values.on_pr_open),
+      onPrSync: Boolean(values.on_pr_sync),
+      replyWithoutMention: Boolean(values.reply_without_mention),
+    });
+    const project = create(ProjectSchema, {
+      id: values.id.trim(),
+      name: (values.name ?? "").trim(),
+      giteaUrl: values.gitea_url.trim(),
+      repo: values.repo.trim(),
+      botUsername: (values.bot_username ?? "").trim(),
+      agent: (values.agent ?? "").trim(),
+      token: (values.token ?? "").trim(),
+      tokenEnv: (values.token_env ?? "").trim(),
+      botToken: (values.bot_token ?? "").trim(),
+      botTokenEnv: (values.bot_token_env ?? "").trim(),
+      webhookSecret: (values.webhook_secret ?? "").trim(),
+      webhookSecretEnv: (values.webhook_secret_env ?? "").trim(),
+      triggers,
+    });
+    await putProject.mutateAsync(project);
+  };
+
+  const confirmDelete = (id: string) => {
+    modal.confirm({
+      title: t("projects.deleteConfirm", { id }),
+      content: t("projects.purgeState"),
+      okButtonProps: { danger: true },
+      onOk: () => deleteProject.mutateAsync(id),
+    });
+  };
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h2>{t("projects.title")}</h2>
+          <p className="page-subtitle">{t("projects.subtitle")}</p>
+        </div>
+        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+          {t("projects.newProject")}
+        </Button>
+      </div>
+
+      <Card>
+        <AsyncView
+          query={projects}
+          isEmpty={(d) => d.projects.length === 0}
+          emptyTitle={t("common.empty")}
+          onRetry={() => void projects.refetch()}
+          retrying={projects.isFetching}
+        >
+          {(data) => (
+            <Table<Project>
+              rowKey="id"
+              size="middle"
+              pagination={false}
+              dataSource={data.projects}
+              scroll={{ x: 1200 }}
+              columns={[
+                {
+                  title: t("projects.project"),
+                  dataIndex: "id",
+                  render: (_: string, p) => (
+                    <div>
+                      <Typography.Text strong>{p.id}</Typography.Text>
+                      <div style={{ color: "rgba(0,0,0,.45)" }}>{p.name || "-"}</div>
+                    </div>
+                  ),
+                },
+                {
+                  title: t("projects.repo"),
+                  dataIndex: "repo",
+                  render: (_: string, p) => (
+                    <div>
+                      <Typography.Text code>{p.repo}</Typography.Text>
+                      <div style={{ color: "rgba(0,0,0,.45)", fontSize: 12 }}>{p.giteaUrl}</div>
+                    </div>
+                  ),
+                },
+                {
+                  title: t("projects.bot"),
+                  render: (_: unknown, p) => (
+                    <div>
+                      {p.botUsername ? <Typography.Text code>@{p.botUsername}</Typography.Text> : "-"}
+                      <div style={{ color: "rgba(0,0,0,.45)", fontSize: 12 }}>
+                        {p.botTokenSet ? t("projects.botTokenSet") : t("projects.botUsesOperator")}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  title: t("projects.rules"),
+                  render: (_: unknown, p) => {
+                    const tr = p.triggers;
+                    const names = [
+                      ...(tr?.mentionNames ?? []).map((v) => v),
+                      ...(tr?.slashCommands ?? []).map((v) => v),
+                      ...(tr?.labels ?? []).map((v) => `label:${v}`),
+                    ];
+                    return (
+                      <Space size={[4, 4]} wrap>
+                        {names.length ? names.map((n) => <Tag key={n}>{n}</Tag>) : "-"}
+                      </Space>
+                    );
+                  },
+                },
+                {
+                  title: t("projects.credentials"),
+                  render: (_: unknown, p) => (
+                    <Space size={[4, 4]} wrap>
+                      <Tag color={p.tokenSet ? "success" : "error"}>
+                        {p.tokenSet ? t("projects.tokenSet") : t("projects.noToken")}
+                      </Tag>
+                      <Tag color={p.botTokenSet ? "success" : "default"}>
+                        {p.botTokenSet ? t("projects.botTokenSet") : t("projects.noBotToken")}
+                      </Tag>
+                      <Tag color={p.webhookSecretSet ? "success" : "error"}>
+                        {p.webhookSecretSet ? t("projects.secretSet") : t("projects.noSecret")}
+                      </Tag>
+                    </Space>
+                  ),
+                },
+                {
+                  title: t("common.actions"),
+                  fixed: "right",
+                  width: 330,
+                  render: (_: unknown, p) => (
+                    <Space size={[4, 4]} wrap>
+                      <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(p.id)}>
+                        {t("common.edit")}
+                      </Button>
+                      <Button
+                        size="small"
+                        icon={<CheckCircleOutlined />}
+                        loading={checkBot.isPending}
+                        onClick={() => checkBot.mutate(p.id)}
+                      >
+                        {t("projects.checkBot")}
+                      </Button>
+                      <Button
+                        size="small"
+                        loading={getWebhook.isPending}
+                        onClick={() => getWebhook.mutate(p.id)}
+                      >
+                        {t("projects.checkHook")}
+                      </Button>
+                      <Button
+                        size="small"
+                        icon={<LinkOutlined />}
+                        loading={registerWebhook.isPending}
+                        onClick={() => registerWebhook.mutate(p.id)}
+                      >
+                        {t("projects.registerHook")}
+                      </Button>
+                      <Button
+                        size="small"
+                        danger
+                        icon={<DeleteOutlined />}
+                        loading={deleteProject.isPending}
+                        onClick={() => confirmDelete(p.id)}
+                      >
+                        {t("common.delete")}
+                      </Button>
+                    </Space>
+                  ),
+                },
+              ]}
+            />
+          )}
+        </AsyncView>
+      </Card>
+
+      <Modal
+        open={formOpen}
+        title={editId ? t("projects.editProject") : t("projects.newProject")}
+        width={860}
+        onCancel={() => {
+          setFormOpen(false);
+          setEditId(null);
+        }}
+        onOk={() => void handleSave()}
+        okText={t("common.save")}
+        cancelText={t("common.cancel")}
+        confirmLoading={putProject.isPending}
+        destroyOnHidden
+      >
+        <Form form={form} layout="vertical" requiredMark={false}>
+          <Form.Item label={t("projects.id")} name="id" rules={[{ required: true, message: t("projects.requiredId") }]}>
+            <Input disabled={Boolean(editId)} placeholder={t("projects.idPlaceholder")} />
+          </Form.Item>
+          <Form.Item label={t("projects.name")} name="name">
+            <Input />
+          </Form.Item>
+          <Form.Item
+            label={t("projects.giteaUrl")}
+            name="gitea_url"
+            rules={[{ required: true, message: t("projects.requiredGiteaUrl") }]}
+          >
+            <Input placeholder="https://git.example.com" />
+          </Form.Item>
+          <Form.Item label={t("projects.repo")} name="repo" rules={[{ required: true, message: t("projects.requiredRepo") }]}>
+            <Input placeholder={t("projects.repoPlaceholder")} />
+          </Form.Item>
+          <Space style={{ width: "100%" }} size={16} align="start">
+            <Form.Item label={t("projects.botUsername")} name="bot_username" style={{ width: 380 }}>
+              <Input placeholder={t("projects.botUsernamePlaceholder")} />
+            </Form.Item>
+            <Form.Item label={t("projects.agent")} name="agent" style={{ width: 380 }}>
+              <Input placeholder={t("projects.agentPlaceholder")} />
+            </Form.Item>
+          </Space>
+          <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+            {t("projects.secretsHint")}
+          </Typography.Paragraph>
+          <Space style={{ width: "100%" }} size={16} align="start">
+            <Form.Item label={t("projects.operatorToken")} name="token" style={{ width: 380 }}>
+              <Input.Password autoComplete="new-password" placeholder={t("projects.operatorTokenPlaceholder")} />
+            </Form.Item>
+            <Form.Item label={t("projects.tokenEnv")} name="token_env" style={{ width: 380 }}>
+              <Input placeholder="FORGEAGENT_DEMO_GITEA_TOKEN" />
+            </Form.Item>
+          </Space>
+          <Space style={{ width: "100%" }} size={16} align="start">
+            <Form.Item label={t("projects.botToken")} name="bot_token" style={{ width: 380 }}>
+              <Input.Password autoComplete="new-password" placeholder={t("projects.botTokenPlaceholder")} />
+            </Form.Item>
+            <Form.Item label={t("projects.botTokenEnv")} name="bot_token_env" style={{ width: 380 }}>
+              <Input placeholder="FORGEAGENT_DEMO_BOT_TOKEN" />
+            </Form.Item>
+          </Space>
+          <Space style={{ width: "100%" }} size={16} align="start">
+            <Form.Item label={t("projects.webhookSecret")} name="webhook_secret" style={{ width: 380 }}>
+              <Input.Password autoComplete="new-password" placeholder={t("projects.webhookSecretPlaceholder")} />
+            </Form.Item>
+            <Form.Item label={t("projects.webhookSecretEnv")} name="webhook_secret_env" style={{ width: 380 }}>
+              <Input placeholder="FORGEAGENT_DEMO_WEBHOOK_SECRET" />
+            </Form.Item>
+          </Space>
+          <Form.Item label={t("projects.mentions")} name="mention_names">
+            <Input placeholder={t("projects.mentionsPlaceholder")} />
+          </Form.Item>
+          <Form.Item label={t("projects.commands")} name="slash_commands">
+            <Input placeholder={t("projects.commandsPlaceholder")} />
+          </Form.Item>
+          <Form.Item label={t("projects.labels")} name="labels">
+            <Input placeholder={t("projects.labelsPlaceholder")} />
+          </Form.Item>
+          <Form.Item
+            label={t("projects.labelPrompts")}
+            name="label_prompts"
+            extra={t("projects.labelPromptsHint")}
+          >
+            <Input.TextArea rows={3} />
+          </Form.Item>
+          <Space wrap size={16}>
+            <Form.Item name="on_assign" valuePropName="checked" style={{ marginBottom: 0 }}>
+              <Checkbox>{t("projects.onAssign")}</Checkbox>
+            </Form.Item>
+            <Form.Item name="on_review_request" valuePropName="checked" style={{ marginBottom: 0 }}>
+              <Checkbox>{t("projects.onReview")}</Checkbox>
+            </Form.Item>
+            <Form.Item name="on_pr_open" valuePropName="checked" style={{ marginBottom: 0 }}>
+              <Checkbox>{t("projects.onPROpen")}</Checkbox>
+            </Form.Item>
+            <Form.Item name="on_pr_sync" valuePropName="checked" style={{ marginBottom: 0 }}>
+              <Checkbox>{t("projects.onPRSync")}</Checkbox>
+            </Form.Item>
+            <Form.Item name="reply_without_mention" valuePropName="checked" style={{ marginBottom: 0 }}>
+              <Checkbox>{t("projects.onReply")}</Checkbox>
+            </Form.Item>
+          </Space>
+        </Form>
+      </Modal>
+    </div>
+  );
+}

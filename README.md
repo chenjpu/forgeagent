@@ -6,7 +6,7 @@ ForgeAgent 是一个面向 Gitea/Forgejo 等代码托管平台的自托管事件
 - **定位**：通用的人机协作 Agent 网关，不绑定 RongLabel 或任何单一仓库；通过项目配置把任意仓库接入。
 - **存储**：默认 JetStream KV（9 个桶，按 `kv_prefix` 隔离，默认 `forgeagent`）加同前缀的 JetStream 事件流 `FORGEAGENT_<prefix>_EVENTS`；保留 `state_store: "file"` 作为显式单机文件 fallback。
 - **事件传输**：JetStream WorkQueue stream + 每项目/domain 的 durable pull consumer；`MaxAge=event_ttl`、`AckWait=ack_wait`、`MaxDeliver=max_deliver`；失败 `NakWithDelay` 重投，达到最大投递次数或 TTL 过期进入 DLQ，控制面可重放/删除。
-- **控制面**：`forgeagent-control` 提供 Basic Auth 保护的 JSON API 与内嵌 Web UI：项目/规则热更新（写入 KV 并广播给 relay/worker）、Gitea webhook 检查与注册、delivery 审计、worker/会话/pending/回复视图、一键重放、Dead letters（DLQ）查看/重放/删除、reconcile 状态。
+- **控制面**：`forgeagent-control` 以 **ConnectRPC（protobuf 契约）** 提供 API，并内置 React 19 + Vite + Ant Design + TanStack Query + Connect-Web 纯静态控制台：项目/规则热更新（写入 KV 并广播给 relay/worker）、Gitea webhook 检查与注册、Check bot、delivery 审计、worker/会话/pending/回复视图、一键重放、Dead letters（DLQ）查看/重放/删除、reconcile 状态。旧 REST `/api/*` 保留兼容，React 控制台使用 Connect。
 
 ## 架构
 
@@ -52,9 +52,19 @@ internal/relay/        webhook ingress、去重、NATS 发布、KV 协调数据
 internal/worker/       配置、触发规则、prompt 构造、supervisor、心跳、reconcile
 internal/state/        Store 接口、JetStream KV 实现、inflight journal/DLQ、sweeper、平台配置 KV/watch、文件 fallback
 internal/eventstream/  JetStream 事件流（stream/consumer 管理、Publisher、MsgId 去重、inflight journal 写入）
-internal/control/      控制面 API/Server/内嵌 UI
+internal/control/      控制面 Server、Connect handlers、兼容 REST、内嵌旧 UI
 internal/scheduler/    单 key 串行调度 + 重试退避
+proto/forgeagent/v1/   唯一 API 契约（Protobuf + Connect services）
+gen/                   buf generate 的 Go 产物（提交，不手改）
+web/                   React 19 + Vite + Ant Design + Connect-Web 控制台
+web/src/gen/           buf generate 的 TS 产物（提交，不手改）
+docs/architecture/     技术栈与架构约定
+docs/process/          协作流程
+docs/decisions/        设计决策 ADR
+skills/forgeagent/     编码代理工作技能
 config/*.example.json  脱敏配置示例
+Taskfile.yml / Makefile 统一工程命令入口（task / make）
+.github/               CI、Issue/PR 模板
 ```
 
 ## 配置
@@ -73,7 +83,7 @@ export FORGEAGENT_CONTROL_PASSWORD='...'      # 控制面 admin 密码
 
 - `relay.json`：`listen`（默认 `127.0.0.1:18787`；若 Gitea 在另一台主机/容器，需要监听 `0.0.0.0:<port>`）、`nats_url`、`kv_prefix`、`dedupe_ttl`、`publish_timeout`（默认 `5s`）、`event_ttl`（默认 `24h`）、`ack_wait`（默认 `30s`）、`max_deliver`（默认 `5`，1-1000）、`dlq_ttl`（默认 `168h`/7 天）、`sweep_interval`（默认 `30s`）、`projects[]`（`id`、`gitea_url`、`repo`、`webhook_secret_env`/`webhook_secret`）。启动配置至少包含一个 bootstrap 项目，之后可被 KV 平台配置覆盖/热更新。
 - `worker.json`：`nats_url`、`kv_prefix`、`relay_url`（心跳上报）、`worker_id`、`heartbeat_interval`、`state_store`（`jetstream` 默认 / `file`）、`state_file`（仅 `file`）、`reconcile_interval`（默认 `5m`，`0` 禁用）、`reconcile_lookback`（默认 `24h`）、`reconcile_on_start`、事件流参数 `event_ttl`/`ack_wait`/`max_deliver`/`dlq_ttl`/`sweep_interval`（默认同上）、`opencode`（`url`、`agent`、`wait_timeout`、`password_env`/`password`；本机回环地址可省略，自动读取 `~/.config/opencode/service.json`）、`retry`（`max_attempts`、`backoff`）、`projects[]`（`bot_username`、`bot_token_env`/`bot_token`、`token_env`/`token`、`webhook_secret_env`/`webhook_secret`、`triggers`）。**机器人账号**：forgeagent-worker 的后端 Gitea 操作优先使用 `bot_token_env`/`bot_token`，未配置时回退到 `token_env`/`token`；`bot_username` 支持 `@name` 或 `name` 写法（存储时去掉前导 `@`）。
-- `control.json`：`listen`（默认 `127.0.0.1:18788`）、`nats_url`、`kv_prefix`、`admin_user`（默认 `admin`）、`admin_password_env`/`admin_password`（必填）、`webhook_base_url`（默认 `http://127.0.0.1:18787`，用于生成 `webhook_url`）、`seed_file`（可选；KV 平台配置为空时用它初始化）、`publish_timeout`（默认 `5s`）、`event_ttl`/`ack_wait`/`max_deliver`/`dlq_ttl`/`sweep_interval`（默认同上）。
+- `control.json`：`listen`（默认 `127.0.0.1:18788`）、`nats_url`、`kv_prefix`、`admin_user`（默认 `admin`）、`admin_password_env`/`admin_password`（必填）、`webhook_base_url`（默认 `http://127.0.0.1:18787`，用于生成 `webhook_url`）、`seed_file`（可选；KV 平台配置为空时用它初始化）、`web_dir`（可选；指向 React `web/dist` 由控制面直接托管，生产也可由 Nginx/CDN 托管）、`publish_timeout`（默认 `5s`）、`event_ttl`/`ack_wait`/`max_deliver`/`dlq_ttl`/`sweep_interval`（默认同上）。
 - 触发规则 `triggers`：`mention_names`（如 `@agent` 或 `agent`）、`slash_commands`（如 `/agent`）、`labels`（如 `ai-assist`）与 `label_prompts`、`on_assign`、`on_review_request`、`on_pr_open`、`on_pr_sync`、`reply_without_mention`。配置 `bot_username` 后，Gitea 原生 `@<bot_username>` 提及会自动作为触发词生效（无需重复写入 `mention_names`），边界匹配保证 `@agent-bot` 不会匹配 `@agent-bots`。
 
 ### JetStream 事件流（TTL / 重试 / DLQ）
@@ -115,13 +125,22 @@ go test ./...
 go run ./cmd/forgeagent-relay -config config/relay.json
 go run ./cmd/forgeagent-worker -config config/worker.json
 go run ./cmd/forgeagent-control -config config/control.json
+
+# React 控制台开发/构建（需要 Node 22+）
+cd web && npm install && npm run dev      # http://localhost:3000，代理到控制面 18788
+cd web && npm test && npm run typecheck && npm run build   # 产出 web/dist
+
+# 统一质量门禁（proto lint/generate/breaking + Go + 前端 + 生成物漂移）
+task check   # 或 make check
 ```
+
+Proto 生成需要 `buf`、`protoc-gen-go`、`protoc-gen-connect-go` 与 `web/node_modules`；`gen/` 与 `web/src/gen/` 已提交，不手改。控制面 `web_dir` 指向 `web/dist` 时由 Go 直接托管 SPA（`/assets/*` + 路由回退 `index.html`）；生产也可按 RongLabel 方式由 Nginx/对象存储托管静态文件并同源反代 `/forgeagent.v1.*` 与 `/healthz`。
 
 需要可达的 NATS 且启用 JetStream（默认 `nats://127.0.0.1:4222`，`nats-server -js`）、同前缀事件流/KV 桶与 OpenCode serve（默认 `http://127.0.0.1:28894`）。控制面打开 `http://127.0.0.1:18788/`，使用 `admin_user` + `admin_password_env` 登录。
 
 ### 控制面 API
 
-除 `GET /healthz` 外全部要求 HTTP Basic Auth；未认证返回 401 + `WWW-Authenticate`。响应中 token/secret 字段始终清空，仅返回布尔 `token_set` / `bot_token_set` / `webhook_secret_set`、环境变量名 `token_env` / `bot_token_env` / `webhook_secret_env` 等。
+**ConnectRPC 是控制面的规范 API**：proto 定义在 `proto/forgeagent/v1/`（`SystemService`、`ProjectService`、`WebhookService`、`EventService`、`DLQService`、`WorkerService`、`StateService`、`ReplyService`），Go handler 与 React 前端均使用 `buf generate` 生成代码。旧 `/api/*` REST 路由保留兼容现有脚本，但新功能只通过 Connect/ proto 添加。除 `GET /healthz` 外全部要求 HTTP Basic Auth；未认证 REST 返回 401 + `WWW-Authenticate`，未认证 Connect 返回 `unauthenticated`。响应中 token/secret 字段始终清空，仅返回布尔 `token_set` / `bot_token_set` / `webhook_secret_set`、环境变量名 `token_env` / `bot_token_env` / `webhook_secret_env` 等。
 
 - `GET /api/overview`：项目数、worker 在线数、会话/pending/reconcile 摘要与 `dlq` 死信计数。
 - `GET /api/projects`、`GET /api/projects/{id}`、`PUT /api/projects/{id}`、`DELETE /api/projects/{id}[?purge=1]`：项目与触发规则 CRUD；PUT 将新平台配置写入 KV（revision 自增），relay/worker watch 后热应用；空/掩码的 secret 字段保留旧值，显式填 `token_env` / `bot_token_env` / `webhook_secret_env` 切换为环境变量引用；`token`/`token_env` 供控制面管理 webhook，`bot_token`/`bot_token_env` 供 forgeagent-worker 后端 Gitea 操作（未配置则回退 `token`）；`?purge=1` 同时清理该项目在 KV 中的状态（资源/待处理/已处理/inflight/DLQ 等）。
@@ -171,6 +190,8 @@ go run ./cmd/forgeagent-control -config config/control.json
 - 已有 Gitea 仓库若通过 fork 创建且 Issues 单元被关闭，需要通过仓库设置或 API 开启 Issues。
 - Reconcile 只扫描 KV 中已有会话的资源，无法发现从未触发过本地记录的资源；reconcile 间隔需按业务容忍度配置。
 - Gitea 服务端会对部分 webhook 事件名做归一化/补齐，控制面默认事件列表以实际注册结果为准。
+- 工作区自动 clone/fetch、项目级 runtime/tool 权限、Codex/Forge 多适配器属于规划演进（见 `docs/decisions/006-project-workspace-and-runtime-evolution.md`），当前只内置 Gitea + OpenCode。
+- 工程规范与协作流程见 `AGENTS.md`、`docs/architecture/tech-stack.md`、`docs/process/workflow.md`、`docs/decisions/`（从 RongLabel 规范迁移适配）。
 
 ## License
 

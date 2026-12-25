@@ -26,6 +26,7 @@ type Config struct {
 	AdminPasswordEnv string `json:"admin_password_env,omitempty"`
 	WebhookBaseURL   string `json:"webhook_base_url,omitempty"`
 	SeedFile         string `json:"seed_file,omitempty"`
+	WebDir           string `json:"web_dir,omitempty"`
 	PublishTimeout   string `json:"publish_timeout,omitempty"`
 	EventTTL         string `json:"event_ttl,omitempty"`
 	AckWait          string `json:"ack_wait,omitempty"`
@@ -139,6 +140,7 @@ func (c *Config) validate() error {
 		return fmt.Errorf("invalid webhook_base_url %q", c.WebhookBaseURL)
 	}
 	c.SeedFile = strings.TrimSpace(c.SeedFile)
+	c.WebDir = strings.TrimSpace(c.WebDir)
 	if c.publishTimeout, err = parsePositiveDuration("publish_timeout", c.PublishTimeout, 5*time.Second); err != nil {
 		return err
 	}

@@ -1,0 +1,135 @@
+syntax = "proto3";
+
+package forgeagent.v1;
+
+option go_package = "github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv1";
+
+// EventService reads recent delivery audit events and publishes manual replay
+// events to JetStream.
+service EventService {
+  rpc ListEvents(ListEventsRequest) returns (ListEventsResponse);
+  rpc ReplayEvent(ReplayEventRequest) returns (ReplayEventResponse);
+}
+
+// DLQService exposes dead-letter records and replay/delete operations.
+service DLQService {
+  rpc ListDLQ(ListDLQRequest) returns (ListDLQResponse);
+  rpc GetDLQ(GetDLQRequest) returns (GetDLQResponse);
+  rpc DeleteDLQ(DeleteDLQRequest) returns (DeleteDLQResponse);
+  rpc ReplayDLQ(ReplayDLQRequest) returns (ReplayDLQResponse);
+}
+
+message Event {
+  string schema = 1;
+  string delivery = 2;
+  string provider = 3;
+  string project = 4;
+  int64 repo_id = 5;
+  string repo = 6;
+  string domain = 7;
+  int32 number = 8;
+  string kind = 9;
+  string action = 10;
+  string actor = 11;
+  string url = 12;
+  string ts = 13;
+  bool replay = 14;
+}
+
+message HookEvent {
+  string time = 1;
+  string project = 2;
+  string delivery = 3;
+  string event = 4;
+  string status = 5;
+  string reason = 6;
+  string subject = 7;
+  string actor = 8;
+  string kind = 9;
+  string action = 10;
+  string domain = 11;
+  int32 number = 12;
+}
+
+message ListEventsRequest {
+  int32 limit = 1;
+}
+
+message ListEventsResponse {
+  repeated HookEvent events = 1;
+}
+
+message ReplayEventRequest {
+  string project = 1;
+  string domain = 2;
+  int32 number = 3;
+  string kind = 4;
+  string action = 5;
+  string actor = 6;
+  string url = 7;
+  string delivery = 8;
+}
+
+message ReplayEventResponse {
+  string status = 1;
+  string delivery = 2;
+  string subject = 3;
+  Event event = 4;
+}
+
+message DLQRecord {
+  string id = 1;
+  string delivery = 2;
+  string project = 3;
+  string key = 4;
+  string domain = 5;
+  int32 number = 6;
+  string kind = 7;
+  string action = 8;
+  string reason = 9;
+  string error = 10;
+  int32 attempts = 11;
+  uint64 num_delivered = 12;
+  string stream = 13;
+  string consumer = 14;
+  uint64 stream_seq = 15;
+  string subject = 16;
+  Event event = 17;
+  string failed_at = 18;
+}
+
+message ListDLQRequest {
+  int32 limit = 1;
+}
+
+message ListDLQResponse {
+  repeated DLQRecord records = 1;
+  bool supported = 2;
+}
+
+message GetDLQRequest {
+  string id = 1;
+}
+
+message GetDLQResponse {
+  DLQRecord record = 1;
+}
+
+message DeleteDLQRequest {
+  string id = 1;
+}
+
+message DeleteDLQResponse {
+  string deleted = 1;
+}
+
+message ReplayDLQRequest {
+  string id = 1;
+}
+
+message ReplayDLQResponse {
+  string status = 1;
+  string delivery = 2;
+  string subject = 3;
+  Event event = 4;
+}

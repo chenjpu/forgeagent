@@ -1,0 +1,140 @@
+syntax = "proto3";
+
+package forgeagent.v1;
+
+option go_package = "github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv1";
+
+// ProjectService manages projects, trigger rules and bot account credentials.
+// Secret values are write-only: responses leave token/bot_token/webhook_secret
+// empty and report only *_set flags and env names.
+service ProjectService {
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
+  rpc GetProject(GetProjectRequest) returns (GetProjectResponse);
+  rpc PutProject(PutProjectRequest) returns (PutProjectResponse);
+  rpc DeleteProject(DeleteProjectRequest) returns (DeleteProjectResponse);
+  rpc CheckBot(CheckBotRequest) returns (CheckBotResponse);
+}
+
+// WebhookService checks and registers the per-project Gitea webhook.
+service WebhookService {
+  rpc GetWebhook(GetWebhookRequest) returns (GetWebhookResponse);
+  rpc RegisterWebhook(RegisterWebhookRequest) returns (RegisterWebhookResponse);
+}
+
+message Triggers {
+  repeated string mention_names = 1;
+  repeated string slash_commands = 2;
+  repeated string labels = 3;
+  map<string, string> label_prompts = 4;
+  bool on_assign = 5;
+  bool on_review_request = 6;
+  bool on_pr_open = 7;
+  bool on_pr_sync = 8;
+  bool reply_without_mention = 9;
+}
+
+message Project {
+  string id = 1;
+  string name = 2;
+  string gitea_url = 3;
+  string repo = 4;
+  string bot_username = 5;
+  string token = 6;
+  string token_env = 7;
+  string bot_token = 8;
+  string bot_token_env = 9;
+  string webhook_secret = 10;
+  string webhook_secret_env = 11;
+  string agent = 12;
+  Triggers triggers = 13;
+  bool token_set = 14;
+  bool bot_token_set = 15;
+  bool webhook_secret_set = 16;
+}
+
+message ListProjectsRequest {}
+
+message ListProjectsResponse {
+  int64 revision = 1;
+  string updated_at = 2;
+  repeated Project projects = 3;
+}
+
+message GetProjectRequest {
+  string id = 1;
+}
+
+message GetProjectResponse {
+  Project project = 1;
+}
+
+message PutProjectRequest {
+  Project project = 1;
+}
+
+message PutProjectResponse {
+  Project project = 1;
+  int64 revision = 2;
+  string updated_at = 3;
+}
+
+message DeleteProjectRequest {
+  string id = 1;
+  bool purge = 2;
+}
+
+message DeleteProjectResponse {
+  string deleted = 1;
+  int64 revision = 2;
+  int32 purged_keys = 3;
+  string purge_error = 4;
+}
+
+message CheckBotRequest {
+  string id = 1;
+}
+
+message CheckBotResponse {
+  string project = 1;
+  string bot_username = 2;
+  string login = 3;
+  int64 account_id = 4;
+  string source = 5;
+  bool matches = 6;
+  string mention = 7;
+}
+
+message Hook {
+  int64 id = 1;
+  string url = 2;
+  bool active = 3;
+  repeated string events = 4;
+  string content_type = 5;
+  string created_at = 6;
+  string updated_at = 7;
+}
+
+message GetWebhookRequest {
+  string id = 1;
+}
+
+message GetWebhookResponse {
+  string project = 1;
+  string webhook_url = 2;
+  bool configured = 3;
+  repeated Hook hooks = 4;
+  repeated string default_events = 5;
+}
+
+message RegisterWebhookRequest {
+  string id = 1;
+  string url = 2;
+  repeated string events = 3;
+}
+
+message RegisterWebhookResponse {
+  string action = 1;
+  string project = 2;
+  string webhook_url = 3;
+  Hook hook = 4;
+}

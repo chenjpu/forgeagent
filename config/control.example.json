@@ -6,6 +6,7 @@
   "admin_password_env": "FORGEAGENT_CONTROL_PASSWORD",
   "webhook_base_url": "http://127.0.0.1:18787",
   "seed_file": "./config/seed.example.json",
+  "web_dir": "./web/dist",
   "publish_timeout": "5s",
   "event_ttl": "24h",
   "ack_wait": "30s",

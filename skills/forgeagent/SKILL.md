@@ -1,0 +1,16 @@
+---
+name: forgeagent
+description: Work in the ForgeAgent repository (Gitea/Forgejo AI agent gateway with Go relay/control/worker, JetStream, and React + ConnectRPC control plane).
+---
+
+# ForgeAgent 仓库工作技能
+
+在 ForgeAgent 仓库中工作时：
+
+1. 先读仓库根目录 `AGENTS.md`（规则与门禁）、`docs/architecture/tech-stack.md`（技术选型）、`docs/process/workflow.md`（协作流程）与 `docs/decisions/README.md`（决策）。
+2. API 以 `proto/forgeagent/v1/` 为唯一契约；改 proto 后运行 `buf lint` 与 `buf generate`，提交 `gen/` 和 `web/src/gen/` 生成物。
+3. 控制面新功能优先通过 ConnectRPC handler 实现并在 `web/` 使用生成客户端；旧 REST `/api/*` 仅兼容保留。
+4. 修改事件/状态时同时检查：JetStream `WorkQueue` stream、consumer、TTL、Ack/Nak/Term、inflight journal、DLQ、KV TTL 与清理；不要把 Gitea 历史数据复制进中间层。
+5. 遵守凭据脱敏：`token`/`bot_token`/`webhook_secret` 只写不读；日志和响应不得出现 secret。
+6. 提交前运行 `task check`（或 `make check`）；前端单独运行 `cd web && npm test && npm run typecheck && npm run build`。
+7. 分支用 `feat/<slug>` / `fix/<slug>` / `docs/<slug>` / `chore/<slug>`，Conventional Commits；L 级改动（鉴权、proto 破坏性变更、TTL/存储策略、发布）需人工评审。

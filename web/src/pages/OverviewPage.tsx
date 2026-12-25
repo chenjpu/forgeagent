@@ -1,0 +1,159 @@
+import { DeleteOutlined, ReloadOutlined } from "@ant-design/icons";
+import { App, Button, Card, Col, Descriptions, Row, Statistic, Table, Tag, Typography } from "antd";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+
+import { AsyncView } from "../components/AsyncView";
+import { overviewQueryKey, useOverview } from "../features/auth/hooks";
+import { workerClient } from "../lib/clients";
+import { errorMessageKey } from "../lib/errors";
+import type { Worker } from "../gen/forgeagent/v1/runtime_pb";
+
+export function OverviewPage() {
+  const { t } = useTranslation();
+  const { message, modal } = App.useApp();
+  const queryClient = useQueryClient();
+  const overview = useOverview();
+  const workers = useQuery({
+    queryKey: ["workers"],
+    queryFn: () => workerClient.listWorkers({}),
+  });
+  const deleteWorker = useMutation({
+    mutationFn: (id: string) => workerClient.deleteWorker({ id }),
+    onSuccess: async () => {
+      message.success(t("common.success"));
+      await queryClient.invalidateQueries({ queryKey: ["workers"] });
+      await queryClient.invalidateQueries({ queryKey: overviewQueryKey });
+    },
+    onError: (err) => message.error(t(errorMessageKey(err))),
+  });
+
+  const handleForget = (id: string) => {
+    modal.confirm({
+      title: t("overview.forget"),
+      content: t("overview.forgetConfirm"),
+      onOk: () => deleteWorker.mutateAsync(id),
+    });
+  };
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h2>{t("overview.title")}</h2>
+          <p className="page-subtitle">{t("overview.configUpdatedAt")}: {overview.data?.configUpdatedAt || "-"}</p>
+        </div>
+        <Button
+          icon={<ReloadOutlined />}
+          loading={overview.isFetching || workers.isFetching}
+          onClick={() => void queryClient.invalidateQueries()}
+        >
+          {t("common.refresh")}
+        </Button>
+      </div>
+
+      <AsyncView query={overview} onRetry={() => void overview.refetch()} retrying={overview.isFetching}>
+        {(o) => (
+          <>
+            <Row gutter={[16, 16]}>
+              <Col xs={24} sm={12} lg={8} xl={4}>
+                <Card><Statistic title={t("overview.projects")} value={o.projects} /></Card>
+              </Col>
+              <Col xs={24} sm={12} lg={8} xl={4}>
+                <Card>
+                  <Statistic
+                    title={t("overview.workersOnline")}
+                    value={o.workersOnline}
+                    suffix={`/ ${o.workersTotal}`}
+                  />
+                </Card>
+              </Col>
+              <Col xs={24} sm={12} lg={8} xl={4}>
+                <Card><Statistic title={t("overview.resources")} value={o.resources} /></Card>
+              </Col>
+              <Col xs={24} sm={12} lg={8} xl={4}>
+                <Card><Statistic title={t("overview.pending")} value={o.pending} /></Card>
+              </Col>
+              <Col xs={24} sm={12} lg={8} xl={4}>
+                <Card><Statistic title={t("overview.dlq")} value={o.dlq} /></Card>
+              </Col>
+              <Col xs={24} sm={12} lg={8} xl={4}>
+                <Card><Statistic title={t("overview.configRevision")} value={Number(o.configRevision)} /></Card>
+              </Col>
+            </Row>
+
+            <Card style={{ marginTop: 16 }} title={t("overview.reconcileTitle")}>
+              <Descriptions column={{ xs: 1, sm: 2, lg: 4 }} size="small">
+                <Descriptions.Item label={t("overview.lastReconcileAt")}>{o.lastReconcileAt || "-"}</Descriptions.Item>
+                <Descriptions.Item label={t("overview.lastReconcileChecked")}>{o.lastReconcileChecked}</Descriptions.Item>
+                <Descriptions.Item label={t("overview.lastReconcileSubmitted")}>{o.lastReconcileSubmitted}</Descriptions.Item>
+                <Descriptions.Item label={t("overview.version")}>{o.version || "-"}</Descriptions.Item>
+              </Descriptions>
+            </Card>
+
+            <Card style={{ marginTop: 16 }} title={t("overview.workersTitle")}>
+              <AsyncView
+                query={workers}
+                isEmpty={(d) => d.workers.length === 0}
+                emptyTitle={t("common.empty")}
+                onRetry={() => void workers.refetch()}
+                retrying={workers.isFetching}
+              >
+                {(data) => (
+                  <Table<Worker>
+                    rowKey="workerId"
+                    size="small"
+                    pagination={false}
+                    dataSource={data.workers}
+                    scroll={{ x: 980 }}
+                    columns={[
+                      { title: t("overview.workerId"), dataIndex: "workerId" },
+                      { title: t("overview.host"), dataIndex: "hostname", render: (v) => v || "-" },
+                      { title: t("overview.version"), dataIndex: "version", render: (v) => v || "-" },
+                      {
+                        title: t("overview.projectsList"),
+                        dataIndex: "projects",
+                        render: (list: string[]) => (list?.length ? list.map((p) => <Tag key={p}>{p}</Tag>) : "-"),
+                      },
+                      {
+                        title: t("overview.status"),
+                        dataIndex: "online",
+                        render: (online: boolean) => (
+                          <Tag color={online ? "success" : "default"}>
+                            {online ? t("overview.online") : t("overview.offline")}
+                          </Tag>
+                        ),
+                      },
+                      {
+                        title: t("overview.pendingTotal"),
+                        render: (_: unknown, w) => w.summary?.pendingTotal ?? 0,
+                      },
+                      { title: t("overview.seen"), dataIndex: "lastSeen", render: (v) => v || "-" },
+                      {
+                        title: t("common.actions"),
+                        render: (_: unknown, w) => (
+                          <Button
+                            size="small"
+                            danger
+                            icon={<DeleteOutlined />}
+                            loading={deleteWorker.isPending}
+                            onClick={() => handleForget(w.workerId)}
+                          >
+                            {t("overview.forget")}
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                )}
+              </AsyncView>
+            </Card>
+          </>
+        )}
+      </AsyncView>
+      <Typography.Paragraph type="secondary" style={{ marginTop: 16, fontSize: 12 }}>
+        {t("app.subtitle")}
+      </Typography.Paragraph>
+    </div>
+  );
+}

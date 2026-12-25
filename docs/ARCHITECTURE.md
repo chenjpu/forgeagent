@@ -116,15 +116,16 @@
 ### 2.8 `control`（Web 控制面）
 
 - `forgeagent-control` 连接 NATS 并打开同一 `kv_prefix` 的 KV/事件流，启动时若 KV 平台配置为空且配置了 `seed_file` 则导入初始化；重放使用 `eventstream.Publisher` 发布到带前缀的事件流 subject，同时运行 `RunEventSweeper(sweep_interval)`。
-- 全部 API/UI 由 HTTP Basic Auth 保护（`/healthz` 公开）；未认证返回 401 与 `WWW-Authenticate`。
+- API 契约在 `proto/forgeagent/v1/`，以 **ConnectRPC v2**（`connectrpc.com/connect/v2`）为规范接口；`buf generate` 产出 `gen/`（Go handler/client）与 `web/src/gen/`（TS client）。前端 React 控制台（Vite + React 19 + Ant Design + TanStack Query + Connect-Web + i18next）构建到 `web/dist`，生产由 Nginx/对象存储或 `control.web_dir` 托管；旧 REST `/api/*` 与内嵌单页保留兼容。详见 `docs/architecture/tech-stack.md` 与决策 5。
+- 全部 API/UI 由 HTTP Basic Auth 保护（`/healthz` 公开；静态 SPA 入口公开但 API 仍需认证）；未认证 REST 返回 401 + `WWW-Authenticate`，未认证 Connect 返回 `unauthenticated`。
 - 平台配置以 `state.Document` 存于 KV `_config` 桶；保存使用 revision CAS 并自增 `Revision`，relay/worker 通过 `WatchPlatformConfig` 热应用。
 - 响应脱敏：`token`/`bot_token`/`webhook_secret` 仅返回设置状态布尔与 env 名；PUT 时为空/掩码值保留旧 secret；显式提供 `token_env`/`bot_token_env`/`webhook_secret_env` 时切换为 env 引用（空 env 引用保留旧 env/literal 配对）；项目校验要求 `token|token_env` 与 `webhook_secret|webhook_secret_env`（`bot_token|bot_token_env` 可选，未配置时 worker 回退到操作 token）。
-- 项目配置同时支持专用机器人账号：`bot_username` + `bot_token`/`bot_token_env`；`GET /api/projects/{id}/bot` 用实际生效的 worker 凭据调用 Gitea `/api/v1/user`，返回 `login`/`source`/`matches`/`mention`，不泄露 token。UI 表单项包含 Bot account token、Bot token env var，并提供 “Check bot” 按钮。
+- 项目配置同时支持专用机器人账号：`bot_username` + `bot_token`/`bot_token_env`；`GET /api/projects/{id}/bot` 与 Connect `CheckBot` 用实际生效的 worker 凭据调用 Gitea `/api/v1/user`，返回 `login`/`source`/`matches`/`mention`，不泄露 token。
 - 触发匹配在 worker `evaluateTriggers` 中把 `@<bot_username>` 自动加入有效提及集合（不要求写入 `mention_names`，且按 token 边界匹配，`@agent-bot` 不会匹配 `@agent-bots`）。
-- API：`GET /api/overview`、`GET/PUT/DELETE /api/projects[/{id}]`、`GET/POST /api/projects/{id}/webhook`、`GET /api/projects/{id}/bot`、`GET /api/workers` + `DELETE /api/workers/{id}`、`GET /api/state`、`GET /api/events`、`GET /api/replies`、`GET /api/dlq` + `GET/DELETE /api/dlq/{id}` + `POST /api/dlq/{id}/replay`、`POST /api/replay`、`POST /api/resources/reset-session`。
+- Connect 服务：`SystemService`、`ProjectService`（含 `CheckBot`）、`WebhookService`、`EventService`、`DLQService`、`WorkerService`、`StateService`、`ReplyService`。旧 REST API：`GET /api/overview`、`GET/PUT/DELETE /api/projects[/{id}]`、`GET/POST /api/projects/{id}/webhook`、`GET /api/projects/{id}/bot`、`GET /api/workers` + `DELETE /api/workers/{id}`、`GET /api/state`、`GET /api/events`、`GET /api/replies`、`GET /api/dlq` + `GET/DELETE /api/dlq/{id}` + `POST /api/dlq/{id}/replay`、`POST /api/replay`、`POST /api/resources/reset-session`。
 - `POST /api/replay` 支持按资源元数据（project/domain/number 等）或原始 `delivery` 从事件审计定位事件，合成新 `delivery`（`replay-...`）并置 `replay=true` 发布，从而绕过“游标已最新”的 no-op 判定，强制 worker 在同一会话再执行一轮。`POST /api/dlq/{id}/replay` 从死信记录读取原 event 元数据，生成新的 `replay-...` delivery 发布；原 DLQ 记录保留（需单独 DELETE）。发布成功/失败均写审计事件（`replay` / `dlq_replay`，状态 accepted/error）；发布失败按 `context.DeadlineExceeded` 返回 504，否则 502。
 - `Backend` 之外提供可选 `DLQBackend` 接口（`ListDLQ`/`GetDLQ`/`DeleteDLQ`）；不实现时 list 返回空列表并标 `supported:false`，其余 DLQ 路由返回 501。
-- 内嵌 UI（`ui.html`）提供 6 个 tab（Overview、Projects & rules、Deliveries、Sessions & pending、Replies、Dead letters）、5s 自动刷新、项目编辑（含 operator token/token_env、bot account token/bot_token_env、webhook secret/webhook_secret_env 输入）、Check bot、hook 检查/注册、事件与 delivery 重放、DLQ 列表与 Replay/Delete、worker forget、session reset、操作 toast。
+- 内嵌旧 UI（`ui.html`）作为兼容回退保留；规范控制台为 `web/` 的 React 应用，提供登录/退出、总览、项目与规则编辑（含 operator/bot token 与 env、Check bot、webhook 检查/注册）、投递事件与重放、会话/pending/reset、回复记录、DLQ 重放/删除。工程规范见 `AGENTS.md`、`docs/architecture/tech-stack.md`、`docs/process/workflow.md` 与 `docs/decisions/`。
 
 ### 2.9 `state` 文件 fallback
 

@@ -1,0 +1,879 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect/v2"
+
+	v1 "github.com/chenjpu/forgeagent/gen/forgeagent/v1"
+	"github.com/chenjpu/forgeagent/gen/forgeagent/v1/forgeagentv1connect"
+	"github.com/chenjpu/forgeagent/internal/event"
+	"github.com/chenjpu/forgeagent/internal/gitea"
+	"github.com/chenjpu/forgeagent/internal/settings"
+	"github.com/chenjpu/forgeagent/internal/state"
+	"github.com/chenjpu/forgeagent/internal/version"
+)
+
+// connectService adapts the control Server to the ConnectRPC service handlers.
+// The protobuf contract is the canonical API; legacy REST handlers remain for
+// compatibility with existing scripts while the React console uses Connect.
+type connectService struct {
+	s *Server
+}
+
+var (
+	_ forgeagentv1connect.SystemServiceHandler  = (*connectService)(nil)
+	_ forgeagentv1connect.ProjectServiceHandler = (*connectService)(nil)
+	_ forgeagentv1connect.WebhookServiceHandler = (*connectService)(nil)
+	_ forgeagentv1connect.EventServiceHandler   = (*connectService)(nil)
+	_ forgeagentv1connect.DLQServiceHandler     = (*connectService)(nil)
+	_ forgeagentv1connect.WorkerServiceHandler  = (*connectService)(nil)
+	_ forgeagentv1connect.StateServiceHandler   = (*connectService)(nil)
+	_ forgeagentv1connect.ReplyServiceHandler   = (*connectService)(nil)
+)
+
+func connectErr(code connect.Code, msg string) error {
+	return connect.NewError(code, msg)
+}
+
+func clampLimit(limit, def, max int32) int {
+	if limit <= 0 {
+		return int(def)
+	}
+	if limit > max {
+		return int(max)
+	}
+	return int(limit)
+}
+
+// ---- converters ----
+
+func protoTriggersFromSettings(t settings.Triggers) *v1.Triggers {
+	out := &v1.Triggers{
+		MentionNames:        append([]string(nil), t.MentionNames...),
+		SlashCommands:       append([]string(nil), t.SlashCommands...),
+		Labels:              append([]string(nil), t.Labels...),
+		OnAssign:            t.OnAssign,
+		OnReviewRequest:     t.OnReviewRequest,
+		OnPrOpen:            t.OnPROpen,
+		OnPrSync:            t.OnPRSync,
+		ReplyWithoutMention: t.ReplyWithoutMention,
+	}
+	if len(t.LabelPrompts) > 0 {
+		out.LabelPrompts = make(map[string]string, len(t.LabelPrompts))
+		for k, v := range t.LabelPrompts {
+			out.LabelPrompts[k] = v
+		}
+	}
+	return out
+}
+
+func settingsTriggersFromProto(t *v1.Triggers) settings.Triggers {
+	if t == nil {
+		return settings.Triggers{}
+	}
+	out := settings.Triggers{
+		MentionNames:        append([]string(nil), t.GetMentionNames()...),
+		SlashCommands:       append([]string(nil), t.GetSlashCommands()...),
+		Labels:              append([]string(nil), t.GetLabels()...),
+		OnAssign:            t.GetOnAssign(),
+		OnReviewRequest:     t.GetOnReviewRequest(),
+		OnPROpen:            t.GetOnPrOpen(),
+		OnPRSync:            t.GetOnPrSync(),
+		ReplyWithoutMention: t.GetReplyWithoutMention(),
+	}
+	if len(t.GetLabelPrompts()) > 0 {
+		out.LabelPrompts = make(map[string]string, len(t.GetLabelPrompts()))
+		for k, v := range t.GetLabelPrompts() {
+			out.LabelPrompts[k] = v
+		}
+	}
+	return out
+}
+
+// protoProjectView returns a secret-free project view for API responses.
+func protoProjectView(p settings.Project) *v1.Project {
+	return &v1.Project{
+		Id:               p.ID,
+		Name:             p.Name,
+		GiteaUrl:         p.GiteaURL,
+		Repo:             p.Repo,
+		BotUsername:      p.BotUsername,
+		TokenEnv:         p.TokenEnv,
+		BotTokenEnv:      p.BotTokenEnv,
+		WebhookSecretEnv: p.WebhookSecretEnv,
+		Agent:            p.Agent,
+		Triggers:         protoTriggersFromSettings(p.Triggers),
+		TokenSet:         p.Token != "" || p.TokenEnv != "",
+		BotTokenSet:      p.BotToken != "" || p.BotTokenEnv != "",
+		WebhookSecretSet: p.WebhookSecret != "" || p.WebhookSecretEnv != "",
+	}
+}
+
+func settingsProjectFromProto(in *v1.Project) settings.Project {
+	if in == nil {
+		return settings.Project{}
+	}
+	return settings.Project{
+		ID:               in.GetId(),
+		Name:             in.GetName(),
+		GiteaURL:         in.GetGiteaUrl(),
+		Repo:             in.GetRepo(),
+		BotUsername:      in.GetBotUsername(),
+		Token:            in.GetToken(),
+		TokenEnv:         in.GetTokenEnv(),
+		BotToken:         in.GetBotToken(),
+		BotTokenEnv:      in.GetBotTokenEnv(),
+		WebhookSecret:    in.GetWebhookSecret(),
+		WebhookSecretEnv: in.GetWebhookSecretEnv(),
+		Agent:            in.GetAgent(),
+		Triggers:         settingsTriggersFromProto(in.GetTriggers()),
+	}
+}
+
+func protoEventFromState(b event.Event) *v1.Event {
+	return &v1.Event{
+		Schema: b.Schema, Delivery: b.Delivery, Provider: b.Provider, Project: b.Project,
+		RepoId: b.RepoID, Repo: b.Repo, Domain: b.Domain, Number: int32(b.Number),
+		Kind: b.Kind, Action: b.Action, Actor: b.Actor, Url: b.URL, Ts: b.TS, Replay: b.Replay,
+	}
+}
+
+func protoHookEvent(ev state.HookEvent) *v1.HookEvent {
+	return &v1.HookEvent{
+		Time: ev.Time, Project: ev.Project, Delivery: ev.Delivery, Event: ev.Event,
+		Status: ev.Status, Reason: ev.Reason, Subject: ev.Subject, Actor: ev.Actor,
+		Kind: ev.Kind, Action: ev.Action, Domain: ev.Domain, Number: int32(ev.Number),
+	}
+}
+
+func protoDLQRecord(rec state.DLQRecord) *v1.DLQRecord {
+	out := &v1.DLQRecord{
+		Id: rec.ID, Delivery: rec.Delivery, Project: rec.Project, Key: rec.Key,
+		Domain: rec.Domain, Number: int32(rec.Number), Kind: rec.Kind, Action: rec.Action,
+		Reason: rec.Reason, Error: rec.Error, Attempts: int32(rec.Attempts),
+		NumDelivered: rec.NumDelivered, Stream: rec.Stream, Consumer: rec.Consumer,
+		StreamSeq: rec.StreamSeq, Subject: rec.Subject, FailedAt: rec.FailedAt,
+	}
+	out.Event = protoEventFromState(rec.Event)
+	return out
+}
+
+func protoHook(h hookView) *v1.Hook {
+	return &v1.Hook{
+		Id: h.ID, Url: h.URL, Active: h.Active, Events: append([]string(nil), h.Events...),
+		ContentType: h.ContentType, CreatedAt: h.CreatedAt, UpdatedAt: h.UpdatedAt,
+	}
+}
+
+func protoWorkerSummary(sum *state.WorkerSummary) *v1.WorkerSummary {
+	if sum == nil {
+		return nil
+	}
+	out := &v1.WorkerSummary{
+		PendingTotal:           int32(sum.PendingTotal),
+		LastReconcileAt:        sum.LastReconcileAt,
+		LastReconcileChecked:   int32(sum.LastReconcileChecked),
+		LastReconcileSubmitted: int32(sum.LastReconcileSubmitted),
+	}
+	for _, s := range sum.Sessions {
+		out.Sessions = append(out.Sessions, &v1.SessionSummary{
+			Key: s.Key, Domain: s.Domain, Number: int32(s.Number), SessionId: s.SessionID,
+			Title: s.Title, Deliveries: int32(s.Deliveries), LastCommentId: s.LastCommentID,
+			UpdatedAt: s.UpdatedAt,
+		})
+	}
+	for _, p := range sum.Pending {
+		out.Pending = append(out.Pending, &v1.PendingSummary{
+			Key: p.Key, Count: int32(p.Count), Deliveries: append([]string(nil), p.Deliveries...),
+		})
+	}
+	return out
+}
+
+func protoWorker(w state.WorkerStatus) *v1.Worker {
+	return &v1.Worker{
+		WorkerId: w.WorkerID, Hostname: w.Hostname, Version: w.Version,
+		Projects: append([]string(nil), w.Projects...), StartedAt: w.StartedAt,
+		IntervalSeconds: int32(w.IntervalSeconds), Ts: w.TS, Online: w.Online,
+		LastSeen: w.LastSeen, RemoteAddr: w.RemoteAddr, StaleAfterSeconds: int32(w.StaleAfterSecs),
+		Summary: protoWorkerSummary(w.Summary),
+	}
+}
+
+// ---- SystemService ----
+
+func (h *connectService) Health(_ context.Context, _ *v1.HealthRequest) (*v1.HealthResponse, error) {
+	return &v1.HealthResponse{Status: "ok", Version: version.Version}, nil
+}
+
+func (h *connectService) GetOverview(_ context.Context, _ *v1.GetOverviewRequest) (*v1.GetOverviewResponse, error) {
+	s := h.s
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	workers, err := s.backend.ListWorkers(s.now())
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to list workers")
+	}
+	resources, err := s.backend.Resources()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to list resources")
+	}
+	pendingByKey, err := s.backend.PendingByKey()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to list pending events")
+	}
+	pendingTotal := 0
+	for _, list := range pendingByKey {
+		pendingTotal += len(list)
+	}
+	online := 0
+	var lastReconcileAt string
+	var lastChecked, lastSubmitted int
+	for _, wk := range workers {
+		if wk.Online {
+			online++
+		}
+		if wk.Summary != nil && wk.Summary.LastReconcileAt != "" && wk.Summary.LastReconcileAt > lastReconcileAt {
+			lastReconcileAt = wk.Summary.LastReconcileAt
+			lastChecked = wk.Summary.LastReconcileChecked
+			lastSubmitted = wk.Summary.LastReconcileSubmitted
+		}
+	}
+	dlqTotal := 0
+	if b, ok := s.dlqBackend(); ok {
+		if records, derr := b.ListDLQ(500); derr == nil {
+			dlqTotal = len(records)
+		}
+	}
+	return &v1.GetOverviewResponse{
+		Version: version.Version, Projects: uint32(len(doc.Projects)), ConfigRevision: doc.Revision,
+		ConfigUpdatedAt: doc.UpdatedAt, WorkersTotal: uint32(len(workers)), WorkersOnline: uint32(online),
+		Resources: uint32(len(resources)), Pending: uint32(pendingTotal), Dlq: uint32(dlqTotal),
+		LastReconcileAt: lastReconcileAt, LastReconcileChecked: uint32(lastChecked),
+		LastReconcileSubmitted: uint32(lastSubmitted),
+	}, nil
+}
+
+// ---- ProjectService ----
+
+func (h *connectService) ListProjects(_ context.Context, _ *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error) {
+	doc, _, err := h.s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	out := make([]*v1.Project, 0, len(doc.Projects))
+	for _, p := range doc.Projects {
+		out = append(out, protoProjectView(p))
+	}
+	sortProjects(out)
+	return &v1.ListProjectsResponse{Revision: doc.Revision, UpdatedAt: doc.UpdatedAt, Projects: out}, nil
+}
+
+func sortProjects(list []*v1.Project) {
+	for i := 1; i < len(list); i++ {
+		for j := i; j > 0 && list[j-1].GetId() > list[j].GetId(); j-- {
+			list[j-1], list[j] = list[j], list[j-1]
+		}
+	}
+}
+
+func (h *connectService) GetProject(_ context.Context, req *v1.GetProjectRequest) (*v1.GetProjectResponse, error) {
+	id := strings.TrimSpace(req.GetId())
+	doc, _, err := h.s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	idx := findProject(&doc, id)
+	if idx < 0 {
+		return nil, connectErr(connect.CodeNotFound, "project not found")
+	}
+	return &v1.GetProjectResponse{Project: protoProjectView(doc.Projects[idx])}, nil
+}
+
+func (h *connectService) PutProject(_ context.Context, req *v1.PutProjectRequest) (*v1.PutProjectResponse, error) {
+	s := h.s
+	in := settingsProjectFromProto(req.GetProject())
+	id := strings.TrimSpace(in.ID)
+	if id == "" {
+		return nil, connectErr(connect.CodeInvalidArgument, "project id is required")
+	}
+	in.ID = id
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	idx := findProject(&doc, id)
+	if idx >= 0 {
+		old := doc.Projects[idx]
+		if isMasked(in.Token) {
+			if env := strings.TrimSpace(in.TokenEnv); env == "" {
+				in.Token, in.TokenEnv = old.Token, old.TokenEnv
+			} else {
+				in.Token = ""
+			}
+		}
+		if isMasked(in.BotToken) {
+			if env := strings.TrimSpace(in.BotTokenEnv); env == "" {
+				in.BotToken, in.BotTokenEnv = old.BotToken, old.BotTokenEnv
+			} else {
+				in.BotToken = ""
+			}
+		}
+		if isMasked(in.WebhookSecret) {
+			if env := strings.TrimSpace(in.WebhookSecretEnv); env == "" {
+				in.WebhookSecret, in.WebhookSecretEnv = old.WebhookSecret, old.WebhookSecretEnv
+			} else {
+				in.WebhookSecret = ""
+			}
+		}
+	}
+	if err := validateProject(&in); err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, err.Error())
+	}
+	if idx >= 0 {
+		doc.Projects[idx] = in
+	} else {
+		doc.Projects = append(doc.Projects, in)
+	}
+	saved, err := s.backend.SavePlatformConfig(doc)
+	if err != nil {
+		s.logf("control: save platform config failed: %v", err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to save platform config")
+	}
+	s.logf("control: project %s saved (revision=%d, projects=%d)", id, saved.Revision, len(saved.Projects))
+	return &v1.PutProjectResponse{Project: protoProjectView(in), Revision: saved.Revision, UpdatedAt: saved.UpdatedAt}, nil
+}
+
+func (h *connectService) DeleteProject(_ context.Context, req *v1.DeleteProjectRequest) (*v1.DeleteProjectResponse, error) {
+	s := h.s
+	id := strings.TrimSpace(req.GetId())
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	idx := findProject(&doc, id)
+	if idx < 0 {
+		return nil, connectErr(connect.CodeNotFound, "project not found")
+	}
+	doc.Projects = append(doc.Projects[:idx], doc.Projects[idx+1:]...)
+	saved, err := s.backend.SavePlatformConfig(doc)
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to save platform config")
+	}
+	resp := &v1.DeleteProjectResponse{Deleted: id, Revision: saved.Revision}
+	if req.GetPurge() {
+		n, err := s.backend.DeleteProjectState(id)
+		if err != nil {
+			s.logf("control: purge project %s state failed: %v", id, err)
+			resp.PurgeError = "failed to purge project state"
+		} else {
+			resp.PurgedKeys = int32(n)
+		}
+	}
+	s.logf("control: project %s deleted (revision=%d)", id, saved.Revision)
+	return resp, nil
+}
+
+func (h *connectService) CheckBot(ctx context.Context, req *v1.CheckBotRequest) (*v1.CheckBotResponse, error) {
+	s := h.s
+	id := strings.TrimSpace(req.GetId())
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	idx := findProject(&doc, id)
+	if idx < 0 {
+		return nil, connectErr(connect.CodeNotFound, "project not found")
+	}
+	p := doc.Projects[idx]
+	token, source, err := resolveBotCredential(p)
+	if err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, "bot credential unavailable: "+err.Error())
+	}
+	gc, err := gitea.NewClient(p.GiteaURL, token, p.Repo)
+	if err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, err.Error())
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	acct, err := gc.CurrentUser(callCtx)
+	if err != nil {
+		s.logf("control: verify bot account failed project=%s source=%s: %v", p.ID, source, err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to verify bot account via Gitea")
+	}
+	login := acct.EffectiveLogin()
+	configured := strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
+	matches := configured != "" && strings.EqualFold(configured, login)
+	mention := ""
+	if login != "" {
+		mention = "@" + login
+	} else if configured != "" {
+		mention = "@" + configured
+	}
+	return &v1.CheckBotResponse{
+		Project: p.ID, BotUsername: configured, Login: login, AccountId: acct.ID,
+		Source: source, Matches: matches, Mention: mention,
+	}, nil
+}
+
+// ---- WebhookService ----
+
+func (s *Server) projectByID(id string) (settings.Project, bool, error) {
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return settings.Project{}, false, err
+	}
+	idx := findProject(&doc, strings.TrimSpace(id))
+	if idx < 0 {
+		return settings.Project{}, false, nil
+	}
+	return doc.Projects[idx], true, nil
+}
+
+func (h *connectService) GetWebhook(ctx context.Context, req *v1.GetWebhookRequest) (*v1.GetWebhookResponse, error) {
+	s := h.s
+	p, found, err := s.projectByID(req.GetId())
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	if !found {
+		return nil, connectErr(connect.CodeNotFound, "project not found")
+	}
+	gc, _, err := s.projectGiteaClient(p)
+	if err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, err.Error())
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	hooks, err := gc.ListHooks(callCtx)
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to list Gitea hooks")
+	}
+	wantURL := s.defaultWebhookURL(p.ID)
+	resp := &v1.GetWebhookResponse{
+		Project: p.ID, WebhookUrl: wantURL, DefaultEvents: append([]string(nil), defaultHookEvents...),
+	}
+	for _, hk := range hooks {
+		if hk.URL() == wantURL {
+			resp.Hooks = append(resp.Hooks, protoHook(viewHook(hk)))
+		}
+	}
+	resp.Configured = len(resp.Hooks) > 0
+	return resp, nil
+}
+
+func (h *connectService) RegisterWebhook(ctx context.Context, req *v1.RegisterWebhookRequest) (*v1.RegisterWebhookResponse, error) {
+	s := h.s
+	p, found, err := s.projectByID(req.GetId())
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	if !found {
+		return nil, connectErr(connect.CodeNotFound, "project not found")
+	}
+	gc, secret, err := s.projectGiteaClient(p)
+	if err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, err.Error())
+	}
+	hookURL := strings.TrimSpace(req.GetUrl())
+	if hookURL == "" {
+		hookURL = s.defaultWebhookURL(p.ID)
+	}
+	if err := validateHTTPURL(hookURL); err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, "webhook url must be an absolute http(s) URL")
+	}
+	events := append([]string(nil), req.GetEvents()...)
+	if len(events) == 0 {
+		events = append([]string(nil), defaultHookEvents...)
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	hooks, err := gc.ListHooks(callCtx)
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to list Gitea hooks")
+	}
+	var existing *gitea.Hook
+	for i := range hooks {
+		if hooks[i].URL() == hookURL {
+			existing = &hooks[i]
+			break
+		}
+	}
+	action := "created"
+	var hook *gitea.Hook
+	if existing != nil {
+		hook, err = gc.UpdateHook(callCtx, existing.ID, hookURL, secret, events, true)
+		action = "updated"
+	} else {
+		hook, err = gc.CreateHook(callCtx, hookURL, secret, events)
+	}
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to register Gitea webhook")
+	}
+	s.logf("control: webhook %s for project=%s hook_id=%d url=%s", action, p.ID, hook.ID, hookURL)
+	return &v1.RegisterWebhookResponse{
+		Action: action, Project: p.ID, WebhookUrl: hookURL, Hook: protoHook(viewHook(*hook)),
+	}, nil
+}
+
+// ---- EventService ----
+
+func (h *connectService) ListEvents(_ context.Context, req *v1.ListEventsRequest) (*v1.ListEventsResponse, error) {
+	events, err := h.s.backend.ListEvents(clampLimit(req.GetLimit(), 100, 500))
+	if err != nil {
+		h.s.logf("control: list events failed: %v", err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to list events")
+	}
+	resp := &v1.ListEventsResponse{}
+	for _, ev := range events {
+		resp.Events = append(resp.Events, protoHookEvent(ev))
+	}
+	return resp, nil
+}
+
+func (h *connectService) ReplayEvent(ctx context.Context, req *v1.ReplayEventRequest) (*v1.ReplayEventResponse, error) {
+	s := h.s
+	projectID := strings.TrimSpace(req.GetProject())
+	domain := strings.TrimSpace(req.GetDomain())
+	number := int(req.GetNumber())
+	kind := strings.TrimSpace(req.GetKind())
+	action := strings.TrimSpace(req.GetAction())
+	actor := strings.TrimSpace(req.GetActor())
+	url := req.GetUrl()
+	deliveryLookup := req.GetDelivery()
+	if deliveryLookup != "" && (projectID == "" || number == 0) {
+		events, err := s.backend.ListEvents(500)
+		if err != nil {
+			return nil, connectErr(connect.CodeUnavailable, "failed to look up event")
+		}
+		for _, ev := range events {
+			if ev.Delivery == deliveryLookup && ev.Project != "" && ev.Number > 0 {
+				projectID, domain, number = ev.Project, ev.Domain, ev.Number
+				kind, action, actor = ev.Kind, ev.Action, ev.Actor
+				break
+			}
+		}
+		if projectID == "" || number == 0 {
+			return nil, connectErr(connect.CodeNotFound, "event delivery not found or has no resource")
+		}
+	}
+	if domain == "" {
+		domain = event.DomainIssue
+	}
+	if kind == "" {
+		kind = "comment"
+	}
+	if action == "" {
+		action = "created"
+	}
+	if number <= 0 {
+		return nil, connectErr(connect.CodeInvalidArgument, "number is required")
+	}
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	idx := findProject(&doc, projectID)
+	if idx < 0 {
+		return nil, connectErr(connect.CodeInvalidArgument, "project is not configured")
+	}
+	p := doc.Projects[idx]
+	now := s.now()
+	delivery := fmt.Sprintf("replay-%d-%d", now.UnixNano(), s.replay.Add(1))
+	b := event.Event{
+		Schema: event.SchemaV1, Delivery: delivery, Provider: event.ProviderGitea,
+		Project: p.ID, Repo: p.Repo, Domain: domain, Number: number,
+		Kind: kind, Action: action, Actor: actor, URL: url,
+		TS: now.Format(time.RFC3339), Replay: true,
+	}
+	if err := b.Validate(); err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, "invalid replay event: "+err.Error())
+	}
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return nil, connectErr(connect.CodeInternal, "failed to encode replay event")
+	}
+	subject, err := s.publishReplay(ctx, b, raw, "replay", "manual replay")
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, connectErr(connect.CodeDeadlineExceeded, "failed to publish replay event")
+		}
+		return nil, connectErr(connect.CodeUnavailable, "failed to publish replay event")
+	}
+	return &v1.ReplayEventResponse{
+		Status: "published", Delivery: b.Delivery, Subject: subject, Event: protoEventFromState(b),
+	}, nil
+}
+
+// ---- DLQService ----
+
+func (h *connectService) ListDLQ(_ context.Context, req *v1.ListDLQRequest) (*v1.ListDLQResponse, error) {
+	b, ok := h.s.dlqBackend()
+	if !ok {
+		return &v1.ListDLQResponse{Supported: false}, nil
+	}
+	records, err := b.ListDLQ(clampLimit(req.GetLimit(), 100, 500))
+	if err != nil {
+		h.s.logf("control: list dlq failed: %v", err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to list dead letters")
+	}
+	resp := &v1.ListDLQResponse{Supported: true}
+	for _, rec := range records {
+		resp.Records = append(resp.Records, protoDLQRecord(rec))
+	}
+	return resp, nil
+}
+
+func (h *connectService) GetDLQ(_ context.Context, req *v1.GetDLQRequest) (*v1.GetDLQResponse, error) {
+	id := strings.TrimSpace(req.GetId())
+	if id == "" {
+		return nil, connectErr(connect.CodeInvalidArgument, "dead-letter id is required")
+	}
+	b, ok := h.s.dlqBackend()
+	if !ok {
+		return nil, connectErr(connect.CodeUnimplemented, "dead-letter queue is not supported by this backend")
+	}
+	rec, found, err := b.GetDLQ(id)
+	if err != nil {
+		h.s.logf("control: get dlq %s failed: %v", id, err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to load dead letter")
+	}
+	if !found {
+		return nil, connectErr(connect.CodeNotFound, "dead letter not found")
+	}
+	return &v1.GetDLQResponse{Record: protoDLQRecord(rec)}, nil
+}
+
+func (h *connectService) DeleteDLQ(_ context.Context, req *v1.DeleteDLQRequest) (*v1.DeleteDLQResponse, error) {
+	id := strings.TrimSpace(req.GetId())
+	if id == "" {
+		return nil, connectErr(connect.CodeInvalidArgument, "dead-letter id is required")
+	}
+	b, ok := h.s.dlqBackend()
+	if !ok {
+		return nil, connectErr(connect.CodeUnimplemented, "dead-letter queue is not supported by this backend")
+	}
+	if err := b.DeleteDLQ(id); err != nil {
+		h.s.logf("control: delete dlq %s failed: %v", id, err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to delete dead letter")
+	}
+	h.s.logf("control: dead letter deleted id=%s", id)
+	return &v1.DeleteDLQResponse{Deleted: id}, nil
+}
+
+func (h *connectService) ReplayDLQ(ctx context.Context, req *v1.ReplayDLQRequest) (*v1.ReplayDLQResponse, error) {
+	s := h.s
+	id := strings.TrimSpace(req.GetId())
+	if id == "" {
+		return nil, connectErr(connect.CodeInvalidArgument, "dead-letter id is required")
+	}
+	b, ok := s.dlqBackend()
+	if !ok {
+		return nil, connectErr(connect.CodeUnimplemented, "dead-letter queue is not supported by this backend")
+	}
+	rec, found, err := b.GetDLQ(id)
+	if err != nil {
+		s.logf("control: get dlq %s failed: %v", id, err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to load dead letter")
+	}
+	if !found {
+		return nil, connectErr(connect.CodeNotFound, "dead letter not found")
+	}
+	stored := rec.Event
+	projectID := strings.TrimSpace(stored.Project)
+	if projectID == "" {
+		projectID = strings.TrimSpace(rec.Project)
+	}
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	idx := findProject(&doc, projectID)
+	if idx < 0 {
+		return nil, connectErr(connect.CodeInvalidArgument, "project is not configured")
+	}
+	p := doc.Projects[idx]
+	domain := strings.TrimSpace(stored.Domain)
+	if domain == "" {
+		domain = strings.TrimSpace(rec.Domain)
+	}
+	if domain == "" {
+		domain = event.DomainIssue
+	}
+	number := stored.Number
+	if number <= 0 {
+		number = rec.Number
+	}
+	kind := strings.TrimSpace(stored.Kind)
+	if kind == "" {
+		kind = strings.TrimSpace(rec.Kind)
+	}
+	if kind == "" {
+		kind = "comment"
+	}
+	action := strings.TrimSpace(stored.Action)
+	if action == "" {
+		action = strings.TrimSpace(rec.Action)
+	}
+	if action == "" {
+		action = "created"
+	}
+	now := s.now()
+	delivery := fmt.Sprintf("replay-%d-%d", now.UnixNano(), s.replay.Add(1))
+	nb := event.Event{
+		Schema: event.SchemaV1, Delivery: delivery, Provider: event.ProviderGitea,
+		Project: p.ID, Repo: p.Repo, Domain: domain, Number: number,
+		Kind: kind, Action: action, Actor: stored.Actor, URL: stored.URL,
+		TS: now.Format(time.RFC3339), Replay: true,
+	}
+	if err := nb.Validate(); err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, "invalid dead-letter event: "+err.Error())
+	}
+	raw, err := json.Marshal(nb)
+	if err != nil {
+		return nil, connectErr(connect.CodeInternal, "failed to encode replay event")
+	}
+	reason := "dlq replay"
+	if rec.Reason != "" {
+		reason += " (" + rec.Reason + ")"
+	}
+	subject, err := s.publishReplay(ctx, nb, raw, "dlq_replay", reason)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, connectErr(connect.CodeDeadlineExceeded, "failed to publish replay event")
+		}
+		return nil, connectErr(connect.CodeUnavailable, "failed to publish replay event")
+	}
+	return &v1.ReplayDLQResponse{
+		Status: "published", Delivery: nb.Delivery, Subject: subject, Event: protoEventFromState(nb),
+	}, nil
+}
+
+// ---- WorkerService ----
+
+func (h *connectService) ListWorkers(_ context.Context, _ *v1.ListWorkersRequest) (*v1.ListWorkersResponse, error) {
+	workers, err := h.s.backend.ListWorkers(h.s.now())
+	if err != nil {
+		h.s.logf("control: list workers failed: %v", err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to list workers")
+	}
+	resp := &v1.ListWorkersResponse{}
+	for _, w := range workers {
+		resp.Workers = append(resp.Workers, protoWorker(w))
+	}
+	for i := 1; i < len(resp.Workers); i++ {
+		for j := i; j > 0 && resp.Workers[j-1].GetWorkerId() > resp.Workers[j].GetWorkerId(); j-- {
+			resp.Workers[j-1], resp.Workers[j] = resp.Workers[j], resp.Workers[j-1]
+		}
+	}
+	return resp, nil
+}
+
+func (h *connectService) DeleteWorker(_ context.Context, req *v1.DeleteWorkerRequest) (*v1.DeleteWorkerResponse, error) {
+	id := strings.TrimSpace(req.GetId())
+	if id == "" {
+		return nil, connectErr(connect.CodeInvalidArgument, "worker id is required")
+	}
+	if err := h.s.backend.DeleteWorker(id); err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to delete worker")
+	}
+	return &v1.DeleteWorkerResponse{Deleted: id}, nil
+}
+
+// ---- StateService ----
+
+func (h *connectService) GetState(_ context.Context, _ *v1.GetStateRequest) (*v1.GetStateResponse, error) {
+	s := h.s
+	resources, err := s.backend.Resources()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to list resources")
+	}
+	resp := &v1.GetStateResponse{}
+	for key, rec := range resources {
+		project, domain, number, _ := splitResourceKey(key)
+		resp.Resources = append(resp.Resources, &v1.Resource{
+			Key: key, Project: project, Domain: domain, Number: int32(number), SessionId: rec.SessionID,
+			Title: rec.Title, Deliveries: int32(rec.Deliveries), LastCommentId: rec.LastCommentID,
+			CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt,
+		})
+	}
+	for i := 1; i < len(resp.Resources); i++ {
+		for j := i; j > 0 && resp.Resources[j-1].GetKey() > resp.Resources[j].GetKey(); j-- {
+			resp.Resources[j-1], resp.Resources[j] = resp.Resources[j], resp.Resources[j-1]
+		}
+	}
+	pendingByKey, err := s.backend.PendingByKey()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to list pending events")
+	}
+	for key, list := range pendingByKey {
+		for _, item := range list {
+			project, domain, number, _ := splitResourceKey(key)
+			resp.Pending = append(resp.Pending, &v1.Pending{
+				Key: key, Project: project, Domain: domain, Number: int32(number),
+				Delivery: item.Event.Delivery, Kind: item.Event.Kind, Action: item.Event.Action,
+				Actor: item.Event.Actor, ReceivedAt: item.ReceivedAt, Seq: item.Seq,
+			})
+		}
+	}
+	for i := 1; i < len(resp.Pending); i++ {
+		for j := i; j > 0; j-- {
+			a, b := resp.Pending[j-1], resp.Pending[j]
+			if a.GetSeq() < b.GetSeq() || (a.GetSeq() == b.GetSeq() && a.GetKey() <= b.GetKey()) {
+				break
+			}
+			resp.Pending[j-1], resp.Pending[j] = b, a
+		}
+	}
+	return resp, nil
+}
+
+func (h *connectService) ResetSession(_ context.Context, req *v1.ResetSessionRequest) (*v1.ResetSessionResponse, error) {
+	key := strings.TrimSpace(req.GetKey())
+	if key == "" {
+		if strings.TrimSpace(req.GetProject()) == "" || strings.TrimSpace(req.GetDomain()) == "" || req.GetNumber() <= 0 {
+			return nil, connectErr(connect.CodeInvalidArgument, "key or project/domain/number is required")
+		}
+		key = fmt.Sprintf("%s/%s/%s/%d", event.ProviderGitea, strings.TrimSpace(req.GetProject()), strings.TrimSpace(req.GetDomain()), req.GetNumber())
+	}
+	if _, domain, number, ok := splitResourceKey(key); !ok || (domain != event.DomainIssue && domain != event.DomainPR) || number <= 0 {
+		return nil, connectErr(connect.CodeInvalidArgument, "invalid resource key")
+	}
+	if err := h.s.backend.ResetSession(key); err != nil {
+		h.s.logf("control: reset session %s failed: %v", key, err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to reset session mapping")
+	}
+	h.s.logf("control: session mapping reset key=%s", key)
+	return &v1.ResetSessionResponse{Status: "ok", Key: key}, nil
+}
+
+// ---- ReplyService ----
+
+func (h *connectService) ListReplies(_ context.Context, req *v1.ListRepliesRequest) (*v1.ListRepliesResponse, error) {
+	replies, err := h.s.backend.ListReplies(clampLimit(req.GetLimit(), 50, 500))
+	if err != nil {
+		h.s.logf("control: list replies failed: %v", err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to list replies")
+	}
+	resp := &v1.ListRepliesResponse{}
+	for _, r := range replies {
+		resp.Replies = append(resp.Replies, &v1.Reply{
+			Time: r.Time, WorkerId: r.WorkerID, Project: r.Project, Key: r.Key, Domain: r.Domain,
+			Number: int32(r.Number), Delivery: r.Delivery, SessionId: r.SessionID,
+			Bytes: int32(r.Bytes), Excerpt: r.Excerpt,
+		})
+	}
+	return resp, nil
+}

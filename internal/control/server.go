@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -17,6 +18,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+
+	"github.com/chenjpu/forgeagent/gen/forgeagent/v1/forgeagentv1connect"
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
 	"github.com/chenjpu/forgeagent/internal/settings"
@@ -109,7 +114,7 @@ func (s *Server) authorized(r *http.Request) bool {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
-	mux.HandleFunc("GET /", s.handleUI)
+	mux.HandleFunc("GET /{$}", s.handleUI)
 	mux.HandleFunc("GET /api/overview", s.handleOverview)
 	mux.HandleFunc("GET /api/projects", s.handleListProjects)
 	mux.HandleFunc("GET /api/projects/{id}", s.handleGetProject)
@@ -130,14 +135,45 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/replay", s.handleReplay)
 	mux.HandleFunc("POST /api/resources/reset-session", s.handleResetSession)
 
+	// ConnectRPC is the canonical control API (protobuf contract generated into
+	// gen/ and web/src/gen); legacy REST handlers remain mounted above for
+	// compatibility with scripts while the React console uses Connect.
+	connectSvc := &connectService{s: s}
+	connectServer := connect.NewServer()
+	forgeagentv1connect.RegisterSystemServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterProjectServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterWebhookServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterEventServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterDLQServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterWorkerServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterStateServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterReplyServiceHandler(connectServer, connectSvc)
+	connecthttp.Mount(mux, connectServer)
+
+	// Optional React static SPA hosting: when web_dir points at the Vite build
+	// (web/dist), serve index.html for the SPA routes and immutable /assets/*.
+	// In production Nginx/object storage can serve the same dist externally.
+	if s.cfg.WebDir != "" {
+		mux.Handle("GET /assets/", http.FileServer(http.Dir(s.cfg.WebDir)))
+		for _, route := range []string{"/login", "/projects", "/deliveries", "/sessions", "/replies", "/dlq"} {
+			mux.HandleFunc("GET "+route, s.handleUI)
+		}
+	}
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" {
+		if r.URL.Path == "/healthz" || s.isPublicSPA(r.URL.Path) {
 			mux.ServeHTTP(w, r)
 			return
 		}
 		if !s.authorized(r) {
-			w.Header().Set("WWW-Authenticate", `Basic realm="forgeagent-control", charset="UTF-8"`)
-			writeError(w, http.StatusUnauthorized, "authentication required")
+			if strings.HasPrefix(r.URL.Path, "/forgeagent.v1.") {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{
+					"code": "unauthenticated", "message": "authentication required",
+				})
+			} else {
+				w.Header().Set("WWW-Authenticate", `Basic realm="forgeagent-control", charset="UTF-8"`)
+				writeError(w, http.StatusUnauthorized, "authentication required")
+			}
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -148,7 +184,31 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "version": version.Version})
 }
 
+func (s *Server) isPublicSPA(path string) bool {
+	if s.cfg.WebDir == "" || strings.HasPrefix(path, "/forgeagent.v1.") || strings.HasPrefix(path, "/api/") {
+		return false
+	}
+	if path == "/" || strings.HasPrefix(path, "/assets/") {
+		return true
+	}
+	for _, route := range []string{"/login", "/projects", "/deliveries", "/sessions", "/replies", "/dlq"} {
+		if path == route {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.WebDir != "" {
+		if data, err := os.ReadFile(filepath.Join(s.cfg.WebDir, "index.html")); err == nil {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(data)
+			return
+		}
+	}
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return
@@ -851,26 +911,21 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 	s.publishReplayEvent(w, r, b, raw, "replay", "manual replay")
 }
 
-// publishReplayEvent publishes a replay event to the prefixed JetStream event
-// stream, records an audit event and writes the standard replay response.
-func (s *Server) publishReplayEvent(w http.ResponseWriter, r *http.Request, b event.Event, raw []byte, auditEvent, auditReason string) {
+// publishReplay publishes a replay event to the prefixed JetStream event
+// stream and records an audit event. It returns the subject used.
+func (s *Server) publishReplay(ctx context.Context, b event.Event, raw []byte, auditEvent, auditReason string) (string, error) {
 	now := s.now()
 	subject := b.SubjectForPrefix(s.cfg.KVPrefix)
-	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.PublishDeadline())
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.PublishDeadline())
 	defer cancel()
 	if err := s.pub.Publish(ctx, subject, raw); err != nil {
-		status := http.StatusBadGateway
-		if errors.Is(err, context.DeadlineExceeded) {
-			status = http.StatusGatewayTimeout
-		}
 		s.logf("control: replay publish failed project=%s subject=%s delivery=%s: %v", b.Project, subject, b.Delivery, err)
 		_ = s.backend.AddEvent(state.HookEvent{
 			Time: now.Format(time.RFC3339Nano), Project: b.Project, Delivery: b.Delivery,
 			Event: auditEvent, Status: "error", Reason: "failed to publish replay",
 			Subject: subject, Kind: b.Kind, Action: b.Action, Domain: b.Domain, Number: b.Number,
 		})
-		writeError(w, status, "failed to publish replay event")
-		return
+		return subject, err
 	}
 	_ = s.backend.AddEvent(state.HookEvent{
 		Time: now.Format(time.RFC3339Nano), Project: b.Project, Delivery: b.Delivery,
@@ -878,6 +933,20 @@ func (s *Server) publishReplayEvent(w http.ResponseWriter, r *http.Request, b ev
 		Subject: subject, Actor: b.Actor, Kind: b.Kind, Action: b.Action, Domain: b.Domain, Number: b.Number,
 	})
 	s.logf("control: replay published project=%s subject=%s delivery=%s", b.Project, subject, b.Delivery)
+	return subject, nil
+}
+
+// publishReplayEvent writes the REST replay response on top of publishReplay.
+func (s *Server) publishReplayEvent(w http.ResponseWriter, r *http.Request, b event.Event, raw []byte, auditEvent, auditReason string) {
+	subject, err := s.publishReplay(r.Context(), b, raw, auditEvent, auditReason)
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, context.DeadlineExceeded) {
+			status = http.StatusGatewayTimeout
+		}
+		writeError(w, status, "failed to publish replay event")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":   "published",
 		"delivery": b.Delivery,
