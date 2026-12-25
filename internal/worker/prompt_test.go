@@ -85,3 +85,18 @@ func TestBuildPromptTruncatesLargeInputs(t *testing.T) {
 		t.Errorf("prompt unexpectedly large: %d bytes", len(out))
 	}
 }
+
+func TestBuildPromptPublishWorkspace(t *testing.T) {
+	p := testProject()
+	issue := &gitea.Issue{Number: 7, Title: "Fix", Body: "Body", State: "open"}
+	b := eventEvent(event.DomainIssue, "comment", "created")
+	d := Decision{Triggered: true, Reasons: []string{"comment (@agent)"}}
+	out := buildPrompt(promptInput{Project: p, Event: b, Issue: issue, Decision: d, Fresh: true, WorkspaceDir: "/ws", Publish: true})
+	if !strings.Contains(out, "will be committed, pushed") || !strings.Contains(out, "do not run git commit/push") {
+		t.Fatalf("publish instructions missing:\n%s", out)
+	}
+	without := buildPrompt(promptInput{Project: p, Event: b, Issue: issue, Decision: d, Fresh: true, WorkspaceDir: "/ws"})
+	if strings.Contains(without, "will be committed, pushed") {
+		t.Fatalf("publish instructions present without publish:\n%s", without)
+	}
+}

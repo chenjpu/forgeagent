@@ -89,6 +89,8 @@ message Resource {
   int64 last_comment_id = 8;
   string created_at = 9;
   string updated_at = 10;
+  string branch = 11;
+  string pull_request_url = 12;
 }
 
 message Pending {

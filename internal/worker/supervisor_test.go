@@ -32,24 +32,28 @@ func writeTestJSON(w http.ResponseWriter, status int, v any) {
 // ---- fake Gitea ----
 
 type fakeGitea struct {
-	mu             sync.Mutex
-	server         *httptest.Server
-	repo           string
-	token          string
-	botLogin       string
-	issues         map[int]*gitea.Issue
-	prs            map[int]*gitea.PullRequest
-	comments       map[int][]gitea.Comment
-	diffs          map[int]string
-	nextCommentID  int64
-	failNextCreate int
-	createAttempts int
+	mu                 sync.Mutex
+	server             *httptest.Server
+	repo               string
+	token              string
+	botLogin           string
+	issues             map[int]*gitea.Issue
+	prs                map[int]*gitea.PullRequest
+	openPulls          []*gitea.PullRequest
+	comments           map[int][]gitea.Comment
+	diffs              map[int]string
+	nextCommentID      int64
+	nextPR             int
+	failNextCreate     int
+	createAttempts     int
+	pullCreateAttempts int
+	failNextPRCreate   int
 }
 
 func newFakeGitea(t *testing.T, repo, token, botLogin string) *fakeGitea {
 	t.Helper()
 	f := &fakeGitea{
-		repo: repo, token: token, botLogin: botLogin,
+		repo: repo, token: token, botLogin: botLogin, nextPR: 100,
 		issues: map[int]*gitea.Issue{}, prs: map[int]*gitea.PullRequest{},
 		comments: map[int][]gitea.Comment{}, diffs: map[int]string{},
 	}
@@ -68,11 +72,61 @@ func (f *fakeGitea) serve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/"), "/")
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/")
+	var parts []string
+	if rest != "" {
+		parts = strings.Split(rest, "/")
+	}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch {
+	case len(parts) == 0 && r.Method == http.MethodGet:
+		writeTestJSON(w, http.StatusOK, map[string]any{
+			"id": 1, "full_name": f.repo, "default_branch": "main", "html_url": "https://git.example/" + f.repo,
+		})
+
+	case len(parts) == 1 && parts[0] == "pulls" && r.Method == http.MethodGet:
+		list := make([]gitea.PullRequest, 0, len(f.openPulls))
+		for _, p := range f.openPulls {
+			list = append(list, *p)
+		}
+		writeTestJSON(w, http.StatusOK, list)
+
+	case len(parts) == 1 && parts[0] == "pulls" && r.Method == http.MethodPost:
+		f.pullCreateAttempts++
+		if f.failNextPRCreate > 0 {
+			f.failNextPRCreate--
+			http.Error(w, "injected PR create failure", http.StatusInternalServerError)
+			return
+		}
+		var in struct {
+			Title string `json:"title"`
+			Body  string `json:"body"`
+			Head  string `json:"head"`
+			Base  string `json:"base"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		for _, p := range f.openPulls {
+			if p.Head.Ref == in.Head && p.Base.Ref == in.Base {
+				http.Error(w, "pull request already exists", http.StatusConflict)
+				return
+			}
+		}
+		f.nextPR++
+		pr := &gitea.PullRequest{
+			Number: f.nextPR, Title: in.Title, Body: in.Body, State: "open",
+			HTMLURL: fmt.Sprintf("https://git.example/%s/pulls/%d", f.repo, f.nextPR),
+		}
+		pr.Head.Ref = in.Head
+		pr.Base.Ref = in.Base
+		f.openPulls = append(f.openPulls, pr)
+		f.prs[pr.Number] = pr
+		writeTestJSON(w, http.StatusCreated, pr)
+
 	case len(parts) == 2 && parts[0] == "issues" && r.Method == http.MethodGet:
 		n, _ := strconv.Atoi(parts[1])
 		issue, ok := f.issues[n]
@@ -207,6 +261,28 @@ func (f *fakeGitea) failNextCreates(n int) {
 	f.failNextCreate = n
 }
 
+func (f *fakeGitea) failNextPRCreates(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failNextPRCreate = n
+}
+
+func (f *fakeGitea) openPullRequests() []gitea.PullRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]gitea.PullRequest, 0, len(f.openPulls))
+	for _, p := range f.openPulls {
+		out = append(out, *p)
+	}
+	return out
+}
+
+func (f *fakeGitea) pullAttempts() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pullCreateAttempts
+}
+
 func (f *fakeGitea) commentsFor(number int) []gitea.Comment {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -223,9 +299,10 @@ func (f *fakeGitea) commentsFor(number int) []gitea.Comment {
 // ---- fake OpenCode ----
 
 type fakeOCSession struct {
-	prompts    []string
-	messageIDs []string
-	answers    []string
+	prompts      []string
+	messageIDs   []string
+	answers      []string
+	workspaceDir string
 }
 
 type fakeOpenCode struct {
@@ -237,6 +314,7 @@ type fakeOpenCode struct {
 	creations   []map[string]any
 	nextReplies []string
 	missing     map[string]bool
+	onPrompt    func(sessionID, workspaceDir string)
 }
 
 func newFakeOpenCode(t *testing.T, password string) *fakeOpenCode {
@@ -266,7 +344,11 @@ func (f *fakeOpenCode) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.nextSession++
 		id := fmt.Sprintf("ses_%d", f.nextSession)
-		f.sessions[id] = &fakeOCSession{}
+		sess := &fakeOCSession{}
+		if loc, _ := in["location"].(map[string]any); loc != nil {
+			sess.workspaceDir, _ = loc["directory"].(string)
+		}
+		f.sessions[id] = sess
 		f.creations = append(f.creations, in)
 		writeTestJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"id": id}})
 
@@ -287,6 +369,9 @@ func (f *fakeOpenCode) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		sess.prompts = append(sess.prompts, in.Text)
 		sess.messageIDs = append(sess.messageIDs, in.ID)
+		if f.onPrompt != nil {
+			f.onPrompt(id, sess.workspaceDir)
+		}
 		answer := fmt.Sprintf("assistant reply #%d", len(sess.prompts))
 		if len(f.nextReplies) > 0 {
 			answer = f.nextReplies[0]
@@ -368,6 +453,12 @@ func (f *fakeOpenCode) queueReplies(replies ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.nextReplies = append(f.nextReplies, replies...)
+}
+
+func (f *fakeOpenCode) setOnPrompt(fn func(sessionID, workspaceDir string)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.onPrompt = fn
 }
 
 // ---- fixture ----

@@ -116,6 +116,14 @@ func validateProject(p *settings.Project) error {
 		return fmt.Errorf("project %q: tool policy: %w", p.ID, err)
 	}
 	p.ToolProfile, p.Permissions = profile, rules
+	publish, err := settings.NormalizePublishConfig(p.Publish)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	p.Publish = publish
+	if publish.Enabled && (profile == settings.ToolProfileReadOnly || profile == settings.ToolProfileDenyAll) {
+		return fmt.Errorf("project %q: publish.enabled requires tool_profile read_write or custom (or an inheritable worker policy with edit permission)", p.ID)
+	}
 	if !event.ValidProject(p.ID) {
 		return fmt.Errorf("invalid project id %q (lowercase letters, digits, _ and -)", p.ID)
 	}

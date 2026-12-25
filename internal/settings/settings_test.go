@@ -78,6 +78,34 @@ func TestNormalizeToolPolicyProfiles(t *testing.T) {
 	}
 }
 
+func TestNormalizePublishConfig(t *testing.T) {
+	out, err := NormalizePublishConfig(PublishConfig{Enabled: true, BaseBranch: " main ", BranchPrefix: "  "})
+	if err != nil {
+		t.Fatalf("NormalizePublishConfig: %v", err)
+	}
+	if !out.Enabled || out.BaseBranch != "main" || out.BranchPrefix != DefaultBranchPrefix {
+		t.Fatalf("normalized publish = %+v", out)
+	}
+	if out, err := NormalizePublishConfig(PublishConfig{BranchPrefix: "bot/changes/"}); err != nil || out.BranchPrefix != "bot/changes/" {
+		t.Fatalf("custom prefix = %+v, %v", out, err)
+	}
+	for name, bad := range map[string]PublishConfig{
+		"space in base":   {BaseBranch: "main branch"},
+		"dotdot base":     {BaseBranch: "main..evil"},
+		"leading dash":    {BaseBranch: "-main"},
+		"space in prefix": {BranchPrefix: "bad prefix/"},
+		"double slash":    {BranchPrefix: "bad//prefix/"},
+		"dot prefix":      {BranchPrefix: ".hidden/"},
+		"lock suffix":     {BranchPrefix: "abc.lock/"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := NormalizePublishConfig(bad); err == nil {
+				t.Fatal("expected validation error")
+			}
+		})
+	}
+}
+
 func TestValidateWorkdir(t *testing.T) {
 	abs := filepath.Join(t.TempDir(), "repo")
 	for _, ok := range []string{"", "repo", "team/repo", "repo-one", abs} {

@@ -145,3 +145,87 @@ func TestRedactGitOutput(t *testing.T) {
 		t.Fatalf("secrets not redacted: %q", out)
 	}
 }
+
+func TestWorkspaceEnsureWorktree(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not found on PATH")
+	}
+	tmp := t.TempDir()
+	remoteRoot := filepath.Join(tmp, "remote")
+	bare := filepath.Join(remoteRoot, "owner", "repo.git")
+	if err := os.MkdirAll(filepath.Dir(bare), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runTestGit(t, tmp, "init", "--bare", "--initial-branch=main", bare)
+	seed := filepath.Join(tmp, "seed")
+	runTestGit(t, tmp, "init", "--initial-branch=main", seed)
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("seed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runTestGit(t, seed, "add", "README.md")
+	runTestGit(t, seed, "commit", "-m", "seed")
+	runTestGit(t, seed, "push", bare, "main")
+	// A feature branch that already exists in the remote.
+	runTestGit(t, seed, "checkout", "-b", "feature/bar")
+	if err := os.WriteFile(filepath.Join(seed, "bar.txt"), []byte("bar\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runTestGit(t, seed, "add", "bar.txt")
+	runTestGit(t, seed, "commit", "-m", "bar")
+	runTestGit(t, seed, "push", bare, "feature/bar")
+
+	root := filepath.Join(tmp, "workspaces")
+	ctx := context.Background()
+	m := newWorkspaceManager(root, t.Logf)
+	p := &ProjectConfig{ID: "demo", GiteaURL: fileURL(remoteRoot), Repo: "owner/repo", BotUsername: "bot", BotToken: "secret"}
+	baseDir, err := m.Refresh(ctx, p)
+	if err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+
+	// New branch forked from origin/main.
+	wt, err := m.EnsureWorktree(ctx, p, baseDir, "forgeagent/issue-5", "main")
+	if err != nil {
+		t.Fatalf("EnsureWorktree new branch: %v", err)
+	}
+	if want := filepath.Join(root, ".worktrees", "demo", "forgeagent__issue-5"); wt != want {
+		t.Fatalf("worktree dir = %q, want %q", wt, want)
+	}
+	if got := runTestGit(t, wt, "rev-parse", "--abbrev-ref", "HEAD"); got != "forgeagent/issue-5" {
+		t.Fatalf("worktree branch = %q", got)
+	}
+	if data, err := os.ReadFile(filepath.Join(wt, "README.md")); err != nil || !strings.Contains(string(data), "seed") {
+		t.Fatalf("worktree file = %q, %v", data, err)
+	}
+	// Existing worktree is reused with local modifications intact.
+	if err := os.WriteFile(filepath.Join(wt, "wip.txt"), []byte("keep\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	again, err := m.EnsureWorktree(ctx, p, baseDir, "forgeagent/issue-5", "main")
+	if err != nil || again != wt {
+		t.Fatalf("EnsureWorktree reuse = %q, %v", again, err)
+	}
+	if _, err := os.Stat(filepath.Join(wt, "wip.txt")); err != nil {
+		t.Fatalf("reused worktree lost local file: %v", err)
+	}
+
+	// A branch that exists in origin is checked out instead of forking base.
+	prWT, err := m.EnsureWorktree(ctx, p, baseDir, "forgeagent/pr-9", "feature/bar")
+	if err != nil {
+		t.Fatalf("EnsureWorktree from feature branch: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(prWT, "bar.txt")); err != nil {
+		t.Fatalf("worktree for feature base missing bar.txt: %v", err)
+	}
+	// If origin/<branch> already exists it takes precedence over baseRef.
+	if _, err := os.Stat(filepath.Join(prWT, "bar.txt")); err != nil {
+		t.Fatal(err)
+	}
+	existingRemoteWT, err := m.EnsureWorktree(ctx, p, baseDir, "feature/bar", "main")
+	if err != nil {
+		t.Fatalf("EnsureWorktree existing remote branch: %v", err)
+	}
+	if got := runTestGit(t, existingRemoteWT, "rev-parse", "--abbrev-ref", "HEAD"); got != "feature/bar" {
+		t.Fatalf("existing remote branch checkout = %q", got)
+	}
+}

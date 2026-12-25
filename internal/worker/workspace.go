@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,6 +26,8 @@ type workspaceManager struct {
 
 	mu       sync.Mutex
 	projects map[string]*workspaceState
+	// wtMu serializes git worktree mutations on shared base repositories.
+	wtMu sync.Mutex
 }
 
 type workspaceState struct {
@@ -55,14 +58,14 @@ func (w *workspaceManager) stateFor(projectID string) *workspaceState {
 	return st
 }
 
-// directory resolves the checkout directory for a project. It returns "" when
-// workspace management is disabled for that project.
-func (w *workspaceManager) directory(p *ProjectConfig) (string, error) {
+// resolveWorkspaceDirectory resolves the checkout directory for a project. It
+// returns "" when workspace management is disabled for that project.
+func resolveWorkspaceDirectory(p *ProjectConfig, root string) (string, error) {
 	workdir := strings.TrimSpace(p.Workdir)
 	if workdir != "" && filepath.IsAbs(workdir) {
 		return filepath.Clean(workdir), nil
 	}
-	if w.root == "" {
+	if strings.TrimSpace(root) == "" {
 		if workdir != "" {
 			return "", fmt.Errorf("project %q sets relative workdir %q but workspace_root is empty", p.ID, workdir)
 		}
@@ -71,7 +74,13 @@ func (w *workspaceManager) directory(p *ProjectConfig) (string, error) {
 	if workdir == "" {
 		workdir = p.ID
 	}
-	return filepath.Join(w.root, workdir), nil
+	return filepath.Join(root, workdir), nil
+}
+
+// directory resolves the checkout directory for a project. It returns "" when
+// workspace management is disabled for that project.
+func (w *workspaceManager) directory(p *ProjectConfig) (string, error) {
+	return resolveWorkspaceDirectory(p, w.root)
 }
 
 // Ensure returns the project's workspace directory, cloning or fetching it on
@@ -156,6 +165,92 @@ func (w *workspaceManager) prepare(ctx context.Context, p *ProjectConfig, dir st
 	return nil
 }
 
+// EnsureWorktree prepares an isolated per-resource git worktree on branch and
+// returns its absolute directory. A new branch forks from origin/<baseRef>
+// unless a local branch or origin/<branch> already exists (for example an open
+// pull request that receives follow-up commits). An existing worktree is
+// reused as-is so retries keep working on the same modified files.
+func (w *workspaceManager) EnsureWorktree(ctx context.Context, p *ProjectConfig, baseDir, branch, baseRef string) (string, error) {
+	baseDir = strings.TrimSpace(baseDir)
+	branch = strings.TrimSpace(branch)
+	baseRef = strings.TrimSpace(baseRef)
+	if baseDir == "" {
+		return "", errors.New("workspace base directory is empty")
+	}
+	if branch == "" {
+		return "", errors.New("worktree branch is empty")
+	}
+	if baseRef == "" {
+		return "", errors.New("worktree base branch is empty")
+	}
+	root := w.root
+	if root == "" {
+		root = filepath.Dir(baseDir)
+	}
+	wtDir := filepath.Join(root, ".worktrees", p.ID, worktreeDirName(branch))
+	w.wtMu.Lock()
+	defer w.wtMu.Unlock()
+	if _, err := os.Stat(wtDir); err == nil {
+		if _, err := os.Stat(filepath.Join(wtDir, ".git")); err != nil {
+			return "", fmt.Errorf("worktree path %s exists but is not a git worktree", wtDir)
+		}
+		return wtDir, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(wtDir), 0o755); err != nil {
+		return "", fmt.Errorf("create worktree parent %s: %w", filepath.Dir(wtDir), err)
+	}
+	localBranches, err := w.listRefs(ctx, baseDir, p, "refs/heads/")
+	if err != nil {
+		return "", err
+	}
+	remoteBranches, err := w.listRefs(ctx, baseDir, p, "refs/remotes/origin/")
+	if err != nil {
+		return "", err
+	}
+	var args []string
+	switch {
+	case localBranches[branch]:
+		args = []string{"worktree", "add", wtDir, branch}
+	case remoteBranches["origin/"+branch]:
+		args = []string{"worktree", "add", "--track", "-b", branch, wtDir, "origin/" + branch}
+	default:
+		baseRemote := "origin/" + baseRef
+		if !remoteBranches[baseRemote] {
+			if _, err := w.git(ctx, baseDir, p, "fetch", "origin", baseRef); err != nil {
+				return "", fmt.Errorf("fetch base branch %s: %w", baseRef, err)
+			}
+			if _, err := w.git(ctx, baseDir, p, "show-ref", "--verify", "--quiet", "refs/remotes/origin/"+baseRef); err != nil {
+				return "", fmt.Errorf("base branch %s not found in origin: %w", baseRef, err)
+			}
+		}
+		args = []string{"worktree", "add", "-b", branch, wtDir, baseRemote}
+	}
+	if _, err := w.git(ctx, baseDir, p, args...); err != nil {
+		return "", fmt.Errorf("prepare worktree %s for branch %s: %w", wtDir, branch, err)
+	}
+	return wtDir, nil
+}
+
+func worktreeDirName(branch string) string {
+	return strings.NewReplacer("/", "__", "\\", "_", ":", "_", " ", "_").Replace(branch)
+}
+
+func (w *workspaceManager) listRefs(ctx context.Context, dir string, p *ProjectConfig, prefix string) (map[string]bool, error) {
+	out, err := w.git(ctx, dir, p, "for-each-ref", "--format=%(refname:short)", prefix)
+	if err != nil {
+		return nil, fmt.Errorf("list refs %s: %w", prefix, err)
+	}
+	refs := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			refs[line] = true
+		}
+	}
+	return refs, nil
+}
+
 func workspaceCloneURL(p *ProjectConfig) string {
 	base := strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
 	repo := strings.Trim(strings.TrimSpace(p.Repo), "/")
@@ -173,9 +268,18 @@ func (w *workspaceManager) git(ctx context.Context, dir string, p *ProjectConfig
 		cmdArgs = append([]string{"-C", dir}, args...)
 	}
 	cmd := exec.CommandContext(cmdCtx, "git", cmdArgs...)
+	authorName := strings.TrimSpace(p.BotUsername)
+	if authorName == "" {
+		authorName = "forgeagent"
+	}
+	authorEmail := gitIdentityEmail(p, authorName)
 	env := append(os.Environ(),
 		"GIT_TERMINAL_PROMPT=0",
 		"GCM_INTERACTIVE=never",
+		"GIT_AUTHOR_NAME="+authorName,
+		"GIT_AUTHOR_EMAIL="+authorEmail,
+		"GIT_COMMITTER_NAME="+authorName,
+		"GIT_COMMITTER_EMAIL="+authorEmail,
 	)
 	token := workerGiteaToken(p)
 	auth := ""
@@ -205,6 +309,14 @@ func (w *workspaceManager) git(ctx context.Context, dir string, p *ProjectConfig
 		return "", fmt.Errorf("%v: %s", err, text)
 	}
 	return text, nil
+}
+
+func gitIdentityEmail(p *ProjectConfig, name string) string {
+	host := "forgeagent.local"
+	if u, err := url.Parse(strings.TrimSpace(p.GiteaURL)); err == nil && u.Hostname() != "" {
+		host = u.Hostname()
+	}
+	return name + "@users.noreply." + host
 }
 
 func redactGitOutput(s, token, basicAuth string) string {

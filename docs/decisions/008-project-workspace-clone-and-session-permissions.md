@@ -5,7 +5,7 @@ area: security
 status: amended
 tags: [workspace, workdir, clone, git, opencode, permissions, session, credential]
 related: [6, 4]
-changed_by: [9]
+changed_by: [9, 10]
 code: [internal/worker/workspace.go, internal/worker/config.go, internal/worker/supervisor.go, internal/worker/prompt.go, internal/opencode/client.go, internal/settings/settings.go, internal/control/backend.go, internal/control/connect.go, proto/forgeagent/v1/project.proto]
 tests: [internal/worker/workspace_test.go, internal/worker/config_test.go, internal/worker/supervisor_test.go, internal/opencode/client_test.go, internal/settings/settings_test.go, internal/control/project_workspace_test.go]
 ---

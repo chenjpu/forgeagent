@@ -41,6 +41,14 @@ message PermissionRule {
   string effect = 3;
 }
 
+// PublishConfig controls the optional commit/push/pull-request workflow for
+// workspace modifications. Disabled by default; ForgeAgent never auto-merges.
+message PublishConfig {
+  bool enabled = 1;
+  string base_branch = 2;
+  string branch_prefix = 3;
+}
+
 message Project {
   string id = 1;
   string name = 2;
@@ -68,6 +76,8 @@ message Project {
   // read_only, read_write or custom. Empty inherits the worker default
   // (read_only when a workspace is enabled, deny_all otherwise).
   string tool_profile = 19;
+  // publish enables committing workspace edits to a branch and opening a PR.
+  PublishConfig publish = 20;
 }
 
 message ListProjectsRequest {}

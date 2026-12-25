@@ -201,3 +201,62 @@ func TestVerifySignature(t *testing.T) {
 		t.Fatal("malformed/empty accepted")
 	}
 }
+
+func TestClientRepositoryAndPullRequests(t *testing.T) {
+	var created map[string]string
+	var gotAuth string
+	var calls []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/o/r":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 1, "full_name": "o/r", "default_branch": "main"})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/o/r/pulls":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"number": 3, "state": "open", "head": map[string]any{"ref": "other"}, "base": map[string]any{"ref": "main"}},
+				{"number": 4, "state": "open", "head": map[string]any{"ref": "forgeagent/issue-7"}, "base": map[string]any{"ref": "main"}},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/repos/o/r/pulls":
+			_ = json.NewDecoder(r.Body).Decode(&created)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"number": 9, "title": created["title"], "state": "open",
+				"html_url": "https://git.example/o/r/pulls/9",
+				"head":     map[string]any{"ref": created["head"]}, "base": map[string]any{"ref": created["base"]},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	c, err := NewClient(ts.URL, "bot-token", "o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	repo, err := c.GetRepository(ctx)
+	if err != nil || repo.DefaultBranch != "main" {
+		t.Fatalf("GetRepository = %+v, %v", repo, err)
+	}
+	existing, err := c.FindOpenPullRequest(ctx, "forgeagent/issue-7", "main")
+	if err != nil || existing == nil || existing.Number != 4 {
+		t.Fatalf("FindOpenPullRequest = %+v, %v", existing, err)
+	}
+	if none, err := c.FindOpenPullRequest(ctx, "forgeagent/issue-7", "develop"); err != nil || none != nil {
+		t.Fatalf("FindOpenPullRequest base mismatch = %+v, %v", none, err)
+	}
+	pr, err := c.CreatePullRequest(ctx, "title", "body", "forgeagent/issue-7", "main")
+	if err != nil || pr.Number != 9 || pr.HTMLURL != "https://git.example/o/r/pulls/9" {
+		t.Fatalf("CreatePullRequest = %+v, %v", pr, err)
+	}
+	if created["title"] != "title" || created["body"] != "body" || created["head"] != "forgeagent/issue-7" || created["base"] != "main" {
+		t.Fatalf("create payload = %+v", created)
+	}
+	if gotAuth != "token bot-token" {
+		t.Fatalf("auth header = %q", gotAuth)
+	}
+	if len(calls) != 4 {
+		t.Fatalf("calls = %v", calls)
+	}
+}

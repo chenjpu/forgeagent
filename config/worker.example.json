@@ -42,6 +42,11 @@
         { "action": "shell", "resource": "git status *", "effect": "allow" },
         { "action": "shell", "resource": "git diff *", "effect": "allow" }
       ],
+      "publish": {
+        "enabled": false,
+        "base_branch": "",
+        "branch_prefix": "forgeagent/"
+      },
       "triggers": {
         "mention_names": ["@agent-bot"],
         "slash_commands": ["/agent"],

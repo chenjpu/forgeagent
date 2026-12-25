@@ -1,0 +1,207 @@
+package worker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/chenjpu/forgeagent/internal/event"
+	"github.com/chenjpu/forgeagent/internal/gitea"
+	"github.com/chenjpu/forgeagent/internal/settings"
+)
+
+// publishContext describes the per-resource worktree/branch prepared for an
+// optional commit + push + pull-request workflow.
+type publishContext struct {
+	Worktree   string
+	Branch     string
+	BaseBranch string
+}
+
+type publishResult struct {
+	Branch             string
+	PullRequestURL     string
+	PullRequestNumber  int
+	Committed          bool
+	Pushed             bool
+	PullRequestCreated bool
+}
+
+// prepareSessionWorkspace resolves the directory an OpenCode session runs in.
+// With publish disabled this is the shared project workspace checkout. With
+// publish enabled each resource gets an isolated git worktree on a
+// deterministic branch, so concurrent issues/PRs never edit the same files.
+func (s *Supervisor) prepareSessionWorkspace(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData) (string, *publishContext, error) {
+	baseDir, err := s.workspace.Ensure(ctx, project)
+	if err != nil {
+		return "", nil, fmt.Errorf("prepare project workspace: %w", err)
+	}
+	if !project.Publish.Enabled {
+		return baseDir, nil, nil
+	}
+	if baseDir == "" {
+		return "", nil, fmt.Errorf("project %q: publish.enabled requires a workspace checkout", project.ID)
+	}
+	baseBranch := strings.TrimSpace(project.Publish.BaseBranch)
+	if baseBranch == "" {
+		if b.Domain == event.DomainPR && res.pr != nil && strings.TrimSpace(res.pr.Head.Ref) != "" {
+			baseBranch = strings.TrimSpace(res.pr.Head.Ref)
+		} else {
+			repo, err := gc.GetRepository(ctx)
+			if err != nil {
+				return "", nil, fmt.Errorf("fetch repository info: %w", err)
+			}
+			baseBranch = strings.TrimSpace(repo.DefaultBranch)
+			if baseBranch == "" {
+				return "", nil, errors.New("repository has no default branch")
+			}
+		}
+	}
+	prefix := strings.TrimSpace(project.Publish.BranchPrefix)
+	if prefix == "" {
+		prefix = settings.DefaultBranchPrefix
+	}
+	branch := prefix + b.Domain + "-" + strconv.Itoa(b.Number)
+	dir, err := s.workspace.EnsureWorktree(ctx, project, baseDir, branch, baseBranch)
+	if err != nil {
+		return "", nil, fmt.Errorf("prepare resource worktree: %w", err)
+	}
+	return dir, &publishContext{Worktree: dir, Branch: branch, BaseBranch: baseBranch}, nil
+}
+
+// publishChanges commits workspace modifications, pushes the resource branch
+// and finds or creates the pull request. Every step is idempotent: a retry
+// reuses the clean worktree / existing branch / existing open PR instead of
+// duplicating commits or PRs.
+func (s *Supervisor) publishChanges(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData, pc *publishContext, reply string) (publishResult, error) {
+	status, err := s.workspace.git(ctx, pc.Worktree, project, "status", "--porcelain")
+	if err != nil {
+		return publishResult{}, fmt.Errorf("workspace status: %w", err)
+	}
+	committed := false
+	if strings.TrimSpace(status) != "" {
+		if _, err := s.workspace.git(ctx, pc.Worktree, project, "add", "-A"); err != nil {
+			return publishResult{}, fmt.Errorf("git add: %w", err)
+		}
+		if _, err := s.workspace.git(ctx, pc.Worktree, project, "commit", "-m", publishCommitMessage(b, res)); err != nil {
+			return publishResult{}, fmt.Errorf("git commit: %w", err)
+		}
+		committed = true
+	}
+	remoteRefs, err := s.workspace.listRefs(ctx, pc.Worktree, project, "refs/remotes/origin/")
+	if err != nil {
+		return publishResult{}, fmt.Errorf("list remote refs: %w", err)
+	}
+	remoteBranch := "origin/" + pc.Branch
+	compareRef := "origin/" + pc.BaseBranch
+	if remoteRefs[remoteBranch] {
+		compareRef = remoteBranch
+	} else if !remoteRefs[compareRef] {
+		if _, err := s.workspace.git(ctx, pc.Worktree, project, "fetch", "origin", pc.BaseBranch); err != nil {
+			return publishResult{}, fmt.Errorf("fetch base branch %s: %w", pc.BaseBranch, err)
+		}
+	}
+	out, err := s.workspace.git(ctx, pc.Worktree, project, "rev-list", "--count", compareRef+"..HEAD")
+	if err != nil {
+		return publishResult{}, fmt.Errorf("count commits ahead of %s: %w", compareRef, err)
+	}
+	ahead, _ := strconv.Atoi(strings.TrimSpace(out))
+	pushed := false
+	if ahead > 0 {
+		if _, err := s.workspace.git(ctx, pc.Worktree, project, "push", "-u", "origin", pc.Branch); err != nil {
+			return publishResult{}, fmt.Errorf("push branch %s: %w", pc.Branch, err)
+		}
+		pushed = true
+	}
+	if !pushed && !remoteRefs[remoteBranch] {
+		// No local modifications and no previously published branch: nothing to do.
+		return publishResult{}, nil
+	}
+	pr, created, err := s.ensurePullRequest(ctx, gc, project, b, res, pc, reply)
+	if err != nil {
+		return publishResult{}, err
+	}
+	return publishResult{
+		Branch: pc.Branch, PullRequestURL: pr.HTMLURL, PullRequestNumber: pr.Number,
+		Committed: committed, Pushed: pushed, PullRequestCreated: created,
+	}, nil
+}
+
+// ensurePullRequest returns the existing open PR for the resource branch or
+// creates one. A create error is followed by one re-lookup so concurrent or
+// repeated deliveries converge on the same PR.
+func (s *Supervisor) ensurePullRequest(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData, pc *publishContext, reply string) (*gitea.PullRequest, bool, error) {
+	existing, err := gc.FindOpenPullRequest(ctx, pc.Branch, pc.BaseBranch)
+	if err != nil {
+		return nil, false, fmt.Errorf("find open pull request: %w", err)
+	}
+	if existing != nil {
+		if existing.HTMLURL == "" && existing.Number > 0 {
+			existing.HTMLURL = fmt.Sprintf("%s/%s/pulls/%d", strings.TrimRight(project.GiteaURL, "/"), strings.Trim(project.Repo, "/"), existing.Number)
+		}
+		return existing, false, nil
+	}
+	pr, err := gc.CreatePullRequest(ctx, publishPRTitle(b, res), publishPRBody(b, res, pc, reply), pc.Branch, pc.BaseBranch)
+	if err != nil {
+		if again, ferr := gc.FindOpenPullRequest(ctx, pc.Branch, pc.BaseBranch); ferr == nil && again != nil {
+			if again.HTMLURL == "" && again.Number > 0 {
+				again.HTMLURL = fmt.Sprintf("%s/%s/pulls/%d", strings.TrimRight(project.GiteaURL, "/"), strings.Trim(project.Repo, "/"), again.Number)
+			}
+			return again, false, nil
+		}
+		return nil, false, fmt.Errorf("create pull request: %w", err)
+	}
+	return pr, true, nil
+}
+
+func resourceTitle(b event.Event, res *resourceData) string {
+	title := ""
+	if res.issue != nil {
+		title = strings.TrimSpace(res.issue.Title)
+	}
+	if title == "" && res.pr != nil {
+		title = strings.TrimSpace(res.pr.Title)
+	}
+	if title == "" {
+		title = fmt.Sprintf("changes for %s #%d", domainWord(b.Domain), b.Number)
+	}
+	return title
+}
+
+func publishPRTitle(b event.Event, res *resourceData) string {
+	return "forgeagent: " + truncateRunes(resourceTitle(b, res), 110)
+}
+
+func publishPRBody(b event.Event, res *resourceData, pc *publishContext, reply string) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "Automated change by ForgeAgent for %s #%d.\n\n", domainWord(b.Domain), b.Number)
+	fmt.Fprintf(&sb, "- Branch: `%s` → `%s`\n", pc.Branch, pc.BaseBranch)
+	fmt.Fprintf(&sb, "- Source: %s\n", b.URL)
+	fmt.Fprintf(&sb, "- Event delivery: `%s`\n", b.Delivery)
+	if summary := strings.TrimSpace(excerpt(stripHiddenMarkers(reply), 2000)); summary != "" {
+		sb.WriteString("\n### Agent summary\n\n")
+		sb.WriteString(summary)
+		sb.WriteString("\n")
+	}
+	fmt.Fprintf(&sb, "\nRefs #%d\n", b.Number)
+	return sb.String()
+}
+
+func publishCommitMessage(b event.Event, res *resourceData) string {
+	subject := fmt.Sprintf("forgeagent: update %s #%d", domainWord(b.Domain), b.Number)
+	if title := truncateRunes(resourceTitle(b, res), 72); title != "" && !strings.HasPrefix(title, "changes for ") {
+		subject += " - " + title
+	}
+	return fmt.Sprintf("%s\n\nSource: %s\nDelivery: %s\n", subject, b.URL, b.Delivery)
+}
+
+// publishReplySuffix appends a short human-readable publish outcome to the
+// Gitea comment so reviewers can find the branch/PR.
+func publishReplySuffix(res publishResult) string {
+	if res.PullRequestURL == "" {
+		return ""
+	}
+	return fmt.Sprintf("\n\n[ForgeAgent] 已推送分支 `%s`，PR：%s", res.Branch, res.PullRequestURL)
+}

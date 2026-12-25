@@ -12,6 +12,7 @@ import { errorMessageKey } from "../lib/errors";
 import {
   PermissionRuleSchema,
   ProjectSchema,
+  PublishConfigSchema,
   TriggersSchema,
   type PermissionRule,
   type Project,
@@ -27,6 +28,9 @@ interface ProjectFormValues {
   workdir?: string;
   tool_profile?: string;
   permissions?: string;
+  publish_enabled?: boolean;
+  publish_base_branch?: string;
+  publish_branch_prefix?: string;
   token?: string;
   token_env?: string;
   bot_token?: string;
@@ -191,6 +195,9 @@ export function ProjectsPage() {
       workdir: p?.workdir ?? "",
       tool_profile: p?.toolProfile ?? "",
       permissions: formatPermissions(p?.permissions),
+      publish_enabled: p?.publish?.enabled ?? false,
+      publish_base_branch: p?.publish?.baseBranch ?? "",
+      publish_branch_prefix: p?.publish?.branchPrefix ?? "",
       token: "",
       token_env: p?.tokenEnv ?? "",
       bot_token: "",
@@ -249,6 +256,11 @@ export function ProjectsPage() {
       workdir: (values.workdir ?? "").trim(),
       toolProfile: (values.tool_profile ?? "").trim(),
       permissions,
+      publish: create(PublishConfigSchema, {
+        enabled: Boolean(values.publish_enabled),
+        baseBranch: (values.publish_base_branch ?? "").trim(),
+        branchPrefix: (values.publish_branch_prefix ?? "").trim(),
+      }),
       token: (values.token ?? "").trim(),
       tokenEnv: (values.token_env ?? "").trim(),
       botToken: (values.bot_token ?? "").trim(),
@@ -473,6 +485,17 @@ export function ProjectsPage() {
           >
             <Input.TextArea rows={4} placeholder={t("projects.permissionsPlaceholder")} />
           </Form.Item>
+          <Form.Item name="publish_enabled" valuePropName="checked" extra={t("projects.publishHint")}>
+            <Checkbox>{t("projects.publishEnabled")}</Checkbox>
+          </Form.Item>
+          <Space style={{ width: "100%" }} size={16} align="start">
+            <Form.Item label={t("projects.publishBaseBranch")} name="publish_base_branch" style={{ width: 380 }}>
+              <Input placeholder={t("projects.publishBaseBranchPlaceholder")} />
+            </Form.Item>
+            <Form.Item label={t("projects.publishBranchPrefix")} name="publish_branch_prefix" style={{ width: 380 }}>
+              <Input placeholder="forgeagent/" />
+            </Form.Item>
+          </Space>
           <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
             {t("projects.secretsHint")}
           </Typography.Paragraph>

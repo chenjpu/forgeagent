@@ -111,6 +111,11 @@ func protoProjectView(p settings.Project) *v1.Project {
 		Agent:            p.Agent,
 		Workdir:          p.Workdir,
 		ToolProfile:      p.ToolProfile,
+		Publish: &v1.PublishConfig{
+			Enabled:      p.Publish.Enabled,
+			BaseBranch:   p.Publish.BaseBranch,
+			BranchPrefix: p.Publish.BranchPrefix,
+		},
 		Triggers:         protoTriggersFromSettings(p.Triggers),
 		TokenSet:         p.Token != "" || p.TokenEnv != "",
 		BotTokenSet:      p.BotToken != "" || p.BotTokenEnv != "",
@@ -141,7 +146,12 @@ func settingsProjectFromProto(in *v1.Project) settings.Project {
 		Agent:            in.GetAgent(),
 		Workdir:          in.GetWorkdir(),
 		ToolProfile:      in.GetToolProfile(),
-		Triggers:         settingsTriggersFromProto(in.GetTriggers()),
+		Publish: settings.PublishConfig{
+			Enabled:      in.GetPublish().GetEnabled(),
+			BaseBranch:   in.GetPublish().GetBaseBranch(),
+			BranchPrefix: in.GetPublish().GetBranchPrefix(),
+		},
+		Triggers: settingsTriggersFromProto(in.GetTriggers()),
 	}
 	for _, r := range in.GetPermissions() {
 		out.Permissions = append(out.Permissions, settings.PermissionRule{Action: r.GetAction(), Resource: r.GetResource(), Effect: r.GetEffect()})
@@ -871,6 +881,7 @@ func (h *connectService) GetState(ctx context.Context, _ *v1.GetStateRequest) (*
 			Key: key, Project: project, Domain: domain, Number: int32(number), SessionId: rec.SessionID,
 			Title: rec.Title, Deliveries: int32(rec.Deliveries), LastCommentId: rec.LastCommentID,
 			CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt,
+			Branch: rec.Branch, PullRequestUrl: rec.PullRequestURL,
 		})
 	}
 	for i := 1; i < len(resp.Resources); i++ {

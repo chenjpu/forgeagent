@@ -82,6 +82,23 @@ export function SessionsPage() {
                     { title: t("sessions.titleCol"), dataIndex: "title", render: (v) => v || "-" },
                     { title: t("sessions.deliveries"), dataIndex: "deliveries" },
                     { title: t("sessions.lastComment"), dataIndex: "lastCommentId" },
+                    {
+                      title: t("sessions.branch"),
+                      dataIndex: "branch",
+                      render: (v: string) => (v ? <span className="mono">{v}</span> : "-"),
+                    },
+                    {
+                      title: t("sessions.pullRequest"),
+                      dataIndex: "pullRequestUrl",
+                      render: (v: string) =>
+                        v ? (
+                          <a href={v} target="_blank" rel="noreferrer">
+                            {v}
+                          </a>
+                        ) : (
+                          "-"
+                        ),
+                    },
                     { title: t("sessions.updated"), dataIndex: "updatedAt", render: (v) => v || "-" },
                     {
                       title: t("common.actions"),

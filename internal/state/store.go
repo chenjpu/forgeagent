@@ -30,6 +30,10 @@ type ResourceState struct {
 	// tool permissions the current session was created with. When the desired
 	// policy changes the worker recreates the session.
 	SessionPolicy string `json:"session_policy,omitempty"`
+	// Branch / PullRequestURL record the last published change for this
+	// resource when publish.enabled is turned on.
+	Branch         string `json:"branch,omitempty"`
+	PullRequestURL string `json:"pull_request_url,omitempty"`
 }
 
 // PendingEvent is one received but not yet completed event. Seq is a
