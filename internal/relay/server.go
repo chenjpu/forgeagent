@@ -1,0 +1,363 @@
+package relay
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/chenjpu/forgeagent/internal/event"
+	"github.com/chenjpu/forgeagent/internal/gitea"
+	"github.com/chenjpu/forgeagent/internal/state"
+	"github.com/chenjpu/forgeagent/internal/version"
+)
+
+// Server serves the webhook ingress, the worker heartbeat API and the recent
+// webhook audit feed.
+type Server struct {
+	cfg      *Config
+	mu       sync.RWMutex
+	projects map[string]*ProjectConfig
+	pub      Publisher
+	logger   *log.Logger
+	dedupe   *dedupeCache
+	coord    Coord
+	now      func() time.Time
+}
+
+// NewServer creates a relay server backed by an in-memory coordinator. pub is
+// usually a NATSPublisher.
+func NewServer(cfg *Config, pub Publisher, logger *log.Logger) (*Server, error) {
+	return NewServerWithCoord(cfg, pub, nil, logger)
+}
+
+// NewServerWithCoord creates a relay server with the given coordinator
+// (normally a *state.KVStore connected to JetStream). A nil coord falls back
+// to memory-only storage.
+func NewServerWithCoord(cfg *Config, pub Publisher, coord Coord, logger *log.Logger) (*Server, error) {
+	if cfg == nil {
+		return nil, errors.New("relay config is nil")
+	}
+	if pub == nil {
+		return nil, errors.New("relay publisher is nil")
+	}
+	if cfg.dedupeTTL <= 0 {
+		cfg.dedupeTTL = 24 * time.Hour
+	}
+	if cfg.publishTimeout <= 0 {
+		cfg.publishTimeout = 5 * time.Second
+	}
+	if logger == nil {
+		logger = log.New(io.Discard, "", 0)
+	}
+	if coord == nil {
+		coord = newMemoryCoord()
+	}
+	s := &Server{
+		cfg:      cfg,
+		projects: make(map[string]*ProjectConfig, len(cfg.Projects)),
+		pub:      pub,
+		logger:   logger,
+		dedupe:   newDedupeCache(cfg.dedupeTTL, 10000),
+		coord:    coord,
+		now:      func() time.Time { return time.Now().UTC() },
+	}
+	if err := s.ApplyProjects(cfg.Projects); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Server) project(id string) (*ProjectConfig, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	p, ok := s.projects[id]
+	return p, ok
+}
+
+func (s *Server) projectCount() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.projects)
+}
+
+// ApplyProjects atomically replaces the active project map. It is used at
+// startup and by the KV config watcher for hot reloads.
+func (s *Server) ApplyProjects(projects []ProjectConfig) error {
+	next := make(map[string]*ProjectConfig, len(projects))
+	for i := range projects {
+		p := projects[i]
+		if err := validateProject(&p); err != nil {
+			return err
+		}
+		if _, dup := next[p.ID]; dup {
+			return fmt.Errorf("duplicate project id %q", p.ID)
+		}
+		cp := p
+		next[p.ID] = &cp
+	}
+	s.mu.Lock()
+	s.projects = next
+	s.mu.Unlock()
+	return nil
+}
+
+func validateProject(p *ProjectConfig) error {
+	p.ID = strings.TrimSpace(p.ID)
+	p.Repo = strings.TrimSpace(p.Repo)
+	p.GiteaURL = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
+	p.BotUsername = strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
+	if !event.ValidProject(p.ID) {
+		return fmt.Errorf("invalid project id %q", p.ID)
+	}
+	if _, _, err := event.OwnerRepo(p.Repo); err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	if p.GiteaURL != "" {
+		u, err := url.ParseRequestURI(p.GiteaURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			return fmt.Errorf("project %q has invalid gitea_url", p.ID)
+		}
+	} else {
+		return fmt.Errorf("project %q: gitea_url is required", p.ID)
+	}
+	if p.WebhookSecretEnv != "" {
+		secret := strings.TrimSpace(os.Getenv(p.WebhookSecretEnv))
+		if secret == "" {
+			return fmt.Errorf("project %q: env %s is empty", p.ID, p.WebhookSecretEnv)
+		}
+		p.WebhookSecret = secret
+	}
+	p.WebhookSecret = strings.TrimSpace(p.WebhookSecret)
+	if p.WebhookSecret == "" {
+		return fmt.Errorf("project %q: webhook secret is required (webhook_secret or webhook_secret_env)", p.ID)
+	}
+	return nil
+}
+
+func (s *Server) logf(format string, args ...any) {
+	s.logger.Printf(format, args...)
+}
+
+// Handler returns the HTTP routes of the relay.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /hooks/{project}", s.handleHook)
+	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("POST /api/workers/heartbeat", s.handleHeartbeat)
+	mux.HandleFunc("GET /api/workers", s.handleWorkers)
+	mux.HandleFunc("GET /api/events", s.handleEvents)
+	return mux
+}
+
+func (s *Server) record(ev state.HookEvent) {
+	if ev.Time == "" {
+		ev.Time = s.now().Format(time.RFC3339Nano)
+	}
+	if err := s.coord.AddEvent(ev); err != nil {
+		s.logf("relay: record audit event failed project=%s delivery=%s: %v", ev.Project, ev.Delivery, err)
+	}
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":   "ok",
+		"projects": s.projectCount(),
+		"version":  version.Version,
+	})
+}
+
+func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
+	projectID := r.PathValue("project")
+	project, ok := s.project(projectID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown project"})
+		return
+	}
+	eventType := strings.TrimSpace(r.Header.Get("X-Gitea-Event"))
+	delivery := strings.TrimSpace(r.Header.Get("X-Gitea-Delivery"))
+	audit := state.HookEvent{Project: project.ID, Delivery: delivery, Event: eventType}
+
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxHookBodyBytes))
+	if err != nil {
+		status := http.StatusBadRequest
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		audit.Status, audit.Reason = "invalid", "failed to read webhook body"
+		s.record(audit)
+		writeJSON(w, status, map[string]string{"error": "failed to read webhook body"})
+		return
+	}
+	signature := strings.TrimSpace(r.Header.Get("X-Gitea-Signature"))
+	if signature == "" {
+		signature = strings.TrimSpace(r.Header.Get("X-Hub-Signature-256"))
+	}
+	if delivery == "" {
+		audit.Status, audit.Reason = "rejected", "missing X-Gitea-Delivery"
+		s.record(audit)
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing X-Gitea-Delivery"})
+		return
+	}
+	if !gitea.VerifySignature(project.WebhookSecret, body, signature) {
+		s.logf("relay: project=%s delivery=%s rejected: invalid signature", project.ID, delivery)
+		audit.Status, audit.Reason = "rejected", "invalid signature"
+		s.record(audit)
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid signature"})
+		return
+	}
+	now := s.now()
+	if s.dedupe.seen(delivery, now) {
+		s.logf("relay: project=%s delivery=%s duplicate ignored", project.ID, delivery)
+		audit.Status, audit.Reason = "duplicate", "already accepted"
+		s.record(audit)
+		writeJSON(w, http.StatusOK, map[string]string{"status": "duplicate"})
+		return
+	}
+
+	b, reason, err := gitea.Normalize(project.ID, project.GiteaURL, project.BotUsername, eventType, delivery, body, now)
+	if err != nil {
+		s.logf("relay: project=%s delivery=%s bad payload: %v", project.ID, delivery, err)
+		audit.Status, audit.Reason = "invalid", "invalid webhook payload"
+		s.record(audit)
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid webhook payload"})
+		return
+	}
+	if reason != "" {
+		s.logf("relay: project=%s delivery=%s event=%s %s", project.ID, delivery, eventType, reason)
+		audit.Status, audit.Reason = "ignored", reason
+		s.record(audit)
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored", "reason": reason})
+		return
+	}
+	if !strings.EqualFold(b.Repo, project.Repo) {
+		s.logf("relay: project=%s delivery=%s repository mismatch: got=%s want=%s", project.ID, delivery, b.Repo, project.Repo)
+		audit.Status, audit.Reason = "rejected", "repository mismatch"
+		s.record(audit)
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "repository does not match project configuration"})
+		return
+	}
+
+	raw, err := json.Marshal(b)
+	if err != nil {
+		audit.Status, audit.Reason = "error", "failed to encode event"
+		s.record(audit)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to encode event"})
+		return
+	}
+	subject := b.SubjectForPrefix(s.cfg.KVPrefix)
+	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.publishTimeout)
+	defer cancel()
+	if err := s.pub.Publish(ctx, subject, raw); err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, context.DeadlineExceeded) {
+			status = http.StatusGatewayTimeout
+		}
+		s.logf("relay: project=%s delivery=%s publish subject=%s failed: %v", project.ID, delivery, subject, err)
+		audit.Status, audit.Subject, audit.Reason = "error", subject, "failed to publish event"
+		s.record(audit)
+		writeJSON(w, status, map[string]string{"error": "failed to publish event"})
+		return
+	}
+	s.dedupe.mark(delivery, now)
+	s.logf("relay: project=%s delivery=%s subject=%s accepted", project.ID, delivery, subject)
+	audit.Status, audit.Subject = "accepted", subject
+	audit.Actor, audit.Kind, audit.Action, audit.Domain, audit.Number = b.Actor, b.Kind, b.Action, b.Domain, b.Number
+	s.record(audit)
+	writeJSON(w, http.StatusOK, map[string]string{
+		"status":   "accepted",
+		"delivery": delivery,
+		"subject":  subject,
+	})
+}
+
+func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 512<<10))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read body"})
+		return
+	}
+	var hb WorkerHeartbeat
+	if err := json.Unmarshal(body, &hb); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+		return
+	}
+	hb.WorkerID = strings.TrimSpace(hb.WorkerID)
+	if hb.WorkerID == "" || len(hb.WorkerID) > 128 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "worker_id is required"})
+		return
+	}
+	if hb.IntervalSeconds <= 0 {
+		hb.IntervalSeconds = 15
+	}
+	now := s.now()
+	ttl := 60 * time.Second
+	if d := 3 * time.Duration(hb.IntervalSeconds) * time.Second; d > ttl {
+		ttl = d
+	}
+	if err := s.coord.UpsertWorker(hb, remoteHost(r), ttl, now); err != nil {
+		s.logf("relay: persist heartbeat worker_id=%s failed: %v", hb.WorkerID, err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "failed to persist heartbeat"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                    true,
+		"worker_id":             hb.WorkerID,
+		"server_time":           now.Format(time.RFC3339),
+		"interval_hint_seconds": 15,
+	})
+}
+
+func (s *Server) handleWorkers(w http.ResponseWriter, _ *http.Request) {
+	list, err := s.coord.ListWorkers(s.now())
+	if err != nil {
+		s.logf("relay: list workers failed: %v", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "failed to list workers"})
+		return
+	}
+	if list == nil {
+		list = []WorkerStatus{}
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].WorkerID < list[j].WorkerID })
+	writeJSON(w, http.StatusOK, map[string]any{"workers": list})
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	limit := 100
+	if v := strings.TrimSpace(r.URL.Query().Get("limit")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	events, err := s.coord.ListEvents(limit)
+	if err != nil {
+		s.logf("relay: list events failed: %v", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "failed to list events"})
+		return
+	}
+	if events == nil {
+		events = []HookEvent{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": events})
+}
+
+// ProjectCount returns the number of currently active projects.
+func (s *Server) ProjectCount() int { return s.projectCount() }
+
+func (s *Server) String() string {
+	return fmt.Sprintf("relay(projects=%d)", s.projectCount())
+}

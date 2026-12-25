@@ -1,0 +1,1134 @@
+package control
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/chenjpu/forgeagent/internal/event"
+	"github.com/chenjpu/forgeagent/internal/gitea"
+	"github.com/chenjpu/forgeagent/internal/settings"
+	"github.com/chenjpu/forgeagent/internal/state"
+	"github.com/chenjpu/forgeagent/internal/version"
+)
+
+const (
+	maxControlBodyBytes = 1 << 20
+	publishTimeout      = 5 * time.Second
+)
+
+// Server is the HTTP control plane.
+type Server struct {
+	cfg     *Config
+	backend Backend
+	pub     Publisher
+	logger  *log.Logger
+	now     func() time.Time
+
+	setupMu sync.Mutex // serialises read-modify-write of the platform doc
+	replay  atomic.Uint64
+}
+
+// NewServer builds a control server. logger may be nil.
+func NewServer(cfg *Config, backend Backend, pub Publisher, logger *log.Logger) (*Server, error) {
+	if cfg == nil {
+		return nil, errors.New("control config is nil")
+	}
+	if backend == nil {
+		return nil, errors.New("control backend is nil")
+	}
+	if pub == nil {
+		return nil, errors.New("control publisher is nil")
+	}
+	if logger == nil {
+		logger = log.New(io.Discard, "", 0)
+	}
+	return &Server{
+		cfg:     cfg,
+		backend: backend,
+		pub:     pub,
+		logger:  logger,
+		now:     func() time.Time { return time.Now().UTC() },
+	}, nil
+}
+
+func (s *Server) logf(format string, args ...any) { s.logger.Printf(format, args...) }
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, out any) error {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxControlBodyBytes))
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return errors.New("request body too large")
+		}
+		return errors.New("failed to read request body")
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return errors.New("request body is empty")
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return errors.New("invalid JSON body")
+	}
+	return nil
+}
+
+func (s *Server) authorized(r *http.Request) bool {
+	user, pass, ok := r.BasicAuth()
+	if !ok {
+		return false
+	}
+	uOK := subtle.ConstantTimeCompare([]byte(user), []byte(s.cfg.AdminUser)) == 1
+	pOK := subtle.ConstantTimeCompare([]byte(pass), []byte(s.cfg.adminPassword)) == 1
+	return uOK && pOK
+}
+
+// Handler returns the authenticated HTTP handler (UI + JSON API).
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /", s.handleUI)
+	mux.HandleFunc("GET /api/overview", s.handleOverview)
+	mux.HandleFunc("GET /api/projects", s.handleListProjects)
+	mux.HandleFunc("GET /api/projects/{id}", s.handleGetProject)
+	mux.HandleFunc("PUT /api/projects/{id}", s.handlePutProject)
+	mux.HandleFunc("DELETE /api/projects/{id}", s.handleDeleteProject)
+	mux.HandleFunc("GET /api/projects/{id}/webhook", s.handleGetWebhook)
+	mux.HandleFunc("POST /api/projects/{id}/webhook", s.handleRegisterWebhook)
+	mux.HandleFunc("GET /api/projects/{id}/bot", s.handleGetBot)
+	mux.HandleFunc("GET /api/workers", s.handleWorkers)
+	mux.HandleFunc("DELETE /api/workers/{id}", s.handleDeleteWorker)
+	mux.HandleFunc("GET /api/state", s.handleState)
+	mux.HandleFunc("GET /api/events", s.handleEvents)
+	mux.HandleFunc("GET /api/replies", s.handleReplies)
+	mux.HandleFunc("GET /api/dlq", s.handleListDLQ)
+	mux.HandleFunc("GET /api/dlq/{id}", s.handleGetDLQ)
+	mux.HandleFunc("DELETE /api/dlq/{id}", s.handleDeleteDLQ)
+	mux.HandleFunc("POST /api/dlq/{id}/replay", s.handleReplayDLQ)
+	mux.HandleFunc("POST /api/replay", s.handleReplay)
+	mux.HandleFunc("POST /api/resources/reset-session", s.handleResetSession)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		if !s.authorized(r) {
+			w.Header().Set("WWW-Authenticate", `Basic realm="forgeagent-control", charset="UTF-8"`)
+			writeError(w, http.StatusUnauthorized, "authentication required")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "version": version.Version})
+}
+
+func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(uiHTML)
+}
+
+// ---- project views ----
+
+type projectView struct {
+	settings.Project
+	TokenSet         bool `json:"token_set"`
+	BotTokenSet      bool `json:"bot_token_set"`
+	WebhookSecretSet bool `json:"webhook_secret_set"`
+}
+
+func viewOf(p settings.Project) projectView {
+	v := projectView{
+		Project:          p,
+		TokenSet:         p.Token != "" || p.TokenEnv != "",
+		BotTokenSet:      p.BotToken != "" || p.BotTokenEnv != "",
+		WebhookSecretSet: p.WebhookSecret != "" || p.WebhookSecretEnv != "",
+	}
+	v.Token = ""
+	v.BotToken = ""
+	v.WebhookSecret = ""
+	return v
+}
+
+func isMasked(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return true
+	}
+	return strings.Trim(s, "*•") == ""
+}
+
+func findProject(doc *settings.Document, id string) int {
+	for i := range doc.Projects {
+		if doc.Projects[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *Server) loadDoc() (settings.Document, bool, error) {
+	return s.backend.LoadPlatformConfig()
+}
+
+func (s *Server) handleListProjects(w http.ResponseWriter, _ *http.Request) {
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		s.logf("control: load platform config failed: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "failed to load platform config")
+		return
+	}
+	views := make([]projectView, 0, len(doc.Projects))
+	for _, p := range doc.Projects {
+		views = append(views, viewOf(p))
+	}
+	sort.Slice(views, func(i, j int) bool { return views[i].ID < views[j].ID })
+	writeJSON(w, http.StatusOK, map[string]any{
+		"revision":   doc.Revision,
+		"updated_at": doc.UpdatedAt,
+		"projects":   views,
+	})
+}
+
+func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "failed to load platform config")
+		return
+	}
+	idx := findProject(&doc, id)
+	if idx < 0 {
+		writeError(w, http.StatusNotFound, "project not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, viewOf(doc.Projects[idx]))
+}
+
+func (s *Server) handlePutProject(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	var in settings.Project
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if bodyID := strings.TrimSpace(in.ID); bodyID != "" && bodyID != id {
+		writeError(w, http.StatusBadRequest, "project id in body does not match path")
+		return
+	}
+	in.ID = id
+
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "failed to load platform config")
+		return
+	}
+	idx := findProject(&doc, id)
+	if idx >= 0 {
+		old := doc.Projects[idx]
+		// Blank secrets or blank env references keep the stored value. Naming
+		// an env variable explicitly switches that credential to the env.
+		if isMasked(in.Token) {
+			if env := strings.TrimSpace(in.TokenEnv); env == "" {
+				in.Token, in.TokenEnv = old.Token, old.TokenEnv
+			} else {
+				in.Token = ""
+			}
+		}
+		if isMasked(in.BotToken) {
+			if env := strings.TrimSpace(in.BotTokenEnv); env == "" {
+				in.BotToken, in.BotTokenEnv = old.BotToken, old.BotTokenEnv
+			} else {
+				in.BotToken = ""
+			}
+		}
+		if isMasked(in.WebhookSecret) {
+			if env := strings.TrimSpace(in.WebhookSecretEnv); env == "" {
+				in.WebhookSecret, in.WebhookSecretEnv = old.WebhookSecret, old.WebhookSecretEnv
+			} else {
+				in.WebhookSecret = ""
+			}
+		}
+	}
+	if err := validateProject(&in); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if idx >= 0 {
+		doc.Projects[idx] = in
+	} else {
+		doc.Projects = append(doc.Projects, in)
+	}
+	saved, err := s.backend.SavePlatformConfig(doc)
+	if err != nil {
+		s.logf("control: save platform config failed: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "failed to save platform config")
+		return
+	}
+	s.logf("control: project %s saved (revision=%d, projects=%d)", id, saved.Revision, len(saved.Projects))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"project":    viewOf(in),
+		"revision":   saved.Revision,
+		"updated_at": saved.UpdatedAt,
+	})
+}
+
+func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "failed to load platform config")
+		return
+	}
+	idx := findProject(&doc, id)
+	if idx < 0 {
+		writeError(w, http.StatusNotFound, "project not found")
+		return
+	}
+	doc.Projects = append(doc.Projects[:idx], doc.Projects[idx+1:]...)
+	saved, err := s.backend.SavePlatformConfig(doc)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "failed to save platform config")
+		return
+	}
+	resp := map[string]any{"deleted": id, "revision": saved.Revision}
+	if purge := strings.TrimSpace(r.URL.Query().Get("purge")); purge == "1" || strings.EqualFold(purge, "true") {
+		n, err := s.backend.DeleteProjectState(id)
+		if err != nil {
+			s.logf("control: purge project %s state failed: %v", id, err)
+			resp["purge_error"] = "failed to purge project state"
+		} else {
+			resp["purged_keys"] = n
+		}
+	}
+	s.logf("control: project %s deleted (revision=%d)", id, saved.Revision)
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// ---- webhook registration ----
+
+var defaultHookEvents = []string{
+	"issues",
+	"issue_comment",
+	"pull_request",
+	"pull_request_comment",
+	"pull_request_review",
+	"pull_request_review_request",
+	"pull_request_sync",
+	"issue_label",
+	"issue_assign",
+	"pull_request_label",
+	"pull_request_assign",
+}
+
+type hookView struct {
+	ID          int64    `json:"id"`
+	URL         string   `json:"url"`
+	Active      bool     `json:"active"`
+	Events      []string `json:"events"`
+	ContentType string   `json:"content_type,omitempty"`
+	CreatedAt   string   `json:"created_at,omitempty"`
+	UpdatedAt   string   `json:"updated_at,omitempty"`
+}
+
+func viewHook(h gitea.Hook) hookView {
+	events := append([]string{}, h.Events...)
+	return hookView{
+		ID: h.ID, URL: h.URL(), Active: h.Active, Events: events,
+		ContentType: h.ContentType(), CreatedAt: h.CreatedAt, UpdatedAt: h.UpdatedAt,
+	}
+}
+
+// resolveCredential mirrors relay/worker semantics: an *_env reference wins
+// over a literal value when both are present.
+func resolveCredential(literal, env string) (string, error) {
+	env = strings.TrimSpace(env)
+	literal = strings.TrimSpace(literal)
+	if env != "" {
+		v := strings.TrimSpace(os.Getenv(env))
+		if v == "" {
+			return "", fmt.Errorf("env %s is empty", env)
+		}
+		return v, nil
+	}
+	if literal == "" {
+		return "", errors.New("credential is empty")
+	}
+	return literal, nil
+}
+
+func (s *Server) projectGiteaClient(p settings.Project) (*gitea.Client, string, error) {
+	token, err := resolveCredential(p.Token, p.TokenEnv)
+	if err != nil {
+		return nil, "", fmt.Errorf("gitea token: %w", err)
+	}
+	secret, err := resolveCredential(p.WebhookSecret, p.WebhookSecretEnv)
+	if err != nil {
+		return nil, "", fmt.Errorf("webhook secret: %w", err)
+	}
+	gc, err := gitea.NewClient(p.GiteaURL, token, p.Repo)
+	if err != nil {
+		return nil, "", err
+	}
+	return gc, secret, nil
+}
+
+func (s *Server) defaultWebhookURL(projectID string) string {
+	return strings.TrimRight(s.cfg.WebhookBaseURL, "/") + "/hooks/" + projectID
+}
+
+func (s *Server) findProjectForHook(r *http.Request) (settings.Project, bool, error) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return settings.Project{}, false, err
+	}
+	idx := findProject(&doc, id)
+	if idx < 0 {
+		return settings.Project{}, false, nil
+	}
+	return doc.Projects[idx], true, nil
+}
+
+func (s *Server) handleGetWebhook(w http.ResponseWriter, r *http.Request) {
+	p, found, err := s.findProjectForHook(r)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "failed to load platform config")
+		return
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, "project not found")
+		return
+	}
+	gc, _, err := s.projectGiteaClient(p)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	hooks, err := gc.ListHooks(ctx)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "failed to list Gitea hooks: "+err.Error())
+		return
+	}
+	wantURL := s.defaultWebhookURL(p.ID)
+	views := make([]hookView, 0, len(hooks))
+	for _, h := range hooks {
+		if h.URL() == wantURL {
+			views = append(views, viewHook(h))
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"project":        p.ID,
+		"webhook_url":    wantURL,
+		"configured":     len(views) > 0,
+		"hooks":          views,
+		"default_events": defaultHookEvents,
+	})
+}
+
+func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
+	p, found, err := s.findProjectForHook(r)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "failed to load platform config")
+		return
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, "project not found")
+		return
+	}
+	gc, secret, err := s.projectGiteaClient(p)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var req struct {
+		URL    string   `json:"url"`
+		Events []string `json:"events"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(w, r, &req); err != nil && err.Error() != "request body is empty" {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	hookURL := strings.TrimSpace(req.URL)
+	if hookURL == "" {
+		hookURL = s.defaultWebhookURL(p.ID)
+	}
+	if err := validateHTTPURL(hookURL); err != nil {
+		writeError(w, http.StatusBadRequest, "webhook url must be an absolute http(s) URL")
+		return
+	}
+	events := req.Events
+	if len(events) == 0 {
+		events = append([]string{}, defaultHookEvents...)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	hooks, err := gc.ListHooks(ctx)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "failed to list Gitea hooks: "+err.Error())
+		return
+	}
+	var existing *gitea.Hook
+	for i := range hooks {
+		if hooks[i].URL() == hookURL {
+			existing = &hooks[i]
+			break
+		}
+	}
+	var (
+		action = "created"
+		hook   *gitea.Hook
+	)
+	if existing != nil {
+		hook, err = gc.UpdateHook(ctx, existing.ID, hookURL, secret, events, true)
+		action = "updated"
+	} else {
+		hook, err = gc.CreateHook(ctx, hookURL, secret, events)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "failed to register Gitea webhook: "+err.Error())
+		return
+	}
+	s.logf("control: webhook %s for project=%s hook_id=%d url=%s", action, p.ID, hook.ID, hookURL)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"action":      action,
+		"project":     p.ID,
+		"webhook_url": hookURL,
+		"hook":        viewHook(*hook),
+	})
+}
+
+// ---- bot account verification ----
+
+// resolveBotCredential picks the worker's Gitea credential: a dedicated bot
+// token when configured, otherwise the legacy operator token.
+func resolveBotCredential(p settings.Project) (token, source string, err error) {
+	hasBot := strings.TrimSpace(p.BotToken) != "" || strings.TrimSpace(p.BotTokenEnv) != ""
+	if hasBot {
+		token, err = resolveCredential(p.BotToken, p.BotTokenEnv)
+		return token, "bot_token", err
+	}
+	token, err = resolveCredential(p.Token, p.TokenEnv)
+	return token, "operator_token", err
+}
+
+type botAccountView struct {
+	Project     string `json:"project"`
+	BotUsername string `json:"bot_username,omitempty"`
+	Login       string `json:"login,omitempty"`
+	AccountID   int64  `json:"account_id,omitempty"`
+	Source      string `json:"source"`
+	Matches     bool   `json:"matches"`
+	Mention     string `json:"mention,omitempty"`
+}
+
+// handleGetBot verifies the effective worker/bot Gitea credential against
+// GET /api/v1/user. It never returns the token or its environment value.
+func (s *Server) handleGetBot(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "failed to load platform config")
+		return
+	}
+	idx := findProject(&doc, id)
+	if idx < 0 {
+		writeError(w, http.StatusNotFound, "project not found")
+		return
+	}
+	p := doc.Projects[idx]
+	token, source, err := resolveBotCredential(p)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bot credential unavailable: "+err.Error())
+		return
+	}
+	gc, err := gitea.NewClient(p.GiteaURL, token, p.Repo)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	acct, err := gc.CurrentUser(ctx)
+	if err != nil {
+		s.logf("control: verify bot account failed project=%s source=%s: %v", p.ID, source, err)
+		writeError(w, http.StatusBadGateway, "failed to verify bot account via Gitea")
+		return
+	}
+	login := acct.EffectiveLogin()
+	configured := strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
+	matches := configured != "" && strings.EqualFold(configured, login)
+	mention := ""
+	if login != "" {
+		mention = "@" + login
+	} else if configured != "" {
+		mention = "@" + configured
+	}
+	writeJSON(w, http.StatusOK, botAccountView{
+		Project: p.ID, BotUsername: configured, Login: login, AccountID: acct.ID,
+		Source: source, Matches: matches, Mention: mention,
+	})
+}
+
+// ---- workers / state / events / replies ----
+
+func (s *Server) handleWorkers(w http.ResponseWriter, _ *http.Request) {
+	workers, err := s.backend.ListWorkers(s.now())
+	if err != nil {
+		s.logf("control: list workers failed: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "failed to list workers")
+		return
+	}
+	if workers == nil {
+		workers = []state.WorkerStatus{}
+	}
+	sort.Slice(workers, func(i, j int) bool { return workers[i].WorkerID < workers[j].WorkerID })
+	writeJSON(w, http.StatusOK, map[string]any{"workers": workers})
+}
+
+func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "worker id is required")
+		return
+	}
+	if err := s.backend.DeleteWorker(id); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "failed to delete worker")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})
+}
+
+type resourceView struct {
+	Key           string `json:"key"`
+	Project       string `json:"project"`
+	Domain        string `json:"domain"`
+	Number        int    `json:"number"`
+	SessionID     string `json:"session_id"`
+	Title         string `json:"title,omitempty"`
+	Deliveries    int    `json:"deliveries"`
+	LastCommentID int64  `json:"last_comment_id"`
+	CreatedAt     string `json:"created_at,omitempty"`
+	UpdatedAt     string `json:"updated_at,omitempty"`
+}
+
+type pendingView struct {
+	Key        string `json:"key"`
+	Project    string `json:"project"`
+	Domain     string `json:"domain"`
+	Number     int    `json:"number"`
+	Delivery   string `json:"delivery"`
+	Kind       string `json:"kind,omitempty"`
+	Action     string `json:"action,omitempty"`
+	Actor      string `json:"actor,omitempty"`
+	ReceivedAt string `json:"received_at,omitempty"`
+	Seq        uint64 `json:"seq,omitempty"`
+}
+
+func splitResourceKey(key string) (project, domain string, number int, ok bool) {
+	parts := strings.Split(key, "/")
+	if len(parts) != 4 || parts[0] != event.ProviderGitea {
+		return "", "", 0, false
+	}
+	n, err := strconv.Atoi(parts[3])
+	if err != nil {
+		return "", "", 0, false
+	}
+	return parts[1], parts[2], n, true
+}
+
+func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
+	resources, err := s.backend.Resources()
+	if err != nil {
+		s.logf("control: list resources failed: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "failed to list resources")
+		return
+	}
+	views := make([]resourceView, 0, len(resources))
+	for key, rec := range resources {
+		rv := resourceView{
+			Key: key, SessionID: rec.SessionID, Title: rec.Title,
+			Deliveries: rec.Deliveries, LastCommentID: rec.LastCommentID,
+			CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt,
+		}
+		rv.Project, rv.Domain, rv.Number, _ = splitResourceKey(key)
+		views = append(views, rv)
+	}
+	sort.Slice(views, func(i, j int) bool { return views[i].Key < views[j].Key })
+
+	pendingByKey, err := s.backend.PendingByKey()
+	if err != nil {
+		s.logf("control: list pending failed: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "failed to list pending events")
+		return
+	}
+	pending := make([]pendingView, 0)
+	for key, list := range pendingByKey {
+		for _, item := range list {
+			pv := pendingView{
+				Key: key, Delivery: item.Event.Delivery, Kind: item.Event.Kind,
+				Action: item.Event.Action, Actor: item.Event.Actor,
+				ReceivedAt: item.ReceivedAt, Seq: item.Seq,
+			}
+			pv.Project, pv.Domain, pv.Number, _ = splitResourceKey(key)
+			pending = append(pending, pv)
+		}
+	}
+	sort.SliceStable(pending, func(i, j int) bool {
+		if pending[i].Seq != pending[j].Seq {
+			return pending[i].Seq < pending[j].Seq
+		}
+		return pending[i].Key < pending[j].Key
+	})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"resources": views,
+		"pending":   pending,
+	})
+}
+
+func queryLimit(r *http.Request, def, max int) int {
+	v := strings.TrimSpace(r.URL.Query().Get("limit"))
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return def
+	}
+	if n > max {
+		return max
+	}
+	return n
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	events, err := s.backend.ListEvents(queryLimit(r, 100, 500))
+	if err != nil {
+		s.logf("control: list events failed: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "failed to list events")
+		return
+	}
+	if events == nil {
+		events = []state.HookEvent{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": events})
+}
+
+func (s *Server) handleReplies(w http.ResponseWriter, r *http.Request) {
+	replies, err := s.backend.ListReplies(queryLimit(r, 50, 500))
+	if err != nil {
+		s.logf("control: list replies failed: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "failed to list replies")
+		return
+	}
+	if replies == nil {
+		replies = []state.ReplyRecord{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"replies": replies})
+}
+
+// ---- replay & session reset ----
+
+type replayRequest struct {
+	Project  string `json:"project"`
+	Domain   string `json:"domain"`
+	Number   int    `json:"number"`
+	Kind     string `json:"kind"`
+	Action   string `json:"action"`
+	Actor    string `json:"actor"`
+	URL      string `json:"url"`
+	Delivery string `json:"delivery"` // optional: look up the original event
+}
+
+func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
+	var req replayRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.Delivery != "" && (req.Project == "" || req.Number == 0) {
+		events, err := s.backend.ListEvents(500)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "failed to look up event")
+			return
+		}
+		for _, ev := range events {
+			if ev.Delivery == req.Delivery && ev.Project != "" && ev.Number > 0 {
+				req.Project, req.Domain, req.Number = ev.Project, ev.Domain, ev.Number
+				req.Kind, req.Action, req.Actor = ev.Kind, ev.Action, ev.Actor
+				break
+			}
+		}
+		if req.Project == "" || req.Number == 0 {
+			writeError(w, http.StatusNotFound, "event delivery not found or has no resource")
+			return
+		}
+	}
+	req.Project = strings.TrimSpace(req.Project)
+	req.Domain = strings.TrimSpace(req.Domain)
+	if req.Domain == "" {
+		req.Domain = event.DomainIssue
+	}
+	req.Kind = strings.TrimSpace(req.Kind)
+	if req.Kind == "" {
+		req.Kind = "comment"
+	}
+	req.Action = strings.TrimSpace(req.Action)
+	if req.Action == "" {
+		req.Action = "created"
+	}
+	if req.Number <= 0 {
+		writeError(w, http.StatusBadRequest, "number is required")
+		return
+	}
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "failed to load platform config")
+		return
+	}
+	idx := findProject(&doc, req.Project)
+	if idx < 0 {
+		writeError(w, http.StatusBadRequest, "project is not configured")
+		return
+	}
+	p := doc.Projects[idx]
+	now := s.now()
+	delivery := fmt.Sprintf("replay-%d-%d", now.UnixNano(), s.replay.Add(1))
+	b := event.Event{
+		Schema: event.SchemaV1, Delivery: delivery, Provider: event.ProviderGitea,
+		Project: p.ID, Repo: p.Repo, Domain: req.Domain, Number: req.Number,
+		Kind: req.Kind, Action: req.Action, Actor: strings.TrimSpace(req.Actor),
+		URL: req.URL, TS: now.Format(time.RFC3339), Replay: true,
+	}
+	if err := b.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid replay event: "+err.Error())
+		return
+	}
+	raw, err := json.Marshal(b)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to encode replay event")
+		return
+	}
+	s.publishReplayEvent(w, r, b, raw, "replay", "manual replay")
+}
+
+// publishReplayEvent publishes a replay event to the prefixed JetStream event
+// stream, records an audit event and writes the standard replay response.
+func (s *Server) publishReplayEvent(w http.ResponseWriter, r *http.Request, b event.Event, raw []byte, auditEvent, auditReason string) {
+	now := s.now()
+	subject := b.SubjectForPrefix(s.cfg.KVPrefix)
+	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.PublishDeadline())
+	defer cancel()
+	if err := s.pub.Publish(ctx, subject, raw); err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, context.DeadlineExceeded) {
+			status = http.StatusGatewayTimeout
+		}
+		s.logf("control: replay publish failed project=%s subject=%s delivery=%s: %v", b.Project, subject, b.Delivery, err)
+		_ = s.backend.AddEvent(state.HookEvent{
+			Time: now.Format(time.RFC3339Nano), Project: b.Project, Delivery: b.Delivery,
+			Event: auditEvent, Status: "error", Reason: "failed to publish replay",
+			Subject: subject, Kind: b.Kind, Action: b.Action, Domain: b.Domain, Number: b.Number,
+		})
+		writeError(w, status, "failed to publish replay event")
+		return
+	}
+	_ = s.backend.AddEvent(state.HookEvent{
+		Time: now.Format(time.RFC3339Nano), Project: b.Project, Delivery: b.Delivery,
+		Event: auditEvent, Status: "accepted", Reason: auditReason,
+		Subject: subject, Actor: b.Actor, Kind: b.Kind, Action: b.Action, Domain: b.Domain, Number: b.Number,
+	})
+	s.logf("control: replay published project=%s subject=%s delivery=%s", b.Project, subject, b.Delivery)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":   "published",
+		"delivery": b.Delivery,
+		"subject":  subject,
+		"event":    b,
+	})
+}
+
+// ---- dead-letter queue ----
+
+func (s *Server) dlqBackend() (DLQBackend, bool) {
+	b, ok := s.backend.(DLQBackend)
+	return b, ok
+}
+
+func (s *Server) handleListDLQ(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.dlqBackend()
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"records": []state.DLQRecord{}, "supported": false})
+		return
+	}
+	records, err := b.ListDLQ(queryLimit(r, 100, 500))
+	if err != nil {
+		s.logf("control: list dlq failed: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "failed to list dead letters")
+		return
+	}
+	if records == nil {
+		records = []state.DLQRecord{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"records": records, "supported": true})
+}
+
+func (s *Server) handleGetDLQ(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "dead-letter id is required")
+		return
+	}
+	b, ok := s.dlqBackend()
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "dead-letter queue is not supported by this backend")
+		return
+	}
+	rec, found, err := b.GetDLQ(id)
+	if err != nil {
+		s.logf("control: get dlq %s failed: %v", id, err)
+		writeError(w, http.StatusServiceUnavailable, "failed to load dead letter")
+		return
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, "dead letter not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+func (s *Server) handleDeleteDLQ(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "dead-letter id is required")
+		return
+	}
+	b, ok := s.dlqBackend()
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "dead-letter queue is not supported by this backend")
+		return
+	}
+	if err := b.DeleteDLQ(id); err != nil {
+		s.logf("control: delete dlq %s failed: %v", id, err)
+		writeError(w, http.StatusServiceUnavailable, "failed to delete dead letter")
+		return
+	}
+	s.logf("control: dead letter deleted id=%s", id)
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})
+}
+
+func (s *Server) handleReplayDLQ(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "dead-letter id is required")
+		return
+	}
+	b, ok := s.dlqBackend()
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "dead-letter queue is not supported by this backend")
+		return
+	}
+	rec, found, err := b.GetDLQ(id)
+	if err != nil {
+		s.logf("control: get dlq %s failed: %v", id, err)
+		writeError(w, http.StatusServiceUnavailable, "failed to load dead letter")
+		return
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, "dead letter not found")
+		return
+	}
+	stored := rec.Event
+	projectID := strings.TrimSpace(stored.Project)
+	if projectID == "" {
+		projectID = strings.TrimSpace(rec.Project)
+	}
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "failed to load platform config")
+		return
+	}
+	idx := findProject(&doc, projectID)
+	if idx < 0 {
+		writeError(w, http.StatusBadRequest, "project is not configured")
+		return
+	}
+	p := doc.Projects[idx]
+	domain := strings.TrimSpace(stored.Domain)
+	if domain == "" {
+		domain = strings.TrimSpace(rec.Domain)
+	}
+	if domain == "" {
+		domain = event.DomainIssue
+	}
+	number := stored.Number
+	if number <= 0 {
+		number = rec.Number
+	}
+	kind := strings.TrimSpace(stored.Kind)
+	if kind == "" {
+		kind = strings.TrimSpace(rec.Kind)
+	}
+	if kind == "" {
+		kind = "comment"
+	}
+	action := strings.TrimSpace(stored.Action)
+	if action == "" {
+		action = strings.TrimSpace(rec.Action)
+	}
+	if action == "" {
+		action = "created"
+	}
+	now := s.now()
+	delivery := fmt.Sprintf("replay-%d-%d", now.UnixNano(), s.replay.Add(1))
+	nb := event.Event{
+		Schema: event.SchemaV1, Delivery: delivery, Provider: event.ProviderGitea,
+		Project: p.ID, Repo: p.Repo, Domain: domain, Number: number,
+		Kind: kind, Action: action, Actor: stored.Actor, URL: stored.URL,
+		TS: now.Format(time.RFC3339), Replay: true,
+	}
+	if err := nb.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid dead-letter event: "+err.Error())
+		return
+	}
+	raw, err := json.Marshal(nb)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to encode replay event")
+		return
+	}
+	reason := "dlq replay"
+	if rec.Reason != "" {
+		reason += " (" + rec.Reason + ")"
+	}
+	s.publishReplayEvent(w, r, nb, raw, "dlq_replay", reason)
+}
+
+func (s *Server) handleResetSession(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Key     string `json:"key"`
+		Project string `json:"project"`
+		Domain  string `json:"domain"`
+		Number  int    `json:"number"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	key := strings.TrimSpace(req.Key)
+	if key == "" {
+		if strings.TrimSpace(req.Project) == "" || strings.TrimSpace(req.Domain) == "" || req.Number <= 0 {
+			writeError(w, http.StatusBadRequest, "key or project/domain/number is required")
+			return
+		}
+		key = fmt.Sprintf("%s/%s/%s/%d", event.ProviderGitea, strings.TrimSpace(req.Project), strings.TrimSpace(req.Domain), req.Number)
+	}
+	if _, domain, number, ok := splitResourceKey(key); !ok || (domain != event.DomainIssue && domain != event.DomainPR) || number <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid resource key")
+		return
+	}
+	if err := s.backend.ResetSession(key); err != nil {
+		s.logf("control: reset session %s failed: %v", key, err)
+		writeError(w, http.StatusServiceUnavailable, "failed to reset session mapping")
+		return
+	}
+	s.logf("control: session mapping reset key=%s", key)
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "key": key})
+}
+
+func (s *Server) handleOverview(w http.ResponseWriter, _ *http.Request) {
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "failed to load platform config")
+		return
+	}
+	workers, err := s.backend.ListWorkers(s.now())
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "failed to list workers")
+		return
+	}
+	resources, err := s.backend.Resources()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "failed to list resources")
+		return
+	}
+	pendingByKey, err := s.backend.PendingByKey()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "failed to list pending events")
+		return
+	}
+	pendingTotal := 0
+	for _, list := range pendingByKey {
+		pendingTotal += len(list)
+	}
+	online := 0
+	var lastReconcileAt string
+	var lastChecked, lastSubmitted int
+	for _, wk := range workers {
+		if wk.Online {
+			online++
+		}
+		if wk.Summary != nil && wk.Summary.LastReconcileAt != "" && wk.Summary.LastReconcileAt > lastReconcileAt {
+			lastReconcileAt = wk.Summary.LastReconcileAt
+			lastChecked = wk.Summary.LastReconcileChecked
+			lastSubmitted = wk.Summary.LastReconcileSubmitted
+		}
+	}
+	dlqTotal := 0
+	if b, ok := s.dlqBackend(); ok {
+		if records, derr := b.ListDLQ(500); derr == nil {
+			dlqTotal = len(records)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"version":                  version.Version,
+		"projects":                 len(doc.Projects),
+		"config_revision":          doc.Revision,
+		"config_updated_at":        doc.UpdatedAt,
+		"workers_total":            len(workers),
+		"workers_online":           online,
+		"resources":                len(resources),
+		"pending":                  pendingTotal,
+		"dlq":                      dlqTotal,
+		"last_reconcile_at":        lastReconcileAt,
+		"last_reconcile_checked":   lastChecked,
+		"last_reconcile_submitted": lastSubmitted,
+	})
+}

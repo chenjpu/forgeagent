@@ -1,0 +1,419 @@
+package worker
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/nats-io/nats.go"
+
+	"github.com/chenjpu/forgeagent/internal/event"
+	"github.com/chenjpu/forgeagent/internal/eventstream"
+	"github.com/chenjpu/forgeagent/internal/opencode"
+	"github.com/chenjpu/forgeagent/internal/state"
+)
+
+func startWorkerNATS(t *testing.T) (*nats.Conn, string) {
+	t.Helper()
+	bin, err := exec.LookPath("nats-server")
+	if err != nil {
+		t.Skip("nats-server not found on PATH; skipping JetStream worker integration test")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	var out bytes.Buffer
+	cmd := exec.Command(bin, "-js", "-sd", t.TempDir(), "-a", "127.0.0.1", "-p", strconv.Itoa(port))
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start nats-server: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_, _ = cmd.Process.Wait()
+	})
+	url := fmt.Sprintf("nats://127.0.0.1:%d", port)
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		nc, err := nats.Connect(url, nats.Timeout(400*time.Millisecond))
+		if err == nil {
+			t.Cleanup(nc.Close)
+			return nc, fmt.Sprintf("ws%d", port)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("nats-server did not become ready: %v\n%s", err, out.String())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func workerJSConfig(t *testing.T, prefix, giteaURL string) *Config {
+	t.Helper()
+	cfg := &Config{
+		KVPrefix:      prefix,
+		WorkerID:      "w-js-test",
+		EventTTL:      "1h",
+		AckWait:       "500ms",
+		MaxDeliver:    2,
+		DLQTTL:        "1h",
+		SweepInterval: "30s",
+		OpenCode:      OpenCodeConfig{URL: "http://127.0.0.1:28899", Password: "pw"},
+		Retry:         RetryConfig{MaxAttempts: 1, Backoff: "10ms"},
+		Projects: []ProjectConfig{{
+			ID: "demo", GiteaURL: giteaURL, Repo: "o/r", Token: "t",
+			Triggers: Triggers{MentionNames: []string{"@agent"}},
+		}},
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate test config: %v", err)
+	}
+	return cfg
+}
+
+func workerJSEvent(delivery string, number int) event.Event {
+	return event.Event{
+		Schema: event.SchemaV1, Delivery: delivery, Provider: event.ProviderGitea,
+		Project: "demo", Repo: "o/r", Domain: event.DomainIssue, Number: number,
+		Kind: "comment", Action: "created", Actor: "alice",
+	}
+}
+
+type workerTSLog struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *workerTSLog) Printf(format string, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lines = append(l.lines, fmt.Sprintf(format, args...))
+}
+
+func (l *workerTSLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Join(l.lines, "\n")
+}
+
+func waitWorker(t *testing.T, timeout time.Duration, desc string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		if cond() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", desc)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func waitWorkerConsumer(t *testing.T, js nats.JetStreamContext, stream, consumer string) {
+	t.Helper()
+	waitWorker(t, 5*time.Second, "worker durable consumer", func() bool {
+		_, err := js.ConsumerInfo(stream, consumer)
+		return err == nil
+	})
+}
+
+func startJSWorkerRun(t *testing.T, cfg *Config, kv *state.KVStore, nc *nats.Conn) (context.CancelFunc, <-chan error, *workerTSLog) {
+	t.Helper()
+	logs := &workerTSLog{}
+	sup, err := NewSupervisor(cfg, kv, opencode.NewClient(cfg.OpenCode.URL, cfg.OpenCode.Password, ""), logs.Printf)
+	if err != nil {
+		t.Fatalf("NewSupervisor: %v", err)
+	}
+	sup.SetNATSConn(nc)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- sup.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("Run returned error: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("worker Run did not stop after cancel")
+		}
+	})
+	return cancel, done, logs
+}
+
+func publishWorkerJSEvent(t *testing.T, nc *nats.Conn, cfg *Config, kv *state.KVStore, b event.Event) {
+	t.Helper()
+	pub, err := eventstream.NewPublisher(nc, cfg.EventStreamConfig(), kv, 2*time.Second)
+	if err != nil {
+		t.Fatalf("NewPublisher: %v", err)
+	}
+	raw, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pub.Publish(context.Background(), b.SubjectForPrefix(cfg.KVPrefix), raw); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+}
+
+func inflightExists(t *testing.T, js nats.JetStreamContext, prefix, project, delivery string) bool {
+	t.Helper()
+	kv, err := js.KeyValue(prefix + "_inflight")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = kv.Get(state.DLQKey(project, delivery))
+	if err == nil {
+		return true
+	}
+	if errors.Is(err, nats.ErrKeyNotFound) || errors.Is(err, nats.ErrKeyDeleted) {
+		return false
+	}
+	t.Fatalf("get inflight: %v", err)
+	return false
+}
+
+func TestWorkerJetStreamAckClearsInflight(t *testing.T) {
+	nc, prefix := startWorkerNATS(t)
+	js, err := nc.JetStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix = prefix + "ack" // distinct stream/KV prefix for this test
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer ts.Close()
+	cfg := workerJSConfig(t, prefix, ts.URL)
+	kv, err := state.OpenKV(nc, state.KVOptions{Prefix: prefix, EventTTL: time.Hour, InflightTTL: 2 * time.Hour, DLQTTL: time.Hour})
+	if err != nil {
+		t.Fatalf("OpenKV: %v", err)
+	}
+	startJSWorkerRun(t, cfg, kv, nc)
+
+	stream := eventstream.StreamName(prefix)
+	consumer := eventstream.ConsumerName(prefix, "demo", event.DomainIssue)
+	waitWorkerConsumer(t, js, stream, consumer)
+
+	b := workerJSEvent("ack-1", 7)
+	publishWorkerJSEvent(t, nc, cfg, kv, b)
+	if !inflightExists(t, js, prefix, "demo", "ack-1") {
+		t.Fatal("publisher did not journal inflight entry")
+	}
+
+	waitWorker(t, 5*time.Second, "ack-1 processed", func() bool {
+		ok, err := kv.IsProcessed("demo:ack-1")
+		return err == nil && ok
+	})
+	waitWorker(t, 5*time.Second, "ack-1 removed from stream", func() bool {
+		info, err := js.StreamInfo(stream)
+		return err == nil && info.State.Msgs == 0
+	})
+	waitWorker(t, 5*time.Second, "inflight journal cleared after ack", func() bool {
+		return !inflightExists(t, js, prefix, "demo", "ack-1")
+	})
+	cinfo, err := js.ConsumerInfo(stream, consumer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cinfo.NumAckPending != 0 || cinfo.NumPending != 0 {
+		t.Fatalf("consumer after ack = pending:%d ackpending:%d", cinfo.NumPending, cinfo.NumAckPending)
+	}
+	byKey, err := kv.PendingByKey()
+	if err != nil || len(byKey) != 0 {
+		t.Fatalf("pending after ack = %+v err=%v", byKey, err)
+	}
+}
+
+func TestWorkerJetStreamRedeliveryThenDeadLetter(t *testing.T) {
+	nc, prefix := startWorkerNATS(t)
+	js, err := nc.JetStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix = prefix + "dlq"
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "gitea unavailable", http.StatusInternalServerError)
+	}))
+	defer ts.Close()
+	cfg := workerJSConfig(t, prefix, ts.URL)
+	kv, err := state.OpenKV(nc, state.KVOptions{Prefix: prefix, EventTTL: time.Hour, InflightTTL: 2 * time.Hour, DLQTTL: time.Hour})
+	if err != nil {
+		t.Fatalf("OpenKV: %v", err)
+	}
+	_, _, logs := startJSWorkerRun(t, cfg, kv, nc)
+
+	stream := eventstream.StreamName(prefix)
+	consumer := eventstream.ConsumerName(prefix, "demo", event.DomainIssue)
+	waitWorkerConsumer(t, js, stream, consumer)
+
+	b := workerJSEvent("dlq-1", 8)
+	publishWorkerJSEvent(t, nc, cfg, kv, b)
+	id := state.DLQKey("demo", "dlq-1")
+
+	var rec state.DLQRecord
+	waitWorker(t, 8*time.Second, "max_deliver_exceeded dead letter", func() bool {
+		r, ok, err := kv.GetDLQ(id)
+		if err != nil || !ok {
+			return false
+		}
+		rec = r
+		return true
+	})
+	if rec.Reason != "max_deliver_exceeded" || rec.Attempts != 2 || rec.NumDelivered != 2 {
+		t.Fatalf("dead letter attempts/reason = %+v", rec)
+	}
+	if rec.Project != "demo" || rec.Delivery != "dlq-1" || rec.Key != b.Key() ||
+		rec.Domain != event.DomainIssue || rec.Number != 8 || rec.Event.Delivery != "dlq-1" {
+		t.Fatalf("dead letter fields = %+v", rec)
+	}
+	if rec.Stream != stream || rec.Consumer != consumer || rec.StreamSeq == 0 ||
+		rec.Subject != b.SubjectForPrefix(prefix) || rec.Error == "" {
+		t.Fatalf("dead letter metadata = %+v", rec)
+	}
+	if ok, _ := kv.IsProcessed("demo:dlq-1"); ok {
+		t.Fatal("dead-lettered delivery must not be marked processed")
+	}
+	byKey, _ := kv.PendingByKey()
+	if len(byKey) != 0 {
+		t.Fatalf("pending after dead-letter = %+v", byKey)
+	}
+	waitWorker(t, 5*time.Second, "inflight cleared after dead-letter", func() bool {
+		return !inflightExists(t, js, prefix, "demo", "dlq-1")
+	})
+	waitWorker(t, 5*time.Second, "terminated message no longer pending", func() bool {
+		ci, err := js.ConsumerInfo(stream, consumer)
+		return err == nil && ci.NumAckPending == 0 && ci.NumPending == 0
+	})
+	// No further attempts are made after Term.
+	time.Sleep(150 * time.Millisecond)
+	again, ok, err := kv.GetDLQ(id)
+	if err != nil || !ok || again.Attempts != 2 || again.NumDelivered != 2 {
+		t.Fatalf("dead letter changed after term: %+v ok=%v err=%v", again, ok, err)
+	}
+	if logs.String() == "" {
+		t.Fatal("expected worker logs")
+	}
+}
+
+func TestWorkerJetStreamTerminatesInvalidEvent(t *testing.T) {
+	nc, prefix := startWorkerNATS(t)
+	js, err := nc.JetStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix = prefix + "bad"
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer ts.Close()
+	cfg := workerJSConfig(t, prefix, ts.URL)
+	kv, err := state.OpenKV(nc, state.KVOptions{Prefix: prefix, EventTTL: time.Hour, InflightTTL: 2 * time.Hour, DLQTTL: time.Hour})
+	if err != nil {
+		t.Fatalf("OpenKV: %v", err)
+	}
+	_, _, logs := startJSWorkerRun(t, cfg, kv, nc)
+
+	stream := eventstream.StreamName(prefix)
+	consumer := eventstream.ConsumerName(prefix, "demo", event.DomainIssue)
+	waitWorkerConsumer(t, js, stream, consumer)
+
+	subject := fmt.Sprintf("evt.%s.gitea.demo.issue.9.comment.created", prefix)
+	if _, err := js.Publish(subject, []byte("not-a-event")); err != nil {
+		t.Fatalf("publish invalid payload: %v", err)
+	}
+	waitWorker(t, 5*time.Second, "invalid event terminated", func() bool {
+		ci, err := js.ConsumerInfo(stream, consumer)
+		return err == nil && ci.NumAckPending == 0 && ci.NumPending == 0
+	})
+	waitWorker(t, 5*time.Second, "invalid event rejection log", func() bool {
+		return strings.Contains(logs.String(), "rejecting invalid event")
+	})
+	// The terminated message is not redelivered.
+	waitWorker(t, 5*time.Second, "terminated consumer remains empty", func() bool {
+		ci, err := js.ConsumerInfo(stream, consumer)
+		return err == nil && ci.NumAckPending == 0 && ci.NumPending == 0
+	})
+}
+
+func TestCompleteMessageLeavesUnackedDuringShutdown(t *testing.T) {
+	nc, prefix := startWorkerNATS(t)
+	js, err := nc.JetStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := workerJSConfig(t, prefix, "https://git.example.com")
+	cfg.AckWait = "10s"
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	stream := eventstream.StreamName(prefix)
+	if err := eventstream.EnsureStream(js, cfg.EventStreamConfig()); err != nil {
+		t.Fatal(err)
+	}
+	consumer, filter, err := eventstream.EnsureConsumer(js, cfg.EventStreamConfig(), "demo", event.DomainIssue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := js.PullSubscribe(filter, consumer, nats.Bind(stream, consumer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sub.Unsubscribe() }()
+
+	b := workerJSEvent("shutdown-1", 11)
+	raw, _ := json.Marshal(b)
+	if _, err := js.Publish(b.SubjectForPrefix(prefix), raw); err != nil {
+		t.Fatal(err)
+	}
+	msgs, err := sub.Fetch(1, nats.MaxWait(2*time.Second))
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("fetch = %d msgs, err=%v", len(msgs), err)
+	}
+
+	kv, err := state.OpenKV(nc, state.KVOptions{Prefix: prefix})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	sup := &Supervisor{cfg: cfg, store: kv, logf: t.Logf, runCtx: runCtx}
+	sup.completeMessage(msgs[0], b, nil)
+
+	// The message must remain unacknowledged and stored for redelivery.
+	cinfo, err := js.ConsumerInfo(stream, consumer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cinfo.NumAckPending != 1 {
+		t.Fatalf("ack pending during shutdown = %d, want 1", cinfo.NumAckPending)
+	}
+	sinfo, err := js.StreamInfo(stream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sinfo.State.Msgs != 1 {
+		t.Fatalf("stream messages during shutdown = %d, want 1", sinfo.State.Msgs)
+	}
+	// A second fetch does not receive the in-flight message before AckWait.
+	if more, err := sub.Fetch(1, nats.MaxWait(150*time.Millisecond)); err == nil && len(more) > 0 {
+		t.Fatalf("in-flight message redelivered immediately: %d", len(more))
+	}
+}

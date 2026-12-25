@@ -1,0 +1,213 @@
+package state
+
+import (
+	"time"
+
+	"github.com/chenjpu/forgeagent/internal/event"
+)
+
+// Store is the durable worker state backend. The production backend is the
+// Core NATS JetStream KV implementation (OpenKV); FileAdapter wraps the legacy
+// file-backed store used by tests and as an explicit opt-in fallback.
+type Store interface {
+	Resource(key string) (ResourceState, bool, error)
+	PutResource(key string, rec ResourceState) error
+	AddPending(b event.Event) (PendingEvent, error)
+	PendingAll() ([]PendingEvent, error)
+	PendingByKey() (map[string][]PendingEvent, error)
+	ClearPendingUpTo(key, delivery string) error
+	IsProcessed(delivery string) (bool, error)
+	MarkProcessed(delivery string) error
+	Resources() (map[string]ResourceState, error)
+	ResetSession(key string) error
+	AddReply(rec ReplyRecord) error
+}
+
+// ReplyRecord is an audit entry for a reply posted back to Gitea. It is shown
+// in the control plane and stored with a bounded TTL in KV.
+type ReplyRecord struct {
+	Time      string `json:"time"`
+	WorkerID  string `json:"worker_id,omitempty"`
+	Project   string `json:"project"`
+	Key       string `json:"key"`
+	Domain    string `json:"domain,omitempty"`
+	Number    int    `json:"number,omitempty"`
+	Delivery  string `json:"delivery"`
+	SessionID string `json:"session_id"`
+	Bytes     int    `json:"bytes"`
+	Excerpt   string `json:"excerpt,omitempty"`
+}
+
+// WorkerHeartbeat is posted by workers to relay /api/workers/heartbeat.
+type WorkerHeartbeat struct {
+	WorkerID        string         `json:"worker_id"`
+	Hostname        string         `json:"hostname,omitempty"`
+	Version         string         `json:"version,omitempty"`
+	Projects        []string       `json:"projects,omitempty"`
+	StartedAt       string         `json:"started_at,omitempty"`
+	IntervalSeconds int            `json:"interval_seconds,omitempty"`
+	TS              string         `json:"ts,omitempty"`
+	Summary         *WorkerSummary `json:"summary,omitempty"`
+}
+
+// SessionSummary is a compact view of a per-resource OpenCode session.
+type SessionSummary struct {
+	Key           string `json:"key"`
+	Domain        string `json:"domain,omitempty"`
+	Number        int    `json:"number,omitempty"`
+	SessionID     string `json:"session_id"`
+	Title         string `json:"title,omitempty"`
+	Deliveries    int    `json:"deliveries"`
+	LastCommentID int64  `json:"last_comment_id"`
+	UpdatedAt     string `json:"updated_at,omitempty"`
+}
+
+// PendingSummary summarises the durable pending outbox for one resource.
+type PendingSummary struct {
+	Key        string   `json:"key"`
+	Count      int      `json:"count"`
+	Deliveries []string `json:"deliveries,omitempty"`
+}
+
+// WorkerSummary is reported with each heartbeat for the control plane.
+type WorkerSummary struct {
+	Sessions               []SessionSummary `json:"sessions,omitempty"`
+	Pending                []PendingSummary `json:"pending,omitempty"`
+	PendingTotal           int              `json:"pending_total"`
+	LastReconcileAt        string           `json:"last_reconcile_at,omitempty"`
+	LastReconcileChecked   int              `json:"last_reconcile_checked"`
+	LastReconcileSubmitted int              `json:"last_reconcile_submitted"`
+}
+
+// WorkerRecord is what is persisted per worker id in KV.
+type WorkerRecord struct {
+	Heartbeat  WorkerHeartbeat `json:"heartbeat"`
+	LastSeen   string          `json:"last_seen"`
+	RemoteAddr string          `json:"remote_addr,omitempty"`
+	TTLSeconds int             `json:"ttl_seconds"`
+}
+
+// WorkerStatus is returned by GET /api/workers and the control API.
+type WorkerStatus struct {
+	WorkerHeartbeat
+	Online         bool   `json:"online"`
+	LastSeen       string `json:"last_seen"`
+	RemoteAddr     string `json:"remote_addr,omitempty"`
+	StaleAfterSecs int    `json:"stale_after_seconds"`
+}
+
+// HookEvent is an audit entry for one webhook request handled by the relay.
+type HookEvent struct {
+	Time     string `json:"time"`
+	Project  string `json:"project"`
+	Delivery string `json:"delivery,omitempty"`
+	Event    string `json:"event,omitempty"`
+	Status   string `json:"status"`
+	Reason   string `json:"reason,omitempty"`
+	Subject  string `json:"subject,omitempty"`
+	Actor    string `json:"actor,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+	Action   string `json:"action,omitempty"`
+	Domain   string `json:"domain,omitempty"`
+	Number   int    `json:"number,omitempty"`
+}
+
+// FileAdapter makes the file-backed FileStore satisfy Store. KV is the
+// production backend; this adapter keeps tests and the opt-in file fallback on
+// the same interface.
+type FileAdapter struct {
+	F *FileStore
+}
+
+// NewFileStore wraps a FileStore as a Store.
+func NewFileStore(f *FileStore) Store {
+	if f == nil {
+		f = &FileStore{state: diskState{Resources: map[string]*ResourceState{}, Pending: map[string][]PendingEvent{}}}
+	}
+	return FileAdapter{F: f}
+}
+
+func (a FileAdapter) Resource(key string) (ResourceState, bool, error) {
+	rec, ok := a.F.Resource(key)
+	return rec, ok, nil
+}
+
+func (a FileAdapter) PutResource(key string, rec ResourceState) error {
+	return a.F.PutResource(key, rec)
+}
+
+func (a FileAdapter) AddPending(b event.Event) (PendingEvent, error) {
+	return a.F.AddPending(b)
+}
+
+func (a FileAdapter) PendingAll() ([]PendingEvent, error) {
+	return a.F.PendingAll(), nil
+}
+
+func (a FileAdapter) PendingByKey() (map[string][]PendingEvent, error) {
+	return a.F.PendingByKey(), nil
+}
+
+func (a FileAdapter) ClearPendingUpTo(key, delivery string) error {
+	return a.F.ClearPendingUpTo(key, delivery)
+}
+
+func (a FileAdapter) IsProcessed(delivery string) (bool, error) {
+	return a.F.IsProcessed(delivery), nil
+}
+
+func (a FileAdapter) MarkProcessed(delivery string) error {
+	return a.F.MarkProcessed(delivery)
+}
+
+func (a FileAdapter) Resources() (map[string]ResourceState, error) {
+	return a.F.Resources(), nil
+}
+
+func (a FileAdapter) ResetSession(key string) error {
+	return a.F.ResetSession(key)
+}
+
+func (a FileAdapter) AddReply(ReplyRecord) error {
+	return nil
+}
+
+// Resources returns a snapshot of all resource states.
+func (s *FileStore) Resources() map[string]ResourceState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]ResourceState, len(s.state.Resources))
+	for k, rec := range s.state.Resources {
+		if rec != nil {
+			out[k] = *rec
+		}
+	}
+	return out
+}
+
+// PendingByKey returns pending events grouped by resource key.
+func (s *FileStore) PendingByKey() map[string][]PendingEvent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string][]PendingEvent, len(s.state.Pending))
+	for k, list := range s.state.Pending {
+		out[k] = append([]PendingEvent(nil), list...)
+	}
+	return out
+}
+
+// ResetSession clears the OpenCode session mapping for a resource while
+// keeping its comment cursor and delivery count.
+func (s *FileStore) ResetSession(key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.state.Resources[key]
+	if !ok || rec == nil {
+		return nil
+	}
+	rec.SessionID = ""
+	rec.Title = ""
+	rec.CreatedAt = ""
+	rec.UpdatedAt = s.now().Format(time.RFC3339)
+	return s.saveLocked()
+}

@@ -1,0 +1,29 @@
+{
+  "revision": 0,
+  "projects": [
+    {
+      "id": "demo",
+      "name": "Demo Project",
+      "gitea_url": "https://git.example.com",
+      "repo": "owner/repo",
+      "token_env": "FORGEAGENT_DEMO_GITEA_TOKEN",
+      "bot_token_env": "FORGEAGENT_DEMO_BOT_TOKEN",
+      "webhook_secret_env": "FORGEAGENT_DEMO_WEBHOOK_SECRET",
+      "bot_username": "agent-bot",
+      "agent": "general",
+      "triggers": {
+        "mention_names": ["@agent-bot"],
+        "slash_commands": ["/agent"],
+        "labels": ["ai-assist"],
+        "label_prompts": {
+          "ai-assist": "The ai-assist label was applied. Analyze this issue and post an actionable plan."
+        },
+        "on_assign": true,
+        "on_review_request": true,
+        "on_pr_open": false,
+        "on_pr_sync": false,
+        "reply_without_mention": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,207 @@
+package worker
+
+import (
+	"testing"
+	"time"
+)
+
+func TestParseConfigResolvesEnvAndDefaults(t *testing.T) {
+	t.Setenv("TEST_WORKER_TOKEN", "token-value")
+	t.Setenv("TEST_OC_PASSWORD", "oc-secret")
+
+	raw := `{
+		"opencode": {"url": "http://127.0.0.1:28894", "password_env": "TEST_OC_PASSWORD"},
+		"projects": [{
+			"id": "demo",
+			"gitea_url": "https://git.example.com/",
+			"repo": "owner/repo",
+			"token_env": "TEST_WORKER_TOKEN",
+			"triggers": {
+				"mention_names": ["Bot", "@bot"],
+				"slash_commands": ["agent", "/agent"],
+				"labels": ["ai-assist", "AI-Assist"],
+				"label_prompts": {"AI-Assist": "  Do the task.  "}
+			}
+		}]
+	}`
+	cfg, err := ParseConfig([]byte(raw))
+	if err != nil {
+		t.Fatalf("ParseConfig: %v", err)
+	}
+	if cfg.NATSURL != "nats://127.0.0.1:4222" {
+		t.Errorf("NATSURL = %q", cfg.NATSURL)
+	}
+	if cfg.WorkerID == "" {
+		t.Error("WorkerID default not applied")
+	}
+	if cfg.HeartbeatPeriod() != 15*time.Second || cfg.WaitTimeout() != 3*time.Minute || cfg.RetryBackoff() != 2*time.Second {
+		t.Errorf("unexpected defaults: hb=%s wait=%s backoff=%s", cfg.HeartbeatPeriod(), cfg.WaitTimeout(), cfg.RetryBackoff())
+	}
+	if cfg.Retry.MaxAttempts != 3 {
+		t.Errorf("MaxAttempts = %d, want 3", cfg.Retry.MaxAttempts)
+	}
+	if cfg.KVPrefix != "forgeagent" || cfg.DLQRetention() != 7*24*time.Hour || cfg.SweepPeriod() != 30*time.Second {
+		t.Errorf("unexpected event stream defaults: prefix=%q dlq=%s sweep=%s", cfg.KVPrefix, cfg.DLQRetention(), cfg.SweepPeriod())
+	}
+	es := cfg.EventStreamConfig()
+	if es.Prefix != "forgeagent" || es.EventTTL != 24*time.Hour || es.AckWait != 30*time.Second || es.MaxDeliver != 5 {
+		t.Errorf("EventStreamConfig defaults = %+v", es)
+	}
+	if cfg.InflightTTL() != 48*time.Hour {
+		t.Errorf("InflightTTL = %s, want 48h", cfg.InflightTTL())
+	}
+	if cfg.OpenCode.Password != "oc-secret" || cfg.OpenCode.Agent != "general" {
+		t.Errorf("opencode config not resolved: %+v", cfg.OpenCode)
+	}
+	p := cfg.Projects[0]
+	if p.Token != "token-value" || p.GiteaURL != "https://git.example.com" {
+		t.Errorf("project secrets/url not resolved: token=%q url=%q", p.Token, p.GiteaURL)
+	}
+	if len(p.Triggers.MentionNames) != 1 || p.Triggers.MentionNames[0] != "@bot" {
+		t.Errorf("mention names = %v", p.Triggers.MentionNames)
+	}
+	if len(p.Triggers.SlashCommands) != 1 || p.Triggers.SlashCommands[0] != "/agent" {
+		t.Errorf("slash commands = %v", p.Triggers.SlashCommands)
+	}
+	if len(p.Triggers.Labels) != 1 || p.Triggers.Labels[0] != "ai-assist" {
+		t.Errorf("labels = %v", p.Triggers.Labels)
+	}
+	if p.Triggers.LabelPrompts["ai-assist"] != "Do the task." {
+		t.Errorf("label prompts = %v", p.Triggers.LabelPrompts)
+	}
+}
+
+func TestParseConfigRejectsBadConfig(t *testing.T) {
+	valid := `{
+		"opencode": {"url": "http://127.0.0.1:28894", "password": "pw"},
+		"projects": [{"id": "demo", "gitea_url": "https://g", "repo": "o/r", "token": "t"}]
+	}`
+	if _, err := ParseConfig([]byte(valid)); err != nil {
+		t.Fatalf("valid config rejected: %v", err)
+	}
+	cases := map[string]string{
+		"no projects":        `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[]}`,
+		"missing token":      `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r"}]}`,
+		"bad project id":     `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"Demo!","gitea_url":"https://g","repo":"o/r","token":"t"}]}`,
+		"duplicate project":  `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t"},{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t"}]}`,
+		"bad repo":           `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"nope","token":"t"}]}`,
+		"missing gitea url":  `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","repo":"o/r","token":"t"}]}`,
+		"empty env secret":   `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token_env":"TEST_MISSING_ENV"}]}`,
+		"bad heartbeat":      `{"heartbeat_interval":"nope","opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t"}]}`,
+		"remote no password": `{"opencode":{"url":"https://opencode.example.com"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t"}]}`,
+	}
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseConfig([]byte(raw)); err == nil {
+				t.Fatal("expected config error")
+			}
+		})
+	}
+}
+
+func TestParseConfigEventStreamOverridesAndValidation(t *testing.T) {
+	base := func(extra string) string {
+		return `{
+			"kv_prefix": "demo",
+			"event_ttl": "10s",
+			"ack_wait": "2s",
+			"max_deliver": 4,
+			"dlq_ttl": "1h",
+			"sweep_interval": "5s",
+			"opencode": {"url": "http://127.0.0.1:28894", "password": "pw"},
+			"projects": [{"id": "demo", "gitea_url": "https://g", "repo": "o/r", "token": "t"}]` + extra + `}`
+	}
+	cfg, err := ParseConfig([]byte(base("")))
+	if err != nil {
+		t.Fatalf("ParseConfig overrides: %v", err)
+	}
+	es := cfg.EventStreamConfig()
+	if es.Prefix != "demo" || es.EventTTL != 10*time.Second || es.AckWait != 2*time.Second || es.MaxDeliver != 4 {
+		t.Fatalf("EventStreamConfig = %+v", es)
+	}
+	if cfg.InflightTTL() != 24*time.Hour+10*time.Second {
+		t.Fatalf("InflightTTL = %s", cfg.InflightTTL())
+	}
+	if cfg.DLQRetention() != time.Hour || cfg.SweepPeriod() != 5*time.Second {
+		t.Fatalf("dlq/sweep = %s/%s", cfg.DLQRetention(), cfg.SweepPeriod())
+	}
+
+	replace := func(old, new string) string {
+		raw := base("")
+		for i := 0; i+len(old) <= len(raw); i++ {
+			if raw[i:i+len(old)] == old {
+				return raw[:i] + new + raw[i+len(old):]
+			}
+		}
+		t.Fatalf("substring %q not found", old)
+		return ""
+	}
+	for name, raw := range map[string]string{
+		"bad prefix":           replace(`"kv_prefix": "demo"`, `"kv_prefix": "bad prefix"`),
+		"bad event_ttl":        replace(`"event_ttl": "10s"`, `"event_ttl": "0s"`),
+		"parse event_ttl":      replace(`"event_ttl": "10s"`, `"event_ttl": "nope"`),
+		"bad ack_wait":         replace(`"ack_wait": "2s"`, `"ack_wait": "-1s"`),
+		"negative max_deliver": replace(`"max_deliver": 4`, `"max_deliver": -1`),
+		"huge max_deliver":     replace(`"max_deliver": 4`, `"max_deliver": 1001`),
+		"bad dlq_ttl":          replace(`"dlq_ttl": "1h"`, `"dlq_ttl": "0s"`),
+		"bad sweep_interval":   replace(`"sweep_interval": "5s"`, `"sweep_interval": "nope"`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseConfig([]byte(raw)); err == nil {
+				t.Fatal("expected config error")
+			}
+		})
+	}
+}
+
+func TestParseConfigBotAccountCredentials(t *testing.T) {
+	t.Setenv("TEST_WORKER_OPERATOR_TOKEN", "operator-token")
+	t.Setenv("TEST_WORKER_BOT_TOKEN", "bot-token")
+	t.Setenv("TEST_WORKER_FALLBACK_TOKEN", "fallback-token")
+	raw := `{
+		"opencode": {"url": "http://127.0.0.1:28894", "password": "pw"},
+		"projects": [
+			{"id": "dedicated", "gitea_url": "https://g", "repo": "o/r",
+			 "token_env": "TEST_WORKER_OPERATOR_TOKEN", "bot_token_env": "TEST_WORKER_BOT_TOKEN",
+			 "bot_username": "@Agent-Bot"},
+			{"id": "botonly", "gitea_url": "https://g", "repo": "o/r",
+			 "bot_token": "literal-bot-token", "bot_username": "literal-bot"},
+			{"id": "fallback", "gitea_url": "https://g", "repo": "o/r",
+			 "token_env": "TEST_WORKER_FALLBACK_TOKEN"},
+			{"id": "botwithoutop", "gitea_url": "https://g", "repo": "o/r",
+			 "token_env": "TEST_WORKER_MISSING_OPERATOR_ENV", "bot_token": "bot-token-only"}
+		]
+	}`
+	cfg, err := ParseConfig([]byte(raw))
+	if err != nil {
+		t.Fatalf("ParseConfig: %v", err)
+	}
+	byID := map[string]ProjectConfig{}
+	for _, p := range cfg.Projects {
+		byID[p.ID] = p
+	}
+	ded := byID["dedicated"]
+	if ded.Token != "operator-token" || ded.BotToken != "bot-token" || ded.BotUsername != "Agent-Bot" {
+		t.Fatalf("dedicated credentials = %+v", ded)
+	}
+	if workerGiteaToken(&ded) != "bot-token" {
+		t.Fatalf("worker token should prefer bot token, got %q", workerGiteaToken(&ded))
+	}
+	only := byID["botonly"]
+	if only.Token != "" || only.BotToken != "literal-bot-token" || workerGiteaToken(&only) != "literal-bot-token" {
+		t.Fatalf("bot-only credentials = %+v", only)
+	}
+	fb := byID["fallback"]
+	if fb.BotToken != "fallback-token" || workerGiteaToken(&fb) != "fallback-token" {
+		t.Fatalf("fallback credentials = %+v", fb)
+	}
+	botOnly := byID["botwithoutop"]
+	if botOnly.BotToken != "bot-token-only" || workerGiteaToken(&botOnly) != "bot-token-only" {
+		t.Fatalf("dedicated bot token should not need operator env: %+v", botOnly)
+	}
+
+	bad := `{"opencode":{"url":"http://127.0.0.1:28894","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"truthy","bot_token_env":"TEST_MISSING_BOT_ENV"}]}`
+	if _, err := ParseConfig([]byte(bad)); err == nil {
+		t.Fatal("expected empty bot_token_env to be rejected")
+	}
+}

@@ -1,0 +1,130 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/chenjpu/forgeagent/internal/event"
+	"github.com/chenjpu/forgeagent/internal/settings"
+	"github.com/chenjpu/forgeagent/internal/state"
+)
+
+// Backend is the JetStream KV surface used by the control plane. The
+// production implementation is *state.KVStore; tests use an in-memory fake.
+type Backend interface {
+	LoadPlatformConfig() (settings.Document, bool, error)
+	SavePlatformConfig(settings.Document) (settings.Document, error)
+	AddEvent(state.HookEvent) error
+	ListEvents(limit int) ([]state.HookEvent, error)
+	ListWorkers(now time.Time) ([]state.WorkerStatus, error)
+	DeleteWorker(workerID string) error
+	ListReplies(limit int) ([]state.ReplyRecord, error)
+	Resources() (map[string]state.ResourceState, error)
+	PendingByKey() (map[string][]state.PendingEvent, error)
+	ResetSession(key string) error
+	DeleteProjectState(project string) (int, error)
+}
+
+// Publisher publishes a event to the JetStream event stream (used for replay).
+type Publisher interface {
+	Publish(ctx context.Context, subject string, data []byte) error
+}
+
+// DLQBackend is the optional dead-letter surface of a backend. Backends that
+// do not implement it still serve the rest of the control API; DLQ list
+// responses then report an empty, unsupported view.
+type DLQBackend interface {
+	ListDLQ(limit int) ([]state.DLQRecord, error)
+	GetDLQ(id string) (state.DLQRecord, bool, error)
+	DeleteDLQ(id string) error
+}
+
+// SeedIfEmpty loads a JSON platform document from path and writes it to KV
+// when no platform document exists yet. It returns true when it seeded KV.
+func SeedIfEmpty(backend Backend, path string) (bool, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return false, nil
+	}
+	if _, found, err := backend.LoadPlatformConfig(); err != nil {
+		return false, err
+	} else if found {
+		return false, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, fmt.Errorf("read seed file %s: %w", path, err)
+	}
+	var doc settings.Document
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return false, fmt.Errorf("parse seed file %s: %w", path, err)
+	}
+	if len(doc.Projects) == 0 {
+		return false, errors.New("seed file has no projects")
+	}
+	seen := map[string]bool{}
+	for i := range doc.Projects {
+		p := &doc.Projects[i]
+		p.ID = strings.TrimSpace(p.ID)
+		if seen[p.ID] {
+			return false, fmt.Errorf("seed file has duplicate project id %q", p.ID)
+		}
+		seen[p.ID] = true
+		if err := validateProject(p); err != nil {
+			return false, err
+		}
+	}
+	if _, err := backend.SavePlatformConfig(doc); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func validateProject(p *settings.Project) error {
+	p.ID = strings.TrimSpace(p.ID)
+	p.Name = strings.TrimSpace(p.Name)
+	p.GiteaURL = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
+	p.Repo = strings.TrimSpace(p.Repo)
+	p.BotUsername = strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
+	p.Agent = strings.TrimSpace(p.Agent)
+	p.Token = strings.TrimSpace(p.Token)
+	p.TokenEnv = strings.TrimSpace(p.TokenEnv)
+	p.BotToken = strings.TrimSpace(p.BotToken)
+	p.BotTokenEnv = strings.TrimSpace(p.BotTokenEnv)
+	p.WebhookSecret = strings.TrimSpace(p.WebhookSecret)
+	p.WebhookSecretEnv = strings.TrimSpace(p.WebhookSecretEnv)
+	if !event.ValidProject(p.ID) {
+		return fmt.Errorf("invalid project id %q (lowercase letters, digits, _ and -)", p.ID)
+	}
+	if _, _, err := event.OwnerRepo(p.Repo); err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	if p.GiteaURL == "" {
+		return fmt.Errorf("project %q: gitea_url is required", p.ID)
+	}
+	if err := validateHTTPURL(p.GiteaURL); err != nil {
+		return fmt.Errorf("project %q has invalid gitea_url", p.ID)
+	}
+	if p.Token == "" && p.TokenEnv == "" {
+		return fmt.Errorf("project %q: token or token_env is required", p.ID)
+	}
+	if p.WebhookSecret == "" && p.WebhookSecretEnv == "" {
+		return fmt.Errorf("project %q: webhook_secret or webhook_secret_env is required", p.ID)
+	}
+	settings.NormalizeTriggers(&p.Triggers)
+	return nil
+}
+
+func validateHTTPURL(raw string) error {
+	u, err := url.ParseRequestURI(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return errors.New("must be an http(s) URL")
+	}
+	return nil
+}

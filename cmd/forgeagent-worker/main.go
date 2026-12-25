@@ -1,0 +1,99 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/nats-io/nats.go"
+
+	"github.com/chenjpu/forgeagent/internal/opencode"
+	"github.com/chenjpu/forgeagent/internal/settings"
+	"github.com/chenjpu/forgeagent/internal/state"
+	"github.com/chenjpu/forgeagent/internal/worker"
+)
+
+func main() {
+	configPath := flag.String("config", "config/worker.json", "path to the worker JSON config")
+	flag.Parse()
+	if err := run(*configPath); err != nil {
+		fmt.Fprintln(os.Stderr, "forgeagent-worker:", err)
+		os.Exit(1)
+	}
+}
+
+func run(configPath string) error {
+	cfg, err := worker.LoadConfig(configPath)
+	if err != nil {
+		return err
+	}
+	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
+
+	var (
+		store state.Store
+		kv    *state.KVStore
+		nc    *nats.Conn
+	)
+	if cfg.StateStoreKind() == "file" {
+		fs, err := state.Load(cfg.StateFile)
+		if err != nil {
+			return err
+		}
+		store = state.NewFileStore(fs)
+	} else {
+		nc, err = nats.Connect(cfg.NATSURL,
+			nats.Name("forgeagent-worker-"+cfg.WorkerID),
+			nats.MaxReconnects(-1),
+			nats.ReconnectWait(time.Second),
+			nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
+				if err != nil {
+					logger.Printf("worker: nats disconnected: %v", err)
+				}
+			}),
+			nats.ReconnectHandler(func(c *nats.Conn) {
+				logger.Printf("worker: nats reconnected: %s", c.ConnectedUrl())
+			}),
+		)
+		if err != nil {
+			return fmt.Errorf("connect NATS %s: %w", cfg.NATSURL, err)
+		}
+		defer nc.Close()
+		kv, err = state.OpenKV(nc, state.KVOptions{
+			Prefix:      cfg.KVPrefix,
+			InflightTTL: cfg.InflightTTL(),
+			DLQTTL:      cfg.DLQRetention(),
+		})
+		if err != nil {
+			return fmt.Errorf("open jetstream kv (prefix %s): %w", cfg.KVPrefix, err)
+		}
+		store = kv
+	}
+
+	oc := opencode.NewClient(cfg.OpenCode.URL, cfg.OpenCode.Password, cfg.OpenCode.Agent)
+	sup, err := worker.NewSupervisor(cfg, store, oc, logger.Printf)
+	if err != nil {
+		return err
+	}
+	if nc != nil {
+		sup.SetNATSConn(nc)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if kv != nil {
+		go kv.RunEventSweeper(ctx, cfg.SweepPeriod(), logger.Printf)
+		if err := kv.WatchPlatformConfig(ctx, func(doc settings.Document) {
+			logger.Printf("worker: platform config revision=%d projects=%d", doc.Revision, len(doc.Projects))
+			if err := sup.ApplyProjects(doc.Projects); err != nil {
+				logger.Printf("worker: apply platform config revision=%d failed: %v", doc.Revision, err)
+			}
+		}); err != nil {
+			logger.Printf("worker: watch platform config failed: %v", err)
+		}
+	}
+	return sup.Run(ctx)
+}

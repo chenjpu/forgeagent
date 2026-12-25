@@ -1,0 +1,363 @@
+// Package worker implements the event worker/supervisor: it consumes events
+// from Core NATS queue groups, evaluates human-AI collaboration triggers
+// against authoritative Gitea data, drives per-resource OpenCode sessions and
+// posts replies back to Gitea.
+package worker
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/chenjpu/forgeagent/internal/event"
+	"github.com/chenjpu/forgeagent/internal/eventstream"
+	"github.com/chenjpu/forgeagent/internal/opencode"
+	"github.com/chenjpu/forgeagent/internal/settings"
+)
+
+// Config is the worker JSON configuration.
+type Config struct {
+	NATSURL           string          `json:"nats_url"`
+	KVPrefix          string          `json:"kv_prefix,omitempty"`
+	RelayURL          string          `json:"relay_url,omitempty"`
+	WorkerID          string          `json:"worker_id,omitempty"`
+	HeartbeatInterval string          `json:"heartbeat_interval,omitempty"`
+	StateStore        string          `json:"state_store,omitempty"`
+	StateFile         string          `json:"state_file,omitempty"`
+	ReconcileInterval string          `json:"reconcile_interval,omitempty"`
+	ReconcileLookback string          `json:"reconcile_lookback,omitempty"`
+	ReconcileOnStart  bool            `json:"reconcile_on_start,omitempty"`
+	EventTTL          string          `json:"event_ttl,omitempty"`
+	AckWait           string          `json:"ack_wait,omitempty"`
+	MaxDeliver        int             `json:"max_deliver,omitempty"`
+	DLQTTL            string          `json:"dlq_ttl,omitempty"`
+	SweepInterval     string          `json:"sweep_interval,omitempty"`
+	OpenCode          OpenCodeConfig  `json:"opencode"`
+	Retry             RetryConfig     `json:"retry"`
+	Projects          []ProjectConfig `json:"projects"`
+
+	heartbeatInterval time.Duration
+	waitTimeout       time.Duration
+	retryBackoff      time.Duration
+	reconcileInterval time.Duration
+	reconcileLookback time.Duration
+	eventTTL          time.Duration
+	ackWait           time.Duration
+	maxDeliver        int
+	dlqTTL            time.Duration
+	sweepInterval     time.Duration
+	stateStoreKind    string
+}
+
+// OpenCodeConfig configures the local/remote OpenCode v2 endpoint.
+type OpenCodeConfig struct {
+	URL         string                    `json:"url"`
+	Password    string                    `json:"password,omitempty"`
+	PasswordEnv string                    `json:"password_env,omitempty"`
+	Agent       string                    `json:"agent,omitempty"`
+	WaitTimeout string                    `json:"wait_timeout,omitempty"`
+	Permissions []opencode.PermissionRule `json:"permissions,omitempty"`
+}
+
+// RetryConfig controls scheduler retries per wake-up.
+type RetryConfig struct {
+	MaxAttempts int    `json:"max_attempts"`
+	Backoff     string `json:"backoff"`
+}
+
+// ProjectConfig binds one project to a Gitea repository and trigger rules.
+type ProjectConfig = settings.Project
+
+// Triggers defines generic human-AI collaboration wake-up rules.
+type Triggers = settings.Triggers
+
+// WaitTimeout returns the effective per-prompt timeout.
+func (c *Config) WaitTimeout() time.Duration { return c.waitTimeout }
+
+// RetryBackoff returns the effective retry delay.
+func (c *Config) RetryBackoff() time.Duration { return c.retryBackoff }
+
+// HeartbeatPeriod returns the effective heartbeat interval.
+func (c *Config) HeartbeatPeriod() time.Duration { return c.heartbeatInterval }
+
+// StateStoreKind returns "jetstream" (default) or "file".
+func (c *Config) StateStoreKind() string { return c.stateStoreKind }
+
+// ReconcilePeriod returns the periodic reconcile interval (0 disables it).
+func (c *Config) ReconcilePeriod() time.Duration { return c.reconcileInterval }
+
+// ReconcileWindow returns how far back reconcile scans updated resources.
+func (c *Config) ReconcileWindow() time.Duration { return c.reconcileLookback }
+
+// EventStreamConfig returns the shared JetStream event stream settings.
+func (c *Config) EventStreamConfig() eventstream.Config {
+	return eventstream.Config{
+		Prefix: c.KVPrefix, EventTTL: c.eventTTL, AckWait: c.ackWait, MaxDeliver: c.maxDeliver,
+	}
+}
+
+// InflightTTL bounds the KV inflight journal (stream TTL plus one day of sweep
+// headroom so an expired event can still be moved into the DLQ).
+func (c *Config) InflightTTL() time.Duration { return c.eventTTL + 24*time.Hour }
+
+// DLQRetention returns the KV TTL for dead-letter records.
+func (c *Config) DLQRetention() time.Duration { return c.dlqTTL }
+
+// SweepPeriod returns how often expired inflight events are swept to the DLQ.
+func (c *Config) SweepPeriod() time.Duration { return c.sweepInterval }
+
+func parsePositiveDuration(name, raw string, def time.Duration) (time.Duration, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return def, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("invalid %s %q", name, raw)
+	}
+	return d, nil
+}
+
+// LoadConfig reads and validates a worker config file.
+func LoadConfig(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read worker config %s: %w", path, err)
+	}
+	return ParseConfig(data)
+}
+
+// ParseConfig parses and validates worker config JSON.
+func ParseConfig(data []byte) (*Config, error) {
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("parse worker config: %w", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+// Validate applies defaults, resolves secrets from the environment and checks
+// the configuration.
+func (c *Config) Validate() error {
+	var err error
+	if strings.TrimSpace(c.NATSURL) == "" {
+		c.NATSURL = "nats://127.0.0.1:4222"
+	}
+	c.NATSURL = strings.TrimSpace(c.NATSURL)
+	c.KVPrefix = strings.TrimSpace(c.KVPrefix)
+	if c.KVPrefix == "" {
+		c.KVPrefix = "forgeagent"
+	}
+	if !event.ValidPrefix(c.KVPrefix) {
+		return fmt.Errorf("invalid kv_prefix %q (letters, digits, _ and - only, max 48)", c.KVPrefix)
+	}
+	c.stateStoreKind = strings.ToLower(strings.TrimSpace(c.StateStore))
+	if c.stateStoreKind == "" {
+		c.stateStoreKind = "jetstream"
+	}
+	if c.stateStoreKind != "jetstream" && c.stateStoreKind != "file" {
+		return fmt.Errorf("invalid state_store %q (want jetstream or file)", c.StateStore)
+	}
+	if c.stateStoreKind == "file" && strings.TrimSpace(c.StateFile) == "" {
+		c.StateFile = "./var/worker-state.json"
+	}
+	c.reconcileInterval = 5 * time.Minute
+	if s := strings.TrimSpace(c.ReconcileInterval); s != "" {
+		d, err := time.ParseDuration(s)
+		if err != nil || d < 0 {
+			return fmt.Errorf("invalid reconcile_interval %q", c.ReconcileInterval)
+		}
+		c.reconcileInterval = d
+	}
+	c.reconcileLookback = 24 * time.Hour
+	if s := strings.TrimSpace(c.ReconcileLookback); s != "" {
+		d, err := time.ParseDuration(s)
+		if err != nil || d <= 0 {
+			return fmt.Errorf("invalid reconcile_lookback %q", c.ReconcileLookback)
+		}
+		c.reconcileLookback = d
+	}
+	c.RelayURL = strings.TrimRight(strings.TrimSpace(c.RelayURL), "/")
+	if c.RelayURL != "" {
+		u, err := url.ParseRequestURI(c.RelayURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			return fmt.Errorf("invalid relay_url %q", c.RelayURL)
+		}
+	}
+	if strings.TrimSpace(c.WorkerID) == "" {
+		host, _ := os.Hostname()
+		if host == "" {
+			host = "worker"
+		}
+		c.WorkerID = fmt.Sprintf("%s-%d", host, os.Getpid())
+	}
+	if c.heartbeatInterval, err = parsePositiveDuration("heartbeat_interval", c.HeartbeatInterval, 15*time.Second); err != nil {
+		return err
+	}
+	if c.eventTTL, err = parsePositiveDuration("event_ttl", c.EventTTL, 24*time.Hour); err != nil {
+		return err
+	}
+	if c.ackWait, err = parsePositiveDuration("ack_wait", c.AckWait, 30*time.Second); err != nil {
+		return err
+	}
+	if c.MaxDeliver < 0 || c.MaxDeliver > 1000 {
+		return fmt.Errorf("invalid max_deliver %d (want 1-1000)", c.MaxDeliver)
+	}
+	c.maxDeliver = c.MaxDeliver
+	if c.maxDeliver == 0 {
+		c.maxDeliver = 5
+	}
+	if c.dlqTTL, err = parsePositiveDuration("dlq_ttl", c.DLQTTL, 7*24*time.Hour); err != nil {
+		return err
+	}
+	if c.sweepInterval, err = parsePositiveDuration("sweep_interval", c.SweepInterval, 30*time.Second); err != nil {
+		return err
+	}
+
+	c.OpenCode.URL = strings.TrimRight(strings.TrimSpace(c.OpenCode.URL), "/")
+	if c.OpenCode.URL == "" {
+		c.OpenCode.URL = "http://127.0.0.1:28894"
+	}
+	u, err := url.ParseRequestURI(c.OpenCode.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return fmt.Errorf("invalid opencode.url %q", c.OpenCode.URL)
+	}
+	if strings.TrimSpace(c.OpenCode.Agent) == "" {
+		c.OpenCode.Agent = "general"
+	}
+	c.waitTimeout = 3 * time.Minute
+	if s := strings.TrimSpace(c.OpenCode.WaitTimeout); s != "" {
+		d, err := time.ParseDuration(s)
+		if err != nil || d <= 0 {
+			return fmt.Errorf("invalid opencode.wait_timeout %q", c.OpenCode.WaitTimeout)
+		}
+		c.waitTimeout = d
+	}
+	if err := c.resolveOpenCodePassword(); err != nil {
+		return err
+	}
+
+	if c.Retry.MaxAttempts < 1 {
+		c.Retry.MaxAttempts = 3
+	}
+	c.retryBackoff = 2 * time.Second
+	if s := strings.TrimSpace(c.Retry.Backoff); s != "" {
+		d, err := time.ParseDuration(s)
+		if err != nil || d < 0 {
+			return fmt.Errorf("invalid retry.backoff %q", c.Retry.Backoff)
+		}
+		c.retryBackoff = d
+	}
+
+	if len(c.Projects) == 0 {
+		return errors.New("worker config needs at least one project")
+	}
+	seen := map[string]bool{}
+	for i := range c.Projects {
+		p := &c.Projects[i]
+		p.ID = strings.TrimSpace(p.ID)
+		p.Repo = strings.TrimSpace(p.Repo)
+		p.GiteaURL = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
+		p.BotUsername = strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
+		p.Agent = strings.TrimSpace(p.Agent)
+		if !event.ValidProject(p.ID) {
+			return fmt.Errorf("project[%d] id %q is not a valid subject token", i, p.ID)
+		}
+		if seen[p.ID] {
+			return fmt.Errorf("duplicate project id %q", p.ID)
+		}
+		seen[p.ID] = true
+		if _, _, err := event.OwnerRepo(p.Repo); err != nil {
+			return fmt.Errorf("project %q: %w", p.ID, err)
+		}
+		if p.GiteaURL == "" {
+			return fmt.Errorf("project %q: gitea_url is required", p.ID)
+		}
+		if u, err := url.ParseRequestURI(p.GiteaURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			return fmt.Errorf("project %q has invalid gitea_url", p.ID)
+		}
+		if err := resolveWorkerTokens(p); err != nil {
+			return err
+		}
+		normalizeTriggers(&p.Triggers)
+	}
+	return nil
+}
+
+// resolveWorkerTokens resolves the Gitea credentials used by a worker. The
+// dedicated bot account credential (bot_token / bot_token_env) is preferred for
+// backend operations; legacy configs that only set token / token_env keep
+// working by falling back to the operator token.
+func resolveWorkerTokens(p *ProjectConfig) error {
+	p.Token = strings.TrimSpace(p.Token)
+	p.TokenEnv = strings.TrimSpace(p.TokenEnv)
+	p.BotToken = strings.TrimSpace(p.BotToken)
+	p.BotTokenEnv = strings.TrimSpace(p.BotTokenEnv)
+	hasBot := p.BotToken != "" || p.BotTokenEnv != ""
+	if p.BotTokenEnv != "" {
+		token := strings.TrimSpace(os.Getenv(p.BotTokenEnv))
+		if token == "" {
+			return fmt.Errorf("project %q: env %s is empty", p.ID, p.BotTokenEnv)
+		}
+		p.BotToken = token
+	}
+	if p.TokenEnv != "" {
+		token := strings.TrimSpace(os.Getenv(p.TokenEnv))
+		if token == "" && !hasBot {
+			return fmt.Errorf("project %q: env %s is empty", p.ID, p.TokenEnv)
+		}
+		p.Token = token
+	}
+	if p.BotToken == "" {
+		p.BotToken = p.Token
+	}
+	if p.BotToken == "" {
+		return fmt.Errorf("project %q: Gitea bot token is required (bot_token, bot_token_env, token or token_env)", p.ID)
+	}
+	return nil
+}
+
+// workerGiteaToken returns the credential used for worker Gitea API calls.
+func workerGiteaToken(p *ProjectConfig) string {
+	if token := strings.TrimSpace(p.BotToken); token != "" {
+		return token
+	}
+	return strings.TrimSpace(p.Token)
+}
+
+func (c *Config) resolveOpenCodePassword() error {
+	if c.OpenCode.PasswordEnv != "" {
+		pw := os.Getenv(c.OpenCode.PasswordEnv)
+		if pw == "" {
+			return fmt.Errorf("opencode: env %s is empty", c.OpenCode.PasswordEnv)
+		}
+		c.OpenCode.Password = pw
+		return nil
+	}
+	if c.OpenCode.Password != "" {
+		return nil
+	}
+	if opencode.IsLoopbackURL(c.OpenCode.URL) {
+		pw, err := opencode.LoadLocalPassword()
+		if err != nil {
+			return fmt.Errorf("resolve local OpenCode password: %w", err)
+		}
+		c.OpenCode.Password = pw
+		return nil
+	}
+	return errors.New("remote OpenCode requires opencode.password or opencode.password_env")
+}
+
+// NormalizeTriggers canonicalises trigger rules (lower-case mentions and
+// slash commands, de-duplicated labels). It is exported for the control plane
+// so config edits follow the same rules as worker startup.
+func NormalizeTriggers(t *Triggers) { settings.NormalizeTriggers(t) }
+
+func normalizeTriggers(t *Triggers) { settings.NormalizeTriggers(t) }

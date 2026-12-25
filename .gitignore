@@ -1,0 +1,19 @@
+# Build output
+/bin/
+*.exe
+*.test
+*.out
+
+# Runtime state and local secrets
+/var/
+/state/
+*.local.json
+config/relay.json
+config/worker.json
+results/
+
+# Editor/OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

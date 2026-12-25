@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>event control</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b0f14;
+    --panel: #111820;
+    --panel-2: #0e141b;
+    --border: #1f2a36;
+    --border-2: #2a3947;
+    --text: #e6edf3;
+    --muted: #8b98a5;
+    --faint: #5c6a78;
+    --accent: #58c4ff;
+    --accent-dim: rgba(88, 196, 255, .14);
+    --green: #3fb950;
+    --red: #f85149;
+    --amber: #d29922;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+
+  header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+    padding: 12px 24px; background: rgba(11, 15, 20, .92); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .02em; }
+  .brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px rgba(63,185,80,.7); }
+  .brand small { color: var(--muted); font-weight: 400; }
+  nav { display: flex; gap: 4px; flex-wrap: wrap; }
+  nav button {
+    background: transparent; border: 1px solid transparent; border-radius: 8px;
+    padding: 6px 12px; color: var(--muted);
+  }
+  nav button:hover { color: var(--text); background: var(--panel); }
+  nav button.active { color: var(--text); background: var(--accent-dim); border-color: rgba(88,196,255,.35); }
+  .spacer { flex: 1; }
+  .header-actions { display: flex; align-items: center; gap: 10px; }
+  .stamp { color: var(--faint); font-size: 12px; }
+
+  main { max-width: 1280px; margin: 0 auto; padding: 22px 24px 80px; }
+  h2 { font-size: 16px; margin: 0 0 12px; }
+  h3 { font-size: 14px; margin: 0 0 10px; }
+  .muted { color: var(--muted); }
+  .faint { color: var(--faint); }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .between { justify-content: space-between; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .card .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+  .card .value { font-size: 26px; font-weight: 650; margin-top: 4px; }
+  .card .sub { color: var(--faint); font-size: 12px; margin-top: 2px; }
+
+  section.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 18px; overflow: hidden; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  tr:hover td { background: rgba(255,255,255,.015); }
+  td.nowrap, th.nowrap { white-space: nowrap; }
+  .empty { color: var(--faint); padding: 18px 10px; text-align: center; }
+
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }
+  .badge.ok { color: #7ee787; background: rgba(63,185,80,.12); border-color: rgba(63,185,80,.3); }
+  .badge.bad { color: #ff7b72; background: rgba(248,81,73,.12); border-color: rgba(248,81,73,.3); }
+  .badge.warn { color: #e3b341; background: rgba(210,153,34,.12); border-color: rgba(210,153,34,.3); }
+  .badge.dim { color: var(--muted); background: rgba(139,152,165,.1); border-color: rgba(139,152,165,.25); }
+
+  button.btn {
+    background: var(--panel-2); border: 1px solid var(--border-2); color: var(--text);
+    padding: 6px 11px; border-radius: 8px; font-size: 13px;
+  }
+  button.btn:hover { border-color: var(--accent); color: var(--accent); }
+  button.btn.primary { background: #163d55; border-color: #2b6c93; color: #d7f1ff; }
+  button.btn.primary:hover { background: #1b4a68; color: #fff; }
+  button.btn.danger:hover { border-color: var(--red); color: var(--red); }
+  button.btn.sm { padding: 3px 8px; font-size: 12px; border-radius: 6px; }
+  button.btn:disabled { opacity: .45; cursor: not-allowed; }
+
+  .trigger-chips { display: flex; gap: 6px; flex-wrap: wrap; max-width: 430px; }
+  .chip { font-family: var(--mono); font-size: 11px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; color: #b7c7d6; }
+
+  form.editor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 12px; }
+  form.editor .full { grid-column: 1 / -1; }
+  label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  label.field input[type=text], label.field input[type=password], label.field select, label.field textarea {
+    background: var(--panel-2); border: 1px solid var(--border-2); border-radius: 8px;
+    padding: 7px 9px; color: var(--text); width: 100%;
+  }
+  label.field textarea { min-height: 70px; resize: vertical; font-family: var(--mono); font-size: 12px; }
+  label.field input:focus, label.field textarea:focus, label.field select:focus { outline: none; border-color: var(--accent); }
+  .checks { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 4px; }
+  .checks label { display: inline-flex; gap: 6px; align-items: center; color: var(--text); font-size: 13px; }
+  .hint { color: var(--faint); font-size: 11px; }
+  .form-actions { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; }
+
+  #toast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 50; max-width: 480px;
+    display: none; padding: 10px 14px; border-radius: 10px;
+    background: #16222e; border: 1px solid var(--border-2); box-shadow: 0 10px 30px rgba(0,0,0,.4);
+    font-size: 13px; white-space: pre-wrap; word-break: break-word;
+  }
+  #toast.err { border-color: rgba(248,81,73,.55); color: #ffb4ae; }
+  #toast.ok { border-color: rgba(63,185,80,.55); color: #b7f0bc; }
+
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 12px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; font-family: var(--mono); word-break: break-all; }
+  @media (max-width: 760px) {
+    form.editor { grid-template-columns: 1fr; }
+    header { padding: 10px 14px; }
+    main { padding: 16px 12px 70px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="dot"></span> event control <small id="ver"></small></div>
+  <nav id="tabs">
+    <button data-tab="overview">Overview</button>
+    <button data-tab="projects">Projects &amp; rules</button>
+    <button data-tab="deliveries">Deliveries</button>
+    <button data-tab="state">Sessions &amp; pending</button>
+    <button data-tab="replies">Replies</button>
+    <button data-tab="dlq">Dead letters</button>
+  </nav>
+  <span class="spacer"></span>
+  <div class="header-actions">
+    <label class="faint"><input type="checkbox" id="auto" checked> auto 5s</label>
+    <span class="stamp" id="stamp">–</span>
+    <button class="btn" id="refresh">Refresh</button>
+  </div>
+</header>
+<main id="view"></main>
+<div id="toast"></div>
+
+<script>
+(() => {
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtTime = (s) => {
+    if (!s) return '–';
+    const d = new Date(s);
+    if (Number.isNaN(d.getTime())) return s;
+    return d.toLocaleString();
+  };
+  const short = (s, n) => {
+    s = String(s ?? '');
+    return s.length > n ? s.slice(0, n) + '…' : s;
+  };
+
+  const state = {
+    tab: 'overview',
+    auto: true,
+    overview: null,
+    workers: [],
+    projects: [],
+    events: [],
+    resources: [],
+    pending: [],
+    replies: [],
+    dlq: [],
+    editing: null,     // project object being edited or {id:'', ...} for new
+    editExisting: false,
+    hooks: {},         // project id -> {configured, hooks}
+    loadedAt: null,
+    lastError: '',
+  };
+
+  let toastTimer = null;
+  function toast(msg, kind = 'ok') {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.className = kind;
+    el.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.style.display = 'none'; }, kind === 'err' ? 9000 : 4500);
+  }
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, {
+      credentials: 'same-origin',
+      ...opts,
+      headers: { 'Accept': 'application/json', ...(opts.body ? { 'Content-Type': 'application/json' } : {}), ...(opts.headers || {}) },
+    });
+    let data = null;
+    const text = await res.text();
+    if (text) { try { data = JSON.parse(text); } catch { data = { error: text }; } }
+    if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
+    return data;
+  }
+
+  async function refresh() {
+    try {
+      const [overview, workers, projects, events, st, replies, dlq] = await Promise.all([
+        api('/api/overview'),
+        api('/api/workers'),
+        api('/api/projects'),
+        api('/api/events?limit=150'),
+        api('/api/state'),
+        api('/api/replies?limit=100'),
+        api('/api/dlq?limit=200'),
+      ]);
+      state.overview = overview;
+      state.workers = workers.workers || [];
+      state.projects = projects.projects || [];
+      state.events = events.events || [];
+      state.resources = st.resources || [];
+      state.pending = st.pending || [];
+      state.replies = replies.replies || [];
+      state.dlq = dlq.records || [];
+      state.loadedAt = new Date();
+      state.lastError = '';
+      render();
+    } catch (err) {
+      state.lastError = err.message || String(err);
+      render();
+    }
+  }
+
+  function setTab(tab) {
+    state.tab = tab;
+    state.editing = null;
+    render();
+  }
+
+  // ---- render sections ----
+
+  function renderHead() {
+    const o = state.overview;
+    $('#ver').textContent = o ? `v${o.version} · config r${o.config_revision ?? 0}` : '';
+    $('#stamp').textContent = state.lastError ? `error: ${state.lastError}` : (state.loadedAt ? `updated ${state.loadedAt.toLocaleTimeString()}` : '–');
+    document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === state.tab));
+  }
+
+  function card(label, value, sub = '') {
+    return `<div class="card"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div>`;
+  }
+
+  function renderOverview() {
+    const o = state.overview || {};
+    const reconcile = o.last_reconcile_at
+      ? `${fmtTime(o.last_reconcile_at)} · checked ${o.last_reconcile_checked ?? 0} / submitted ${o.last_reconcile_submitted ?? 0}`
+      : 'no reconcile sweep reported yet';
+    const cards = [
+      card('Projects', o.projects ?? 0, `config revision ${o.config_revision ?? 0}`),
+      card('Workers online', `${o.workers_online ?? 0}/${o.workers_total ?? 0}`, 'heartbeat within TTL'),
+      card('Pending events', o.pending ?? 0, 'durable outbox in KV'),
+      card('Dead letters', o.dlq ?? 0, 'expired or max-delivery failures in KV DLQ'),
+      card('Tracked resources', o.resources ?? 0, 'sessions mapped to issues/PRs'),
+      card('Last reconcile', o.last_reconcile_at ? fmtTime(o.last_reconcile_at) : '–', reconcile),
+    ].join('');
+
+    const rows = state.workers.map((w) => {
+      const s = w.summary || {};
+      const sessions = (s.sessions || []).length;
+      const pending = s.pending_total || 0;
+      const rec = s.last_reconcile_at ? `${fmtTime(s.last_reconcile_at)} (${s.last_reconcile_checked || 0}/${s.last_reconcile_submitted || 0})` : '–';
+      return `<tr>
+        <td class="mono">${esc(w.worker_id)}</td>
+        <td>${w.online ? '<span class="badge ok">online</span>' : '<span class="badge bad">offline</span>'}</td>
+        <td class="mono">${esc(w.hostname || '–')}</td>
+        <td class="mono">${esc(w.version || '–')}</td>
+        <td>${(w.projects || []).map((p) => `<span class="chip">${esc(p)}</span>`).join(' ') || '<span class="faint">–</span>'}</td>
+        <td class="nowrap">${sessions}</td>
+        <td class="nowrap">${pending}</td>
+        <td class="nowrap">${esc(rec)}</td>
+        <td class="nowrap mono">${esc(fmtTime(w.last_seen))}</td>
+        <td class="nowrap"><button class="btn sm danger" data-action="forget-worker" data-id="${esc(w.worker_id)}">Forget</button></td>
+      </tr>`;
+    }).join('');
+
+    const workersTable = rows
+      ? `<div class="table-wrap"><table><thead><tr>
+          <th>Worker</th><th>Status</th><th>Host</th><th>Version</th><th>Projects</th><th>Sessions</th><th>Pending</th><th>Last reconcile</th><th>Last seen</th><th></th>
+        </tr></thead><tbody>${rows}</tbody></table></div>`
+      : '<div class="empty">No worker heartbeats yet. Start forgeagent-worker with relay_url configured.</div>';
+
+    const pendingRows = state.pending.map((p) => `<tr>
+      <td class="mono">${esc(p.delivery)}</td>
+      <td class="mono">${esc(p.project)}</td>
+      <td>${esc(p.domain)} #${esc(p.number)}</td>
+      <td>${esc(p.kind)} / ${esc(p.action)}</td>
+      <td class="mono">${esc(fmtTime(p.received_at))}</td>
+    </tr>`).join('');
+
+    return `<div class="cards">${cards}</div>
+      <section class="panel"><div class="row between"><h2>Workers</h2><span class="faint">heartbeat summary from JetStream KV</span></div>${workersTable}</section>
+      <section class="panel"><h2>Pending outbox</h2>${pendingRows ? `<div class="table-wrap"><table><thead><tr><th>Delivery</th><th>Project</th><th>Resource</th><th>Event</th><th>Received</th></tr></thead><tbody>${pendingRows}</tbody></table></div>` : '<div class="empty">No pending events. The outbox is drained.</div>'}</section>`;
+  }
+
+  function projectForm(p) {
+    const t = p.triggers || {};
+    const prompts = Object.entries(t.label_prompts || {}).map(([k, v]) => `${k}=${v}`).join('\n');
+    const list = (arr) => (arr || []).join(', ');
+    const check = (id, label, on) => `<label><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${esc(label)}</label>`;
+    return `<form class="editor" id="project-form">
+      <label class="field">Project ID <input type="text" id="pf-id" value="${esc(p.id || '')}" pattern="[a-z0-9][a-z0-9_\\-]{0,63}" required placeholder="my-project"></label>
+      <label class="field">Display name <input type="text" id="pf-name" value="${esc(p.name || '')}" placeholder="My project"></label>
+      <label class="field">Gitea URL <input type="text" id="pf-gitea" value="${esc(p.gitea_url || '')}" placeholder="https://git.example.com" required></label>
+      <label class="field">Repository (owner/name) <input type="text" id="pf-repo" value="${esc(p.repo || '')}" placeholder="owner/repo" required></label>
+      <label class="field">Bot username <input type="text" id="pf-bot" value="${esc(p.bot_username || '')}" placeholder="agent-bot"></label>
+      <label class="field">Agent override <input type="text" id="pf-agent" value="${esc(p.agent || '')}" placeholder="(worker default)"></label>
+      <label class="field">Gitea operator token <input type="password" id="pf-token" autocomplete="new-password" placeholder="${state.editExisting ? 'leave blank to keep existing token' : 'control plane: webhook management'}"></label>
+      <label class="field">Operator token env var <input type="text" id="pf-token-env" value="${esc(p.token_env || '')}" placeholder="FORGEAGENT_DEMO_GITEA_TOKEN (optional)"></label>
+      <label class="field">Bot account token <input type="password" id="pf-bot-token" autocomplete="new-password" placeholder="${state.editExisting ? 'leave blank to keep existing bot token' : 'worker backend; optional'}"></label>
+      <label class="field">Bot token env var <input type="text" id="pf-bot-token-env" value="${esc(p.bot_token_env || '')}" placeholder="FORGEAGENT_DEMO_BOT_TOKEN (optional)"></label>
+      <label class="field">Webhook secret <input type="password" id="pf-secret" autocomplete="new-password" placeholder="${state.editExisting ? 'leave blank to keep existing secret' : 'shared HMAC secret'}"></label>
+      <label class="field">Webhook secret env var <input type="text" id="pf-secret-env" value="${esc(p.webhook_secret_env || '')}" placeholder="FORGEAGENT_DEMO_WEBHOOK_SECRET (optional)"></label>
+      <div class="field full"><span class="hint">Operator token is used by the control plane for webhook management. Bot account token is used by forgeagent-worker for all Gitea backend reads/replies; if empty it falls back to the operator token. The bot username is automatically triggered by Gitea @username mentions.</span></div>
+      <label class="field">Mention names <input type="text" id="pf-mentions" value="${esc(list(t.mention_names))}" placeholder="@agent, @assistant"></label>
+      <label class="field">Slash commands <input type="text" id="pf-commands" value="${esc(list(t.slash_commands))}" placeholder="/agent, /ai"></label>
+      <label class="field">Trigger labels <input type="text" id="pf-labels" value="${esc(list(t.labels))}" placeholder="ai-assist, needs-ai"></label>
+      <div class="field full"><span class="hint">Label prompts: one per line, <span class="mono">label=instruction</span></span><textarea id="pf-prompts" placeholder="ai-assist=Assist with this issue.">${esc(prompts)}</textarea></div>
+      <div class="field full checks">
+        ${check('pf-onassign', 'Assign to bot', t.on_assign)}
+        ${check('pf-onreview', 'PR review request', t.on_review_request)}
+        ${check('pf-onpropen', 'PR opened / reopened', t.on_pr_open)}
+        ${check('pf-onprsync', 'PR synchronize', t.on_pr_sync)}
+        ${check('pf-onreply', 'Reply without mention in active thread', t.reply_without_mention)}
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn primary">${state.editExisting ? 'Save changes' : 'Create project'}</button>
+        <button type="button" class="btn" id="pf-cancel">Cancel</button>
+        <span class="hint">Changes are stored in JetStream KV and hot-reloaded by relay and workers.</span>
+      </div>
+    </form>`;
+  }
+
+  function renderProjects() {
+    const cards = state.projects.map((p) => {
+      const t = p.triggers || {};
+      const chips = []
+        .concat((t.mention_names || []).map((m) => `<span class="chip">${esc(m)}</span>`))
+        .concat((p.bot_username && !(t.mention_names || []).some((m) => m.toLowerCase() === '@' + p.bot_username.toLowerCase())) ? [`<span class="chip">@${esc(p.bot_username)}</span>`] : [])
+        .concat((t.slash_commands || []).map((m) => `<span class="chip">${esc(m)}</span>`))
+        .concat((t.labels || []).map((m) => `<span class="chip">label:${esc(m)}</span>`));
+      if (t.on_assign) chips.push('<span class="chip">assign</span>');
+      if (t.on_review_request) chips.push('<span class="chip">review_request</span>');
+      if (t.on_pr_open) chips.push('<span class="chip">pr_open</span>');
+      if (t.on_pr_sync) chips.push('<span class="chip">pr_sync</span>');
+      if (t.reply_without_mention) chips.push('<span class="chip">thread_reply</span>');
+      const hook = state.hooks[p.id];
+      let hookLine = '<span class="faint">webhook status not checked</span>';
+      if (hook) {
+        hookLine = hook.configured
+          ? `<span class="badge ok">registered</span> <span class="mono">${esc(hook.webhook_url)}</span> ${hook.hooks.map((h) => `<span class="badge dim">#${esc(h.id)}${h.active ? '' : ' inactive'}</span>`).join(' ')}`
+          : `<span class="badge warn">not registered</span> <span class="mono">${esc(hook.webhook_url)}</span>`;
+      }
+      return `<tr>
+        <td><strong>${esc(p.id)}</strong><div class="muted">${esc(p.name || '')}</div></td>
+        <td class="mono">${esc(p.repo)}<div class="faint">${esc(p.gitea_url)}</div></td>
+        <td>${p.bot_username ? `<span class="mono">@${esc(p.bot_username)}</span><div class="faint">${p.bot_token_set ? 'bot account token' : 'uses operator token'}</div>` : '<span class="faint">–</span>'}</td>
+        <td><div class="trigger-chips">${chips.join(' ') || '<span class="faint">no triggers</span>'}</div></td>
+        <td>${p.token_set ? '<span class="badge ok">token set</span>' : '<span class="badge bad">no token</span>'}
+            ${p.bot_token_set ? '<span class="badge ok">bot token set</span>' : '<span class="badge dim">no bot token</span>'}
+            ${p.webhook_secret_set ? '<span class="badge ok">secret set</span>' : '<span class="badge bad">no secret</span>'}</td>
+        <td style="min-width: 240px">${hookLine}</td>
+        <td class="nowrap">
+          <button class="btn sm" data-action="edit-project" data-id="${esc(p.id)}">Edit</button>
+          <button class="btn sm" data-action="check-bot" data-id="${esc(p.id)}">Check bot</button>
+          <button class="btn sm" data-action="check-hook" data-id="${esc(p.id)}">Check hook</button>
+          <button class="btn sm" data-action="register-hook" data-id="${esc(p.id)}">Register webhook</button>
+          <button class="btn sm danger" data-action="delete-project" data-id="${esc(p.id)}">Delete</button>
+        </td>
+      </tr>`;
+    }).join('');
+
+    const list = cards
+      ? `<div class="table-wrap"><table><thead><tr><th>Project</th><th>Repository</th><th>Bot</th><th>Rules</th><th>Credentials</th><th>Webhook</th><th></th></tr></thead><tbody>${cards}</tbody></table></div>`
+      : '<div class="empty">No projects configured yet. Create one to start routing Gitea events.</div>';
+
+    return `<section class="panel">
+      <div class="row between"><h2>Projects</h2><button class="btn primary" id="new-project">New project</button></div>
+      <p class="hint" style="margin-top:0">Each project maps one Gitea repository to the event event relay. Secrets are write-only here: list views never return operator token, bot token or webhook secret values.</p>
+      ${list}
+    </section>
+    ${state.editing !== null ? `<section class="panel"><h2>${state.editExisting ? `Edit ${esc(state.editing.id)}` : 'New project'}</h2>${projectForm(state.editing)}</section>` : ''}`;
+  }
+
+  function renderDeliveries() {
+    const rows = state.events.map((ev) => {
+      const statusClass = ev.status === 'accepted' ? 'ok' : (ev.status === 'ignored' || ev.status === 'duplicate') ? 'warn' : 'bad';
+      const canReplay = ev.project && ev.number > 0 && ev.domain;
+      return `<tr>
+        <td class="nowrap mono">${esc(fmtTime(ev.time))}</td>
+        <td class="mono">${esc(ev.project)}</td>
+        <td class="mono">${esc(ev.event || '–')}</td>
+        <td class="mono">${esc(short(ev.delivery || '–', 28))}</td>
+        <td><span class="badge ${statusClass}">${esc(ev.status)}</span></td>
+        <td class="muted">${esc(ev.reason || '')}</td>
+        <td class="mono">${ev.number ? `${esc(ev.domain)} #${esc(ev.number)} ${esc(ev.kind || '')}/${esc(ev.action || '')}` : '–'}</td>
+        <td class="mono">${esc(ev.actor || '–')}</td>
+        <td class="nowrap"><button class="btn sm" data-action="replay" data-idx="${state.events.indexOf(ev)}" ${canReplay ? '' : 'disabled'}>Replay</button></td>
+      </tr>`;
+    }).join('');
+    return `<section class="panel">
+      <div class="row between"><h2>Webhook deliveries</h2><span class="faint">latest relay audit events (accepted / ignored / rejected / duplicate / replay)</span></div>
+      ${rows ? `<div class="table-wrap"><table><thead><tr><th>Time</th><th>Project</th><th>Event</th><th>Delivery</th><th>Status</th><th>Reason</th><th>Resource</th><th>Actor</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">No webhook deliveries observed yet.</div>'}
+    </section>`;
+  }
+
+  function renderState() {
+    const resRows = state.resources.map((r) => `<tr>
+      <td class="mono">${esc(r.key)}</td>
+      <td class="mono">${r.session_id ? `<a href="#" data-action="noop" title="OpenCode session">${esc(r.session_id)}</a>` : '<span class="badge warn">unmapped</span>'}</td>
+      <td>${esc(r.title || '')}</td>
+      <td class="nowrap">${esc(r.deliveries)}</td>
+      <td class="nowrap mono">${esc(r.last_comment_id)}</td>
+      <td class="nowrap mono">${esc(fmtTime(r.updated_at))}</td>
+      <td class="nowrap"><button class="btn sm danger" data-action="reset-session" data-key="${esc(r.key)}">Reset session</button></td>
+    </tr>`).join('');
+    const pendRows = state.pending.map((p) => `<tr>
+      <td class="mono">${esc(p.key)}</td>
+      <td class="mono">${esc(p.delivery)}</td>
+      <td>${esc(p.kind)} / ${esc(p.action)}</td>
+      <td class="mono">${esc(p.actor || '–')}</td>
+      <td class="nowrap mono">${esc(fmtTime(p.received_at))}</td>
+    </tr>`).join('');
+    return `<section class="panel"><h2>Sessions</h2>
+      ${resRows ? `<div class="table-wrap"><table><thead><tr><th>Resource key</th><th>OpenCode session</th><th>Title</th><th>Deliveries</th><th>Last comment</th><th>Updated</th><th></th></tr></thead><tbody>${resRows}</tbody></table></div>` : '<div class="empty">No resource sessions mapped yet.</div>'}
+      <p class="hint">Reset session clears the stored OpenCode session id for a resource; the next trigger starts a fresh session and rebuilds context from Gitea.</p>
+    </section>
+    <section class="panel"><h2>Pending events</h2>
+      ${pendRows ? `<div class="table-wrap"><table><thead><tr><th>Resource key</th><th>Delivery</th><th>Event</th><th>Actor</th><th>Received</th></tr></thead><tbody>${pendRows}</tbody></table></div>` : '<div class="empty">No pending events.</div>'}
+    </section>`;
+  }
+
+  function renderDLQ() {
+    const rows = state.dlq.map((d) => {
+      const resource = d.number ? `${esc(d.domain)} #${esc(d.number)} ${esc(d.kind || '')}/${esc(d.action || '')}` : '–';
+      const reasonClass = d.reason === 'ttl_expired' ? 'warn' : 'bad';
+      return `<tr>
+        <td class="nowrap mono">${esc(fmtTime(d.failed_at))}</td>
+        <td class="mono">${esc(d.project || (d.event && d.event.project) || '–')}</td>
+        <td class="mono">${resource}</td>
+        <td class="mono">${esc(short(d.delivery || '', 30))}</td>
+        <td><span class="badge ${reasonClass}">${esc(d.reason || 'dead')}</span></td>
+        <td class="muted">${esc(d.error || '')}</td>
+        <td class="nowrap mono">${esc(d.num_delivered || d.attempts || 0)}</td>
+        <td class="nowrap mono">${esc(d.stream_seq || '–')}</td>
+        <td class="nowrap">
+          <button class="btn sm" data-action="replay-dlq" data-id="${esc(d.id)}">Replay</button>
+          <button class="btn sm danger" data-action="delete-dlq" data-id="${esc(d.id)}">Delete</button>
+        </td>
+      </tr>`;
+    }).join('');
+    return `<section class="panel">
+      <div class="row between"><h2>Dead-letter queue</h2><span class="faint">events whose stream TTL elapsed or max_deliver was exhausted; replay publishes a fresh delivery</span></div>
+      ${rows ? `<div class="table-wrap"><table><thead><tr><th>Failed at</th><th>Project</th><th>Resource</th><th>Delivery</th><th>Reason</th><th>Error</th><th>Delivered</th><th>Stream seq</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">No dead-lettered events.</div>'}
+    </section>`;
+  }
+
+  function renderReplies() {
+    const rows = state.replies.map((r) => `<tr>
+      <td class="nowrap mono">${esc(fmtTime(r.time))}</td>
+      <td class="mono">${esc(r.project)}</td>
+      <td><span class="mono">${esc(r.key)}</span><div class="faint mono">delivery ${esc(r.delivery)} · ${esc(r.bytes)} bytes</div></td>
+      <td class="mono">${esc(r.session_id)}</td>
+      <td>${esc(r.worker_id || '–')}</td>
+      <td>${esc(r.excerpt || '')}</td>
+    </tr>`).join('');
+    return `<section class="panel">
+      <div class="row between"><h2>Recent replies</h2><span class="faint">audit excerpts of comments posted back to Gitea (bounded in KV)</span></div>
+      ${rows ? `<div class="table-wrap"><table><thead><tr><th>Time</th><th>Project</th><th>Resource / delivery</th><th>Session</th><th>Worker</th><th>Excerpt</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">No replies recorded yet.</div>'}
+    </section>`;
+  }
+
+  function render() {
+    renderHead();
+    let html = '';
+    if (state.lastError) html += `<section class="panel" style="border-color: rgba(248,81,73,.5)"><strong>Request failed:</strong> ${esc(state.lastError)}</section>`;
+    if (state.tab === 'overview') html += renderOverview();
+    else if (state.tab === 'projects') html += renderProjects();
+    else if (state.tab === 'deliveries') html += renderDeliveries();
+    else if (state.tab === 'state') html += renderState();
+    else if (state.tab === 'replies') html += renderReplies();
+    else if (state.tab === 'dlq') html += renderDLQ();
+    $('#view').innerHTML = html;
+    bindView();
+  }
+
+  // ---- events ----
+
+  function bindView() {
+    const form = $('#project-form');
+    if (form) {
+      form.addEventListener('submit', onSaveProject);
+      $('#pf-cancel').addEventListener('click', () => { state.editing = null; render(); });
+    }
+  }
+
+  async function onSaveProject(ev) {
+    ev.preventDefault();
+    const trig = {
+      mention_names: $('#pf-mentions').value.split(',').map((s) => s.trim()).filter(Boolean),
+      slash_commands: $('#pf-commands').value.split(',').map((s) => s.trim()).filter(Boolean),
+      labels: $('#pf-labels').value.split(',').map((s) => s.trim()).filter(Boolean),
+      label_prompts: {},
+      on_assign: $('#pf-onassign').checked,
+      on_review_request: $('#pf-onreview').checked,
+      on_pr_open: $('#pf-onpropen').checked,
+      on_pr_sync: $('#pf-onprsync').checked,
+      reply_without_mention: $('#pf-onreply').checked,
+    };
+    for (const line of $('#pf-prompts').value.split('\n')) {
+      const i = line.indexOf('=');
+      if (i > 0) {
+        const k = line.slice(0, i).trim();
+        const v = line.slice(i + 1).trim();
+        if (k && v) trig.label_prompts[k] = v;
+      }
+    }
+    const id = $('#pf-id').value.trim();
+    if (!id) return toast('project id is required', 'err');
+    const body = {
+      id,
+      name: $('#pf-name').value.trim(),
+      gitea_url: $('#pf-gitea').value.trim(),
+      repo: $('#pf-repo').value.trim(),
+      bot_username: $('#pf-bot').value.trim(),
+      agent: $('#pf-agent').value.trim(),
+      token: $('#pf-token').value.trim(),
+      token_env: $('#pf-token-env').value.trim(),
+      bot_token: $('#pf-bot-token').value.trim(),
+      bot_token_env: $('#pf-bot-token-env').value.trim(),
+      webhook_secret: $('#pf-secret').value.trim(),
+      webhook_secret_env: $('#pf-secret-env').value.trim(),
+      triggers: trig,
+    };
+    try {
+      const res = await api(`/api/projects/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
+      state.editing = null;
+      toast(`Saved project ${id} (config revision ${res.revision})`, 'ok');
+      await refresh();
+    } catch (err) {
+      toast(`Save failed: ${err.message}`, 'err');
+    }
+  }
+
+  document.addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('[data-action]');
+    if (!btn) {
+      if (ev.target.id === 'new-project') {
+        state.editing = { id: '', triggers: {} };
+        state.editExisting = false;
+        render();
+      }
+      return;
+    }
+    const action = btn.dataset.action;
+    if (action === 'noop') { ev.preventDefault(); return; }
+    if (action === 'edit-project') {
+      const p = state.projects.find((x) => x.id === btn.dataset.id);
+      if (!p) return;
+      state.editing = JSON.parse(JSON.stringify(p));
+      state.editExisting = true;
+      render();
+      window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+      return;
+    }
+    if (action === 'delete-project') {
+      const id = btn.dataset.id;
+      if (!confirm(`Delete project "${id}" from the shared config? Incoming webhooks will stop until it is re-added.`)) return;
+      try {
+        const res = await api(`/api/projects/${encodeURIComponent(id)}?purge=1`, { method: 'DELETE' });
+        delete state.hooks[id];
+        toast(`Deleted project ${id} (purged ${res.purged_keys ?? 0} KV keys)`, 'ok');
+        await refresh();
+      } catch (err) { toast(`Delete failed: ${err.message}`, 'err'); }
+      return;
+    }
+    if (action === 'check-bot') {
+      const id = btn.dataset.id;
+      btn.disabled = true;
+      try {
+        const res = await api(`/api/projects/${encodeURIComponent(id)}/bot`);
+        const who = res.login ? `@${res.login}` : 'unknown';
+        if (!res.bot_username) {
+          toast(`Bot token belongs to ${who}; set Bot username to ${res.login || ''} to enable @mention triggers`, 'err');
+        } else if (!res.matches) {
+          toast(`Bot account mismatch: token belongs to ${who}, configured bot_username is @${res.bot_username}`, 'err');
+        } else {
+          toast(`Bot account ${who} matches @${res.bot_username} (source: ${res.source}); trigger with ${res.mention || who}`, 'ok');
+        }
+      } catch (err) { toast(`Bot check failed: ${err.message}`, 'err'); }
+      btn.disabled = false;
+      return;
+    }
+    if (action === 'check-hook' || action === 'register-hook') {
+      const id = btn.dataset.id;
+      try {
+        let res;
+        if (action === 'check-hook') {
+          res = await api(`/api/projects/${encodeURIComponent(id)}/webhook`);
+          state.hooks[id] = res;
+          toast(res.configured ? `Webhook registered for ${id} (${res.hooks.length} hook)` : `No webhook registered for ${id} at ${res.webhook_url}`, res.configured ? 'ok' : 'err');
+          render();
+        } else {
+          res = await api(`/api/projects/${encodeURIComponent(id)}/webhook`, { method: 'POST', body: '{}' });
+          state.hooks[id] = { configured: true, webhook_url: res.webhook_url, hooks: [res.hook] };
+          toast(`Webhook ${res.action} (hook #${res.hook.id}) → ${res.webhook_url}`, 'ok');
+          render();
+        }
+      } catch (err) { toast(`${action === 'check-hook' ? 'Hook check' : 'Webhook registration'} failed: ${err.message}`, 'err'); }
+      return;
+    }
+    if (action === 'replay') {
+      const ev = state.events[Number(btn.dataset.idx)];
+      if (!ev) return;
+      btn.disabled = true;
+      try {
+        const res = await api('/api/replay', { method: 'POST', body: JSON.stringify({ delivery: ev.delivery }) });
+        toast(`Replay published: ${res.delivery} → ${res.subject}`, 'ok');
+        await refresh();
+      } catch (err) {
+        toast(`Replay failed: ${err.message}`, 'err');
+        btn.disabled = false;
+      }
+      return;
+    }
+    if (action === 'replay-dlq') {
+      const id = btn.dataset.id;
+      if (!id) return;
+      btn.disabled = true;
+      try {
+        const res = await api(`/api/dlq/${encodeURIComponent(id)}/replay`, { method: 'POST', body: '{}' });
+        toast(`DLQ replay published: ${res.delivery} → ${res.subject}`, 'ok');
+        await refresh();
+      } catch (err) {
+        toast(`DLQ replay failed: ${err.message}`, 'err');
+        btn.disabled = false;
+      }
+      return;
+    }
+    if (action === 'delete-dlq') {
+      const id = btn.dataset.id;
+      if (!id) return;
+      if (!confirm(`Delete dead letter "${id}" from the DLQ?`)) return;
+      try {
+        await api(`/api/dlq/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        toast(`Deleted dead letter ${id}`, 'ok');
+        await refresh();
+      } catch (err) { toast(`Delete DLQ record failed: ${err.message}`, 'err'); }
+      return;
+    }
+    if (action === 'forget-worker') {
+      const id = btn.dataset.id;
+      if (!confirm(`Forget worker "${id}" heartbeat record?`)) return;
+      try {
+        await api(`/api/workers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        toast(`Forgot worker ${id}`, 'ok');
+        await refresh();
+      } catch (err) { toast(`Forget failed: ${err.message}`, 'err'); }
+      return;
+    }
+    if (action === 'reset-session') {
+      const key = btn.dataset.key;
+      if (!confirm(`Reset stored OpenCode session for ${key}?`)) return;
+      try {
+        await api('/api/resources/reset-session', { method: 'POST', body: JSON.stringify({ key }) });
+        toast(`Session mapping reset for ${key}`, 'ok');
+        await refresh();
+      } catch (err) { toast(`Reset failed: ${err.message}`, 'err'); }
+      return;
+    }
+  });
+
+  $('#tabs').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-tab]');
+    if (b) setTab(b.dataset.tab);
+  });
+  $('#refresh').addEventListener('click', () => refresh().then(() => toast('Refreshed', 'ok')));
+  $('#auto').addEventListener('change', (ev) => { state.auto = ev.target.checked; });
+
+  setInterval(() => { if (state.auto) refresh(); }, 5000);
+  refresh();
+})();
+</script>
+</body>
+</html>

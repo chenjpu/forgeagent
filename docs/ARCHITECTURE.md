@@ -1,0 +1,174 @@
+# 架构说明
+
+## 1. 目标与设计原则
+
+`forgeagent` 是一个通用的人机协作 Agent 网关（当前内置 Gitea 与 OpenCode 适配器，可向多 Forge / 多 Agent Runtime 扩展）：
+
+- **事件轻量化**：webhook 在 relay 中验签、归一化后只发布“事件”元数据（`forgeagent.v1`），正文、标题、标签、diff、分支名一律不进入 NATS。
+- **权威数据在 Gitea**：worker 被叫醒后按元数据回查 Gitea 最新 State（Issue/PR、评论、diff），再判断该做什么；Gitea 评论是唯一权威对话记录。
+- **每个 Issue / PR 一个独立长期会话**：OpenCode 会话按 `(provider, project, domain, number)` 映射；同一讨论串共享上下文，不同讨论串互不干扰。
+- **至少一次处理、幂等回写**：事件经 JetStream WorkQueue stream + durable pull consumer 投递（显式 Ack/NakWithDelay/Term），流 TTL 与重试上限兜底进 DLQ；worker 侧同时保留 KV 持久化 pending outbox、稳定 message ID 与回写评论隐藏标记，保证崩溃/重启/重试不丢事件、不重复发评论、不形成自触发循环。
+- **无外部数据库**：全部持久化状态存放于 JetStream KV；JSON 配置文件只作为启动 bootstrap/示例，运行期平台配置存 KV 并支持热更新。
+- **可配置的触发规则**：不写死任何项目；提及、斜杠命令、标签、分配、review 请求等均为通用规则，可由控制面修改并热应用。
+
+## 2. 组件
+
+### 2.1 `event`（消息模型）
+
+- `Schema = "forgeagent.v1"`；字段：`delivery`、`provider=gitea`、`project`、`repo`/`repo_id`、`domain`（`issue` / `pr`）、`number`、`kind`、`action`、`actor`、`url`、`ts`，以及仅控制面重放时置位的 `replay`（`omitempty`）。
+- 资源 key：`<provider>/<project>/<domain>/<number>`，调度、会话映射、状态游标都以它为粒度。
+- NATS subject：`evt.<prefix>.gitea.<project>.<domain>.<number>.<kind>.<action>`（`SubjectForPrefix`，空 prefix 归一化为 `forgeagent`；旧 `Subject()` 保留 `evt.gitea...` 兼容单测），全部为有限低基数的安全 token，便于 durable consumer 按 project/domain 过滤与观测。
+- `Validate()` 检查 schema、token 字符集与必填项；delivery 格式受限于安全字符集；`ValidPrefix` 限制 `kv_prefix` 为 `[A-Za-z0-9_-]{1,48}`。
+
+### 2.2 `gitea`
+
+- **验签**（`signature.go`）：对原始请求 body 计算 HMAC-SHA256（支持 `X-Gitea-Signature` 的 hex 与 `sha256=` 前缀形式），常量时间比较；delivery 取 `X-Gitea-Delivery`，event 取 `X-Gitea-Event`。
+- **归一化**（`normalize.go`）：把 Gitea webhook 转为 `event.Event`，不把文本内容带进消息。支持的事件类型包括：
+  - `issue_comment` / `pull_request_comment` → `comment`
+  - `issue_label` / `pull_request_label` → `label`（`label_updated`）
+  - `issues` / `pull_request` → `assign` / `assignee` / `opened` / `synchronized` / `closed` / `reopened` 等
+  - `pull_request_review_request` → `review_request`
+  - `pull_request_review` → `review`
+  - bot 自身作为 sender 的事件、空事件类型、无法识别的事件会被显式忽略并给出原因。
+- **REST v1 客户端**（`client.go`、`hooks.go`）：`GetIssue`、`GetPullRequest`、`ListComments`、`CreateComment`、`GetPullDiff`、`ListHooks`、`CreateHook`、`UpdateHook`、`DeleteHook`、`CurrentUser`（`GET /api/v1/user`，供控制面校验机器人账号）；认证为 `Authorization: token <token>`；对 404 与临时失败返回可区分的错误。
+
+### 2.3 `settings`
+
+- 共享平台配置文档 `Document{Revision, UpdatedAt, Projects}` 与 `Project{ID, Name, GiteaURL, Repo, BotUsername, Agent, Token, TokenEnv, BotToken, BotTokenEnv, WebhookSecret, WebhookSecretEnv, Triggers}`。
+  - `Token`/`TokenEnv`：控制面操作凭据（webhook 检查/注册）；也可作为 worker 机器人 token 的回退。
+  - `BotToken`/`BotTokenEnv`：forgeagent-worker 后端 Gitea 操作（读取 Issue/PR/评论/diff、回写评论、reconcile）使用的机器人账号 token，优先于 `Token`。
+  - `BotUsername`（兼容输入 `@name`，归一化存储为 `name`）：机器人账号用户名，用于防循环、分配/review 触发判断、prompt 身份说明，并自动作为 Gitea `@<bot_username>` 提及触发词。
+- `Triggers` 与 `NormalizeTriggers` 统一触发规则的默认值与归一化；relay/worker/control 复用同一类型，避免配置漂移。
+
+### 2.4 `eventstream`（JetStream 事件流）
+
+- `StreamName(prefix) = FORGEAGENT_<prefix>_EVENTS`，`StreamSubjectFilter = evt.<prefix>.>`；`EnsureStream` 幂等创建/更新 stream（`WorkQueuePolicy`、`FileStorage`、`DiscardOld`、`MaxAge=event_ttl`、`Duplicates=min(2m, event_ttl)`；NATS 拒绝去重窗口大于 MaxAge，短 TTL 自动收缩窗口），并发创建时容忍已存在。
+- `ConsumerName(prefix, project, domain) = event_<prefix>_<project>_<domain>`（超过 120 字符时取前 103 字符 + `_` + 16 位 sha256 hex）；`EnsureConsumer` 幂等创建/更新 durable pull consumer（`FilterSubject=evt.<prefix>.gitea.<project>.<domain>.>`、`AckExplicit`、`DeliverAll`、`ReplayInstant`、`AckWait`、`MaxDeliver`）。
+- `Publisher`：校验 subject 与 event 的 `SubjectForPrefix` 一致；以 `MsgId=sha256(provider:project:delivery)[:16]` 发布并等待 PubAck；超时返回包装后的 `context.DeadlineExceeded`（HTTP 层映射 504）；发布成功后向 KV `EventJournal` 写 `InflightRecord{Event, Subject, PublishedAt, ExpiresAt=PublishedAt+event_ttl}`。journal 可为 nil（file fallback）。
+
+### 2.4.1 `state`（JetStream KV）
+
+- `state.Store` 接口统一 worker 所需状态读写；`*state.KVStore` 为默认实现，`FileAdapter`/`NewFileStore` 适配 `state_store: "file"` 的单文件 fallback。
+- `OpenKV(nc, KVOptions{Prefix, ProcessedTTL, EventTTL, ReplyTTL, InflightTTL, DLQTTL, ...})` 在 JetStream 上打开/创建 9 个 FileStorage 桶（History=1）：
+  - `<prefix>_resources`：`ResourceState`（session_id、title、created_at/updated_at、last_comment_id、deliveries）；
+  - `<prefix>_pending`：每个资源 key 一个 JSON 数组 `PendingEvent{Event, ReceivedAt, Seq}`，CAS 更新，同 delivery 幂等；
+  - `<prefix>_deliveries`：processed 标记（TTL 7 天，key `<project>.<base64url(delivery)>`）；
+  - `<prefix>_workers`：worker 心跳快照与 TTL（7 天）；
+  - `<prefix>_events`：webhook 审计事件（TTL 24h，按时间排序 key）；
+  - `<prefix>_replies`：回复审计（TTL 24h）；
+  - `<prefix>_config`：平台配置 `platform` key，revision CAS；
+  - `<prefix>_inflight`：事件流 TTL 追踪 journal（默认 `InflightTTL = event_ttl + 24h`，各 main 传入；OpenKV 默认 8 天）；
+  - `<prefix>_dlq`：死信记录（TTL `DLQTTL`，默认 7 天），key = `project.base64url(delivery)`，`AddDLQ` 按该 key 幂等（保留首条）。
+- `EventJournal` 接口及 `*KVStore` 实现：`PutInflight`/`DeleteInflight`/`ExpiredInflight`/`SweepExpiredEvents`/`AddDLQ`/`GetDLQ`/`ListDLQ`（按 FailedAt 降序）/`DeleteDLQ`，以及 `RunEventSweeper(ctx, interval)`。
+  - `SweepExpiredEvents(now, limit)`：找出 `ExpiresAt <= now` 的 inflight；未 processed 则写 DLQ（`reason=ttl_expired`，error 说明流 TTL 已过）、`ClearPendingUpTo` 清理 pending，并在写入后二次检查 processed 以处理竞态（若已完成则删除刚写/残留的 DLQ）；processed 条目只清理 inflight 与任何残留 DLQ。返回移除数与新死信数。
+  - `DeleteProjectState` 同时清理该项目的 resources/pending/processed/events/replies/inflight/DLQ。
+- `platform.go` 提供 `LoadPlatformConfig` / `SavePlatformConfig`（revision 自增的 CAS 保存）与 `WatchPlatformConfig`（KV watch `platform` key，供 relay/worker 热应用）。
+- KV key 做 `.`/`/` 映射；桶名统一加前缀以便测试与多环境隔离。
+
+### 2.5 `relay`
+
+- `POST /hooks/{project}`：按 project 查配置 → 读原始 body → 验签 → 校验 delivery → 去重（KV processed，`dedupe_ttl`）→ 归一化 → 过滤（repo 不匹配、bot、unsupported）→ 发布到 JetStream 事件流（subject 带 `kv_prefix`）；接受/忽略/拒绝结果写入 KV events 审计。
+  - 发布失败返回 502/504 且**不**标记已去重，让 Gitea 重试；超时映射 504；
+  - 成功获得 PubAck 并写 inflight journal 后才标记已处理；
+  - 验签失败 401，非法 JSON 400，未知 project 404。
+- 事件发布使用 `eventstream.Publisher`（`Publish` 等待 PubAck + MsgId 去重 + inflight journal；`publish_timeout` 默认 5s）；启动时确保 stream 存在，并在后台运行 `RunEventSweeper(sweep_interval)` 将 TTL 过期事件转 DLQ。
+- `GET /healthz`：存活探针。
+- `POST /api/workers/heartbeat`、`GET /api/workers`：把 worker 心跳快照写入/读取 KV（按 `worker_id`，TTL 判定在线），供控制面展示。
+- `ApplyProjects`：watch 平台配置后原子替换项目集合与 Gitea 客户端。
+- 启动时必须能连接 NATS 并打开 KV（不做静默文件降级）；配置文件项目作为初始 bootstrap。
+
+### 2.6 `worker` / supervisor
+
+- 启动时连接 NATS、确保事件流存在、打开 KV（`state_store: "jetstream"`，默认）或加载 `state_file`（显式 `file` fallback），为每个 project/domain 绑定 durable pull consumer 并启动 `pullLoop`（`Fetch(16)`），并恢复 pending outbox。
+- `ApplyProjects`：watch 平台配置后原子替换 projects/Gitea clients，并动态增删 durable consumer/pull loop。
+- 收到 event（`onMessage`）：校验 payload、subject 与 project 配置；非法/不匹配/未配置项目直接 `Term`；合法 event 交给 scheduler（携带完成回调 `completeMessage`），写入 pending outbox 在 `handle` 内完成（幂等，按 `Seq` 排序）。
+- **完成语义 `completeMessage`**：成功 → `AckSync` + 清 inflight + 清残留 DLQ；失败 → 读取 `NumDelivered`，未达 `MaxDeliver` 时 `NakWithDelay(retry.backoff)`，达到上限时 `AddDLQ(reason=max_deliver_exceeded)` + `ClearPendingUpTo` + 清 inflight + `Term`；shutdown/ctx 取消时不 Ack/Nak，留在流内等待重投。
+- **scheduler**：按资源 key 维护 `pending` 与运行状态；同一 key 串行，不同 key 并行。运行中若失败，按 `retry.max_attempts` / `retry.backoff` 重试；队列里已有 pending 时合并为一次 `handle` 调用（取最新 pending）；被新 event 替换的旧 pending 回调以 `nil` 解析（视为已合并，可 Ack），ctx 取消时 active 与 pending 回调都以 `ctx.Err()` 解析（worker 不 Ack/Nak）。
+- **`handle` 流程**：
+  1. 校验并过滤（repo 不一致、已 processed 的 delivery → 直接成功清理）。
+  2. 记录当前最大 pending 序号，加载资源状态（`SessionID`、`LastCommentID`、`Deliveries`）。
+  3. 从 Gitea 权威拉取资源（Issue 或 PR）；Gitea 404 → 视为资源已删除，标记 processed 并清理 pending。
+  4. 拉取该资源全部评论（按 ID 升序），过滤掉 bot 自己公众号评论与带隐藏标记的回复，得到“新的、未处理的人类评论”（ID > `LastCommentID`）。
+  5. 按 `trigger.go` 判定是否触发：提及（`mention_names`，以及由 `bot_username` 自动生效的 Gitea 原生 `@<bot_username>`）、斜杠命令（`slash_commands`）、标签（`labels` / `label_prompts`）、分配（`on_assign`）、review 请求（`on_review_request`）、可选 `on_pr_open`/`on_pr_sync`、`reply_without_mention`；若 event 带 `replay=true` 则以 `manual_replay` 强制触发。
+  6. 未触发：标记 processed、清理 pending，不建会话、不推进游标。
+  7. 触发：构造 prompt。
+     - 无会话（首次或会话丢失重建）：**fresh prompt** —— Issue/PR 标题、正文、当前状态、最新人类评论（本批）、以及“当前描述/角色”说明；
+     - 已有会话：**incremental prompt** —— 只附带自 `LastCommentID` 以来的新人类评论与当前事件触发说明；手动重放时附带重新检查当前状态的说明。
+     - prompt 内容按预算截断，剥离隐藏标记。
+  8. 调用 OpenCode：无会话则 `POST /api/session`（默认 deny-all 权限，agent 可配置）；以**稳定 message ID**（由资源 key + delivery 派生）调用 `POST /api/session/{id}/prompt`，再 `POST /api/experimental/session/{id}/wait` 等待完成。
+     - 会话 404（被清理/重启丢失）→ 清空映射、重建 fresh session 并重发本次 prompt。
+  9. 读取 OpenCode 最新 assistant 文本（`GET /api/session/{id}/message?limit=20`），在 Gitea 创建评论：正文 + `\n\n<!-- forgeagent:v1 delivery=<delivery> msg=<messageID> -->`。
+     - 提示词明确要求不得调用工具/执行 shell/访问本地文件系统或输出 tool-call 标记，只能基于 Issue/PR 上下文回复。
+     - 若 assistant 文本仍包含原始 tool-call 标记（如 DeepSeek DSML `<\uFF5CDSML\uFF5C ...>`、`<invoke name=...>`、`<function_calls>`、`<tool_call>` 等），worker **不会**把它发到 Gitea，而是在同一会话追加一条纯文本修正提示（稳定消息 ID `<msgID>-fix<N>`，最多 2 次）并重新等待；仍泄漏则返回错误进入重试/DLQ。
+     - 若 Gitea 中已存在相同 marker 的评论（重复重试场景），则不重复发。
+     - 回写成功后写一条 KV reply 审计（delivery、session、excerpt、bytes）。
+  10. 更新资源状态：`SessionID`、`LastCommentID`（推进到本次看到的最大评论 ID）、`Deliveries`；标记 processed；清理已完成的 pending。
+- **失败语义**：任何一步失败（除已确认 404 丢弃）都返回错误，event 留在 pending outbox 中；本次不标记 processed、不推进游标、不更新会话计数（若已创建的新会话仍可复用）。scheduler 重试耗尽后上报最终错误，worker 通过 JetStream `NakWithDelay` 触发重投；达到 `max_deliver` 后写入 DLQ（`max_deliver_exceeded`）并清理 pending，等待控制面重放；TTL 过期未处理的 event 由 sweeper 进入 DLQ（`ttl_expired`）。
+- **心跳**：worker 按 `heartbeat_interval` 主动 `POST relay_url/api/workers/heartbeat`（worker_id、版本、项目列表、当前 summary：sessions/pending/pending_total/reconcile 统计）；worker 不向 OpenCode 注册任何东西。
+- **reconcile**：`reconcileLoop` 按 `reconcile_interval`（默认 5m，`0` 禁用；`reconcile_on_start` 启动时立即执行一次）扫描 KV `Resources()` 中 `SessionID != ""` 的资源，拉取 Gitea 评论，若 `LastCommentID` 之后出现新的人类评论且 `evaluateTriggers` 判定触发，则提交合成 event（`Kind="reconcile"`、`Action="swept"`、`Delivery="reconcile-<unixnanos>-<domain><number>"`）；统计（last_reconcile_at/checked/submitted）通过心跳 summary 暴露给控制面。
+
+### 2.7 `opencode` 客户端
+
+- Basic auth：用户名固定 `opencode`，密码来源依次为配置 `opencode.password`、`opencode.password_env`、或本机回环地址时自动读取 `~/.config/opencode/service.json`；远程 OpenCode 必须显式配置密码。
+- 接口：`CreateSessionWithAgent`（标题、agent、权限规则；默认 deny-all 工具权限，最终权限由 OpenCode agent 自身配置决定）、`Prompt`（稳定 message ID）、`Wait`、`Messages`、`DeleteSession`。
+- 支持超时/上下文取消，错误区分 404 与其他失败。
+
+### 2.8 `control`（Web 控制面）
+
+- `forgeagent-control` 连接 NATS 并打开同一 `kv_prefix` 的 KV/事件流，启动时若 KV 平台配置为空且配置了 `seed_file` 则导入初始化；重放使用 `eventstream.Publisher` 发布到带前缀的事件流 subject，同时运行 `RunEventSweeper(sweep_interval)`。
+- 全部 API/UI 由 HTTP Basic Auth 保护（`/healthz` 公开）；未认证返回 401 与 `WWW-Authenticate`。
+- 平台配置以 `state.Document` 存于 KV `_config` 桶；保存使用 revision CAS 并自增 `Revision`，relay/worker 通过 `WatchPlatformConfig` 热应用。
+- 响应脱敏：`token`/`bot_token`/`webhook_secret` 仅返回设置状态布尔与 env 名；PUT 时为空/掩码值保留旧 secret；显式提供 `token_env`/`bot_token_env`/`webhook_secret_env` 时切换为 env 引用（空 env 引用保留旧 env/literal 配对）；项目校验要求 `token|token_env` 与 `webhook_secret|webhook_secret_env`（`bot_token|bot_token_env` 可选，未配置时 worker 回退到操作 token）。
+- 项目配置同时支持专用机器人账号：`bot_username` + `bot_token`/`bot_token_env`；`GET /api/projects/{id}/bot` 用实际生效的 worker 凭据调用 Gitea `/api/v1/user`，返回 `login`/`source`/`matches`/`mention`，不泄露 token。UI 表单项包含 Bot account token、Bot token env var，并提供 “Check bot” 按钮。
+- 触发匹配在 worker `evaluateTriggers` 中把 `@<bot_username>` 自动加入有效提及集合（不要求写入 `mention_names`，且按 token 边界匹配，`@agent-bot` 不会匹配 `@agent-bots`）。
+- API：`GET /api/overview`、`GET/PUT/DELETE /api/projects[/{id}]`、`GET/POST /api/projects/{id}/webhook`、`GET /api/projects/{id}/bot`、`GET /api/workers` + `DELETE /api/workers/{id}`、`GET /api/state`、`GET /api/events`、`GET /api/replies`、`GET /api/dlq` + `GET/DELETE /api/dlq/{id}` + `POST /api/dlq/{id}/replay`、`POST /api/replay`、`POST /api/resources/reset-session`。
+- `POST /api/replay` 支持按资源元数据（project/domain/number 等）或原始 `delivery` 从事件审计定位事件，合成新 `delivery`（`replay-...`）并置 `replay=true` 发布，从而绕过“游标已最新”的 no-op 判定，强制 worker 在同一会话再执行一轮。`POST /api/dlq/{id}/replay` 从死信记录读取原 event 元数据，生成新的 `replay-...` delivery 发布；原 DLQ 记录保留（需单独 DELETE）。发布成功/失败均写审计事件（`replay` / `dlq_replay`，状态 accepted/error）；发布失败按 `context.DeadlineExceeded` 返回 504，否则 502。
+- `Backend` 之外提供可选 `DLQBackend` 接口（`ListDLQ`/`GetDLQ`/`DeleteDLQ`）；不实现时 list 返回空列表并标 `supported:false`，其余 DLQ 路由返回 501。
+- 内嵌 UI（`ui.html`）提供 6 个 tab（Overview、Projects & rules、Deliveries、Sessions & pending、Replies、Dead letters）、5s 自动刷新、项目编辑（含 operator token/token_env、bot account token/bot_token_env、webhook secret/webhook_secret_env 输入）、Check bot、hook 检查/注册、事件与 delivery 重放、DLQ 列表与 Replay/Delete、worker forget、session reset、操作 toast。
+
+### 2.9 `state` 文件 fallback
+
+- 当 worker 配置 `state_store: "file"` 时使用单文件 JSON（`state_file`，默认 `./var/worker-state.json`），原子写入（临时文件 + rename，0600 权限）；仅承载 worker 状态，控制面与 relay 协调数据仍使用 KV。默认 `jetstream` 模式无本地状态文件。
+
+## 3. 关键时序（首次提及触发）
+
+```
+人类在 Issue 评论 "@agent 帮我看下"
+  → Gitea webhook POST /hooks/demo
+  → relay: 验签 OK → 归一化 event(delivery=d1, kind=comment, action=created) → JetStream publish(subject evt.<prefix>.gitea.demo.issue.7.comment.created, MsgId) + PubAck
+  → relay: 写 KV inflight journal（ExpiresAt = now + event_ttl）并写 KV events（accepted）
+  → worker(durable pull consumer): Fetch → 入 KV pending → scheduler 调度 gitea/demo/issue/7
+  → worker: GET issue 7, GET comments → 新人类评论含 @agent → 触发
+  → OpenCode: 创建 session（deny-all）→ prompt(fresh, msgID=stable) → wait → 读 assistant 文本
+  → Gitea: POST comment（正文 + 隐藏 marker）
+  → worker: 写 KV replies 审计
+  → KV: session_id=..., last_comment_id=N, deliveries=1, processed+=d1, pending 清空, inflight 清除
+  → worker: AckSync（WorkQueue 流移除消息；若失败则 NakWithDelay，达到 max_deliver 进入 DLQ）
+  → 后续 "@agent ..." 或 "/agent ..."：复用同一 session，增量 prompt
+  → 后续不带触发词的评论 / bot 自己的评论：not triggered，不再回复、不推进游标
+  → worker 长时间离线：事件超 event_ttl 后由 sweeper 从 inflight 转入 DLQ；控制面可重放/删除
+```
+
+## 4. 失败处理与语义边界
+
+| 场景 | 行为 |
+| --- | --- |
+| webhook 验签失败 | 401，不入事件流；写 KV events（rejected） |
+| relay 发布 JetStream 失败/超时 | 502/504，不标记去重，等 Gitea 重试；超时为 `context.DeadlineExceeded` |
+| 重复 delivery | relay 去重直接 200；JetStream MsgId 去重；worker 侧 processed 去重 |
+| worker 处理中崩溃 | JetStream 消息未 Ack，AckWait 到期后重投；event 仍在 KV pending，重启后恢复；OpenCode 侧 stable message ID 避免重复 prompt；Gitea 侧 marker 避免重复评论 |
+| Gitea 评论写入失败 | 留 pending；scheduler 重试后 `NakWithDelay`，达到 `max_deliver` 写 DLQ（`max_deliver_exceeded`）并清 pending；成功后同一 marker 不重复写 |
+| OpenCode 会话丢失（404） | 重建 fresh session 并重发当前 prompt |
+| Gitea 资源 404 | 丢弃该 event，标记 processed 并 Ack |
+| 事件在流 TTL 内未被处理 | sweeper 将 inflight 到期且未 processed 的 event 写入 DLQ（`ttl_expired`），清 pending/inflight |
+| NATS 短暂断连 | relay 发布失败返回 5xx（Gitea 重试）；worker 自动重连 pull consumer 继续消费 |
+| worker 离线期间到达的事件 | 事件持久在 WorkQueue 流中，worker 上线后消费；超过 `event_ttl` 则进 DLQ 可重放；reconcile 仍可从 Gitea 评论补齐触发 |
+| 手动重放已处理事件 | 控制面发布带 `replay=true` 的新 event，worker 强制在同一会话重新执行并回写 |
+| DLQ 重放 | 控制面生成新的 `replay-...` delivery 重新发布，原 DLQ 记录保留；可单独 Delete |
+
+## 5. 已知边界
+
+- relay/worker 配置文件仍要求至少一个 bootstrap 项目；KV 平台配置可覆盖项目集合。
+- 多 worker 场景下同一 durable consumer 由 JetStream 竞争投递，worker 内再按资源 key 串行；KV 的 pending/resources 没有跨 worker 淘汰/抢占语义，跨 worker 严格单飞仍依赖 durable consumer 的 Ack 语义。
+- reconcile 仅扫描 KV 中已有会话的资源与触发评论；从未建立会话/从未产生本地记录的资源不会被扫描。
+- 控制面 secret 只读环境变量/literal 引用，不回显明文；配置更新后需确保 relay/worker 进程环境变量可用。

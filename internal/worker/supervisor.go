@@ -1,0 +1,933 @@
+package worker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/nats-io/nats.go"
+
+	"github.com/chenjpu/forgeagent/internal/event"
+	"github.com/chenjpu/forgeagent/internal/eventstream"
+	"github.com/chenjpu/forgeagent/internal/gitea"
+	"github.com/chenjpu/forgeagent/internal/opencode"
+	"github.com/chenjpu/forgeagent/internal/scheduler"
+	"github.com/chenjpu/forgeagent/internal/settings"
+	"github.com/chenjpu/forgeagent/internal/state"
+)
+
+const (
+	maxReplyRunes  = 30000
+	maxTitleRunes  = 80
+	maxSessionName = 140
+)
+
+// Supervisor consumes events, evaluates triggers, drives OpenCode sessions
+// and posts replies back to Gitea. One Supervisor owns one state store.
+type Supervisor struct {
+	cfg      *Config
+	store    state.Store
+	oc       *opencode.Client
+	logf     func(string, ...any)
+	now      func() time.Time
+	started  time.Time
+	nc       *nats.Conn
+	ownsConn bool
+
+	mu       sync.RWMutex
+	projects map[string]*ProjectConfig
+	gitea    map[string]*gitea.Client
+
+	subMu      sync.Mutex
+	js         nats.JetStreamContext
+	runCtx     context.Context
+	subStarted bool
+	subs       map[string]*jsSubscription
+	subWg      sync.WaitGroup
+
+	sched *scheduler.Scheduler
+	hb    *http.Client
+
+	reconcileMu sync.Mutex
+	statsMu     sync.Mutex
+	reconcile   reconcileState
+}
+
+// jsSubscription is one durable JetStream pull subscription for a
+// project/domain pair.
+type jsSubscription struct {
+	sub    *nats.Subscription
+	cancel context.CancelFunc
+}
+
+type reconcileState struct {
+	lastAt    string
+	checked   int
+	submitted int
+}
+
+// NewSupervisor builds a supervisor. gitea clients are created per configured
+// project. logf may be nil.
+func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf func(string, ...any)) (*Supervisor, error) {
+	if cfg == nil {
+		return nil, errors.New("worker config is nil")
+	}
+	if store == nil {
+		return nil, errors.New("worker state store is nil")
+	}
+	if oc == nil {
+		return nil, errors.New("opencode client is nil")
+	}
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	s := &Supervisor{
+		cfg:      cfg,
+		store:    store,
+		oc:       oc,
+		logf:     logf,
+		now:      func() time.Time { return time.Now().UTC() },
+		started:  time.Now().UTC(),
+		gitea:    make(map[string]*gitea.Client, len(cfg.Projects)),
+		projects: make(map[string]*ProjectConfig, len(cfg.Projects)),
+		hb:       &http.Client{Timeout: 5 * time.Second},
+	}
+	for i := range cfg.Projects {
+		p := &cfg.Projects[i]
+		gc, err := gitea.NewClient(p.GiteaURL, workerGiteaToken(p), p.Repo)
+		if err != nil {
+			return nil, fmt.Errorf("project %q: %w", p.ID, err)
+		}
+		cp := *p
+		s.projects[p.ID] = &cp
+		s.gitea[p.ID] = gc
+	}
+	return s, nil
+}
+
+// SetNATSConn tells Run to reuse an existing NATS connection (normally the one
+// backing the JetStream KV store). The supervisor does not close it.
+func (s *Supervisor) SetNATSConn(nc *nats.Conn) { s.nc = nc }
+
+// ApplyProjects validates and atomically applies a new project list (from the
+// shared KV platform document) and reconciles NATS queue subscriptions.
+func (s *Supervisor) ApplyProjects(projects []settings.Project) error {
+	nextProjects := make(map[string]*ProjectConfig, len(projects))
+	nextGitea := make(map[string]*gitea.Client, len(projects))
+	for i := range projects {
+		p := projects[i]
+		if err := validateWorkerProject(&p); err != nil {
+			return err
+		}
+		if _, dup := nextProjects[p.ID]; dup {
+			return fmt.Errorf("duplicate project id %q", p.ID)
+		}
+		gc, err := gitea.NewClient(p.GiteaURL, workerGiteaToken(&p), p.Repo)
+		if err != nil {
+			return fmt.Errorf("project %q: %w", p.ID, err)
+		}
+		cp := p
+		nextProjects[p.ID] = &cp
+		nextGitea[p.ID] = gc
+	}
+	s.mu.Lock()
+	s.projects = nextProjects
+	s.gitea = nextGitea
+	s.mu.Unlock()
+	s.logf("worker: applied projects=%d", len(nextProjects))
+	if err := s.syncSubscriptions(); err != nil {
+		s.logf("worker: reconcile subscriptions after config change failed: %v", err)
+		return err
+	}
+	return nil
+}
+
+func validateWorkerProject(p *ProjectConfig) error {
+	p.ID = strings.TrimSpace(p.ID)
+	p.Name = strings.TrimSpace(p.Name)
+	p.GiteaURL = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
+	p.Repo = strings.TrimSpace(p.Repo)
+	p.BotUsername = strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
+	p.Agent = strings.TrimSpace(p.Agent)
+	if !event.ValidProject(p.ID) {
+		return fmt.Errorf("invalid project id %q", p.ID)
+	}
+	if _, _, err := event.OwnerRepo(p.Repo); err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	if p.GiteaURL == "" {
+		return fmt.Errorf("project %q: gitea_url is required", p.ID)
+	}
+	if u, err := url.ParseRequestURI(p.GiteaURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return fmt.Errorf("project %q has invalid gitea_url", p.ID)
+	}
+	if err := resolveWorkerTokens(p); err != nil {
+		return err
+	}
+	settings.NormalizeTriggers(&p.Triggers)
+	return nil
+}
+
+// syncSubscriptions aligns durable JetStream pull subscriptions with the
+// current project set. It is a no-op before Run has initialized the event
+// stream. Each project/domain binds the same deterministic durable consumer,
+// so multiple workers compete for deliveries while JetStream retains
+// unacknowledged messages for redelivery.
+func (s *Supervisor) syncSubscriptions() error {
+	s.subMu.Lock()
+	defer s.subMu.Unlock()
+	if !s.subStarted || s.nc == nil || s.js == nil || s.subs == nil {
+		return nil
+	}
+	desired := make(map[string]*ProjectConfig)
+	s.mu.RLock()
+	for id, p := range s.projects {
+		desired[id] = p
+	}
+	s.mu.RUnlock()
+
+	// Remove subscriptions for projects that are gone.
+	for key, jsSub := range s.subs {
+		projectID, _, _ := strings.Cut(key, "/")
+		if _, ok := desired[projectID]; !ok {
+			jsSub.cancel()
+			_ = jsSub.sub.Unsubscribe()
+			delete(s.subs, key)
+			s.logf("worker: unsubscribed project=%s", projectID)
+		}
+	}
+	stream := eventstream.StreamName(s.cfg.KVPrefix)
+	cfg := s.cfg.EventStreamConfig()
+	for id := range desired {
+		for _, domain := range []string{event.DomainIssue, event.DomainPR} {
+			key := id + "/" + domain
+			if _, ok := s.subs[key]; ok {
+				continue
+			}
+			consumer, filter, err := eventstream.EnsureConsumer(s.js, cfg, id, domain)
+			if err != nil {
+				return fmt.Errorf("ensure event consumer project=%s domain=%s: %w", id, domain, err)
+			}
+			sub, err := s.js.PullSubscribe(filter, consumer, nats.Bind(stream, consumer))
+			if err != nil {
+				return fmt.Errorf("bind event consumer stream=%s consumer=%s: %w", stream, consumer, err)
+			}
+			ctx, cancel := context.WithCancel(s.runCtx)
+			s.subs[key] = &jsSubscription{sub: sub, cancel: cancel}
+			s.subWg.Add(1)
+			go s.pullLoop(ctx, sub, consumer, id, domain)
+			s.logf("worker: subscribed stream=%s consumer=%s filter=%s", stream, consumer, filter)
+		}
+	}
+	return nil
+}
+
+func (s *Supervisor) unsubscribeAll() {
+	s.subMu.Lock()
+	s.subStarted = false
+	for key, jsSub := range s.subs {
+		jsSub.cancel()
+		_ = jsSub.sub.Unsubscribe()
+		delete(s.subs, key)
+	}
+	s.subMu.Unlock()
+	// Wait for pull loops to exit so no new work is submitted after shutdown.
+	s.subWg.Wait()
+}
+
+func (s *Supervisor) project(id string) (*ProjectConfig, *gitea.Client) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.projects[id], s.gitea[id]
+}
+
+func (s *Supervisor) projectIDs() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]string, 0, len(s.projects))
+	for id := range s.projects {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Run connects to Core NATS, subscribes queue groups for every configured
+// project/domain, recovers pending events from state and blocks until ctx is
+// canceled. In-flight work is abandoned on shutdown and remains in the
+// pending outbox for the next start.
+func (s *Supervisor) Run(ctx context.Context) error {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	s.sched = scheduler.NewScheduler(runCtx, s.handle, s.logf, s.cfg.Retry.MaxAttempts, s.cfg.retryBackoff)
+
+	nc := s.nc
+	if nc == nil {
+		var err error
+		nc, err = nats.Connect(s.cfg.NATSURL,
+			nats.Name("forgeagent-worker-"+s.cfg.WorkerID),
+			nats.MaxReconnects(-1),
+			nats.ReconnectWait(time.Second),
+			nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
+				if err != nil {
+					s.logf("worker: nats disconnected: %v", err)
+				}
+			}),
+			nats.ReconnectHandler(func(c *nats.Conn) {
+				s.logf("worker: nats reconnected: %s", c.ConnectedUrl())
+			}),
+		)
+		if err != nil {
+			return fmt.Errorf("connect NATS %s: %w", s.cfg.NATSURL, err)
+		}
+		s.nc = nc
+		s.ownsConn = true
+	}
+	if s.ownsConn {
+		defer nc.Close()
+	}
+
+	js, err := nc.JetStream()
+	if err != nil {
+		return fmt.Errorf("jetstream context: %w", err)
+	}
+	if err := eventstream.EnsureStream(js, s.cfg.EventStreamConfig()); err != nil {
+		return fmt.Errorf("ensure event stream: %w", err)
+	}
+	s.subMu.Lock()
+	s.js = js
+	s.runCtx = runCtx
+	s.subs = make(map[string]*jsSubscription)
+	s.subStarted = true
+	s.subMu.Unlock()
+	if err := s.syncSubscriptions(); err != nil {
+		return err
+	}
+
+	var wg sync.WaitGroup
+	if s.cfg.RelayURL != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.heartbeatLoop(runCtx)
+		}()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		s.reconcileLoop(runCtx)
+	}()
+
+	pending, err := s.store.PendingAll()
+	if err != nil {
+		return fmt.Errorf("load pending events: %w", err)
+	}
+	if len(pending) > 0 {
+		s.logf("worker: recovering %d pending event(s) from state", len(pending))
+		for _, pb := range pending {
+			s.sched.Submit(pb.Event)
+		}
+	}
+	stateDesc := "jetstream(kv)"
+	if s.cfg.StateStoreKind() == "file" {
+		stateDesc = s.cfg.StateFile
+	}
+	s.logf("worker: READY worker_id=%s state=%s event_stream=%s opencode=%s projects=%d relay=%s",
+		s.cfg.WorkerID, stateDesc, eventstream.StreamName(s.cfg.KVPrefix), s.cfg.OpenCode.URL,
+		len(s.projectIDs()), s.cfg.RelayURL)
+
+	<-runCtx.Done()
+	s.logf("worker: shutting down; unprocessed work stays pending for recovery")
+	s.unsubscribeAll()
+	_ = nc.FlushTimeout(2 * time.Second)
+	cancel()
+	s.sched.Wait()
+	wg.Wait()
+	return nil
+}
+
+// pullLoop fetches batches from one durable pull consumer and hands valid
+// events to the scheduler. Any message whose callback does not finish before
+// shutdown is left unacknowledged so JetStream redelivers it.
+func (s *Supervisor) pullLoop(ctx context.Context, sub *nats.Subscription, consumer, projectID, domain string) {
+	defer s.subWg.Done()
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		msgs, err := sub.Fetch(16, nats.Context(ctx))
+		if len(msgs) > 0 {
+			for _, msg := range msgs {
+				if ctx.Err() != nil {
+					return
+				}
+				s.onMessage(msg)
+			}
+		}
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+				return
+			}
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, nats.ErrTimeout) {
+				continue
+			}
+			s.logf("worker: pull fetch project=%s domain=%s consumer=%s failed: %v",
+				projectID, domain, consumer, err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+		}
+	}
+}
+
+func (s *Supervisor) onMessage(msg *nats.Msg) {
+	b, err := event.ParseEvent(msg.Data)
+	if err != nil {
+		s.logf("worker: rejecting invalid event subject=%s: %v; terminating", msg.Subject, err)
+		_ = msg.Term()
+		return
+	}
+	want := b.SubjectForPrefix(s.cfg.KVPrefix)
+	if msg.Subject != want {
+		s.logf("worker: rejecting event with mismatched subject msg=%s payload=%s delivery=%s; terminating",
+			msg.Subject, want, b.Delivery)
+		_ = msg.Term()
+		return
+	}
+	if project, _ := s.project(b.Project); project == nil {
+		s.logf("worker: rejecting event for unconfigured project=%s delivery=%s; terminating", b.Project, b.Delivery)
+		_ = msg.Term()
+		return
+	}
+	s.logf("worker: event received subject=%s key=%s delivery=%s kind=%s action=%s actor=%s",
+		msg.Subject, b.Key(), b.Delivery, b.Kind, b.Action, b.Actor)
+	s.sched.SubmitWithResult(b, func(done event.Event, resultErr error) {
+		s.completeMessage(msg, done, resultErr)
+	})
+}
+
+// completeMessage settles one JetStream delivery once the scheduler reports a
+// terminal outcome: AckSync on success, NakWithDelay on failure, or Term plus
+// a DLQ record once max_deliver is reached. During shutdown the message is
+// left pending so the next worker start receives it again.
+func (s *Supervisor) completeMessage(msg *nats.Msg, b event.Event, resultErr error) {
+	if s.runCtx != nil && s.runCtx.Err() != nil {
+		s.logf("worker: shutdown; leaving delivery=%s unacknowledged for redelivery", b.Delivery)
+		return
+	}
+	if resultErr == nil {
+		if err := msg.AckSync(); err != nil {
+			s.logf("worker: ack failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
+		}
+		s.clearInflight(b)
+		return
+	}
+	md, metaErr := msg.Metadata()
+	if metaErr != nil {
+		s.logf("worker: read message metadata key=%s delivery=%s failed: %v", b.Key(), b.Delivery, metaErr)
+	}
+	var delivered uint64
+	if md != nil {
+		delivered = md.NumDelivered
+	}
+	maxDeliver := uint64(s.cfg.EventStreamConfig().MaxDeliver)
+	if delivered >= maxDeliver && delivered > 0 {
+		s.deadLetter(b, msg, md, resultErr)
+		if err := msg.Term(); err != nil {
+			s.logf("worker: term failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
+		}
+		return
+	}
+	delay := s.cfg.RetryBackoff()
+	if delay <= 0 {
+		delay = time.Second
+	}
+	if err := msg.NakWithDelay(delay); err != nil {
+		s.logf("worker: nak failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
+	}
+	s.logf("worker: delivery failed key=%s delivery=%s delivered=%d/%d; scheduled redelivery in %s: %v",
+		b.Key(), b.Delivery, delivered, maxDeliver, delay, resultErr)
+}
+
+// deadLetter stores a terminal failure in the KV DLQ bucket and clears the
+// pending outbox entry so a restart does not retry ahead of operator replay.
+func (s *Supervisor) deadLetter(b event.Event, msg *nats.Msg, md *nats.MsgMetadata, cause error) {
+	journal, ok := s.store.(state.EventJournal)
+	if !ok {
+		s.logf("worker: dead-letter unavailable (state store is not JetStream KV) key=%s delivery=%s: %v",
+			b.Key(), b.Delivery, cause)
+		return
+	}
+	rec := state.DLQRecord{
+		Project: b.Project, Delivery: b.Delivery, Key: b.Key(), Domain: b.Domain,
+		Number: b.Number, Kind: b.Kind, Action: b.Action,
+		Reason: "max_deliver_exceeded", Error: cause.Error(),
+		Event: b, Subject: msg.Subject,
+	}
+	if md != nil {
+		rec.Attempts = int(md.NumDelivered)
+		rec.NumDelivered = md.NumDelivered
+		rec.Stream = md.Stream
+		rec.Consumer = md.Consumer
+		rec.StreamSeq = md.Sequence.Stream
+	}
+	if _, err := journal.AddDLQ(rec); err != nil {
+		s.logf("worker: dead-letter key=%s delivery=%s failed: %v", b.Key(), b.Delivery, err)
+	} else {
+		s.logf("worker: dead-lettered key=%s delivery=%s reason=max_deliver_exceeded delivered=%d: %v",
+			b.Key(), b.Delivery, rec.NumDelivered, cause)
+	}
+	if err := s.store.ClearPendingUpTo(b.Key(), b.Delivery); err != nil {
+		s.logf("worker: clear pending after dead-letter key=%s delivery=%s failed: %v", b.Key(), b.Delivery, err)
+	}
+	s.clearInflight(b)
+}
+
+// clearInflight removes the KV inflight journal entry once a delivery reaches
+// a terminal outcome (processed, dropped or dead-lettered).
+func (s *Supervisor) clearInflight(b event.Event) {
+	journal, ok := s.store.(state.EventJournal)
+	if !ok {
+		return
+	}
+	if err := journal.DeleteInflight(b.Project, b.Delivery); err != nil {
+		s.logf("worker: clear inflight journal key=%s delivery=%s failed: %v", b.Key(), b.Delivery, err)
+	}
+}
+
+func (s *Supervisor) processedID(b event.Event) string {
+	return b.Project + ":" + b.Delivery
+}
+
+// finish marks a delivery as fully handled (or intentionally dropped) and
+// clears its pending outbox entry (plus any older coalesced ones).
+func (s *Supervisor) finish(b event.Event, recID string) error {
+	if err := s.store.MarkProcessed(recID); err != nil {
+		return fmt.Errorf("mark processed: %w", err)
+	}
+	if err := s.store.ClearPendingUpTo(b.Key(), b.Delivery); err != nil {
+		return fmt.Errorf("clear pending event: %w", err)
+	}
+	s.clearInflight(b)
+	s.clearStaleDLQ(b)
+	return nil
+}
+
+// clearStaleDLQ removes a dead-letter record left behind by a TTL sweep that
+// raced with this delivery completing successfully.
+func (s *Supervisor) clearStaleDLQ(b event.Event) {
+	journal, ok := s.store.(state.EventJournal)
+	if !ok {
+		return
+	}
+	id := state.DLQKey(b.Project, b.Delivery)
+	if id == "" {
+		return
+	}
+	rec, found, err := journal.GetDLQ(id)
+	if err != nil {
+		s.logf("worker: inspect stale dlq key=%s delivery=%s failed: %v", b.Key(), b.Delivery, err)
+		return
+	}
+	if !found {
+		return
+	}
+	if rec.Reason != "ttl_expired" && rec.Reason != "max_deliver_exceeded" {
+		return
+	}
+	if err := journal.DeleteDLQ(id); err != nil {
+		s.logf("worker: clear stale dlq key=%s delivery=%s failed: %v", b.Key(), b.Delivery, err)
+		return
+	}
+	s.logf("worker: cleared stale dlq key=%s delivery=%s reason=%s after completion", b.Key(), b.Delivery, rec.Reason)
+}
+
+type resourceData struct {
+	issue    *gitea.Issue
+	pr       *gitea.PullRequest
+	comments []gitea.Comment
+	diff     string
+}
+
+func (s *Supervisor) fetchResource(ctx context.Context, gc *gitea.Client, b event.Event) (*resourceData, error) {
+	issue, err := gc.GetIssue(ctx, b.Number)
+	if err != nil {
+		return nil, err
+	}
+	comments, err := gc.ListComments(ctx, b.Number)
+	if err != nil {
+		return nil, err
+	}
+	res := &resourceData{issue: issue, comments: comments}
+	if b.Domain == event.DomainPR {
+		pr, err := gc.GetPullRequest(ctx, b.Number)
+		if err != nil {
+			return nil, err
+		}
+		res.pr = pr
+		diff, err := gc.GetPullDiff(ctx, b.Number)
+		if err != nil {
+			s.logf("worker: pull diff unavailable key=%s: %v", b.Key(), err)
+		} else {
+			res.diff = diff
+		}
+	}
+	return res, nil
+}
+
+func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
+	if err := b.Validate(); err != nil {
+		s.logf("worker: dropping invalid event delivery=%s: %v", b.Delivery, err)
+		return nil
+	}
+	recID := s.processedID(b)
+	processed, err := s.store.IsProcessed(recID)
+	if err != nil {
+		return fmt.Errorf("check processed: %w", err)
+	}
+	if processed {
+		s.logf("worker: skip already processed key=%s delivery=%s", b.Key(), b.Delivery)
+		if err := s.store.ClearPendingUpTo(b.Key(), b.Delivery); err != nil {
+			return fmt.Errorf("clear stale pending event: %w", err)
+		}
+		s.clearInflight(b)
+		return nil
+	}
+	project, gc := s.project(b.Project)
+	if project == nil || gc == nil {
+		s.logf("worker: dropping event for unconfigured project=%q delivery=%s", b.Project, b.Delivery)
+		return s.finish(b, recID)
+	}
+	if b.Repo != "" && !strings.EqualFold(b.Repo, project.Repo) {
+		s.logf("worker: dropping event repository=%q (project %q is bound to %q) delivery=%s",
+			b.Repo, project.ID, project.Repo, b.Delivery)
+		return s.finish(b, recID)
+	}
+
+	// Persist the event before doing any work so a crash or failed attempt is
+	// recovered at the next start. AddPending is idempotent per delivery.
+	if _, err := s.store.AddPending(b); err != nil {
+		return fmt.Errorf("persist pending event: %w", err)
+	}
+
+	res, err := s.fetchResource(ctx, gc, b)
+	if err != nil {
+		if gitea.IsNotFound(err) {
+			s.logf("worker: dropping event, resource not found key=%s delivery=%s", b.Key(), b.Delivery)
+			return s.finish(b, recID)
+		}
+		return fmt.Errorf("fetch gitea resource: %w", err)
+	}
+
+	rec, hasRec, err := s.store.Resource(b.Key())
+	if err != nil {
+		return fmt.Errorf("read resource state: %w", err)
+	}
+	if !hasRec {
+		rec = state.ResourceState{}
+	}
+	hasSession := strings.TrimSpace(rec.SessionID) != ""
+	decision := evaluateTriggers(project, b, res.issue, res.pr, res.comments, rec.LastCommentID, hasSession)
+	if !decision.Triggered {
+		s.logf("worker: not triggered key=%s delivery=%s kind=%s action=%s actor=%s",
+			b.Key(), b.Delivery, b.Kind, b.Action, b.Actor)
+		return s.finish(b, recID)
+	}
+	s.logf("worker: triggered key=%s delivery=%s reasons=%v new_human_comments=%d",
+		b.Key(), b.Delivery, decision.Reasons, len(decision.NewComments))
+
+	title := sessionTitle(project, b, res)
+	agent := project.Agent
+	if agent == "" {
+		agent = s.cfg.OpenCode.Agent
+	}
+	fresh := !hasSession
+	sessionID := rec.SessionID
+	msgID := opencode.StableMessageID(b.Key(), b.Delivery)
+
+	var reply string
+	for attempt := 0; ; attempt++ {
+		if sessionID == "" {
+			meta := map[string]any{
+				"forgeagent": true, "provider": b.Provider, "project": b.Project,
+				"repo": project.Repo, "domain": b.Domain, "number": b.Number,
+				"key": b.Key(), "url": b.URL,
+			}
+			sid, err := s.oc.CreateSessionWithAgent(ctx, title, agent, meta, s.cfg.OpenCode.Permissions)
+			if err != nil {
+				return fmt.Errorf("create opencode session: %w", err)
+			}
+			sessionID = sid
+			fresh = true
+			now := s.now().UTC().Format(time.RFC3339)
+			rec.SessionID = sessionID
+			rec.Title = title
+			rec.CreatedAt = now
+			rec.UpdatedAt = now
+			if err := s.store.PutResource(b.Key(), rec); err != nil {
+				return fmt.Errorf("persist session mapping: %w", err)
+			}
+			s.logf("worker: opencode session created key=%s session=%s fresh=%t", b.Key(), sessionID, fresh)
+		}
+
+		prompt := buildPrompt(promptInput{
+			Project: project, Event: b, Issue: res.issue, PR: res.pr, Comments: res.comments,
+			Decision: decision, Diff: res.diff, Fresh: fresh, BotUsername: project.BotUsername,
+		})
+		text, err := s.promptOpenCode(ctx, sessionID, msgID, prompt)
+		if err == nil {
+			reply = text
+			break
+		}
+		if attempt == 0 && opencode.IsNotFound(err) {
+			s.logf("worker: opencode session %s not found; recreating for key=%s delivery=%s", sessionID, b.Key(), b.Delivery)
+			sessionID = ""
+			rec.SessionID = ""
+			continue
+		}
+		return fmt.Errorf("opencode turn (key=%s session=%s msg=%s): %w", b.Key(), sessionID, msgID, err)
+	}
+
+	reply = strings.TrimSpace(reply)
+	if reply == "" {
+		return errors.New("opencode returned an empty reply")
+	}
+	if r := []rune(reply); len(r) > maxReplyRunes {
+		reply = string(r[:maxReplyRunes]) + "\n… (truncated)"
+	}
+	marker := fmt.Sprintf(replyMarkerFmt, b.Delivery, msgID)
+	if hasCommentWithDelivery(res.comments, b.Delivery) {
+		s.logf("worker: reply already posted key=%s delivery=%s; skipping duplicate", b.Key(), b.Delivery)
+	} else {
+		body := reply + marker
+		if _, err := gc.CreateComment(ctx, b.Number, body); err != nil {
+			return fmt.Errorf("post gitea comment: %w", err)
+		}
+		s.logf("worker: reply posted key=%s delivery=%s session=%s bytes=%d", b.Key(), b.Delivery, sessionID, len(body))
+		if err := s.store.AddReply(state.ReplyRecord{
+			Time:      s.now().UTC().Format(time.RFC3339),
+			WorkerID:  s.cfg.WorkerID,
+			Project:   b.Project,
+			Key:       b.Key(),
+			Domain:    b.Domain,
+			Number:    b.Number,
+			Delivery:  b.Delivery,
+			SessionID: sessionID,
+			Bytes:     len(body),
+			Excerpt:   excerpt(reply, 240),
+		}); err != nil {
+			s.logf("worker: record reply audit failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
+		}
+	}
+
+	now := s.now().UTC().Format(time.RFC3339)
+	rec.SessionID = sessionID
+	if rec.Title == "" {
+		rec.Title = title
+	}
+	if rec.CreatedAt == "" {
+		rec.CreatedAt = now
+	}
+	rec.UpdatedAt = now
+	rec.Deliveries++
+	if decision.MaxCommentID > rec.LastCommentID {
+		rec.LastCommentID = decision.MaxCommentID
+	}
+	if err := s.store.PutResource(b.Key(), rec); err != nil {
+		return fmt.Errorf("persist resource state: %w", err)
+	}
+	if err := s.finish(b, recID); err != nil {
+		return err
+	}
+	s.logf("worker: processed key=%s session=%s delivery=%s deliveries=%d last_comment_id=%d",
+		b.Key(), sessionID, b.Delivery, rec.Deliveries, rec.LastCommentID)
+	return nil
+}
+
+func excerpt(s string, limit int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	r := []rune(s)
+	if limit > 0 && len(r) > limit {
+		return string(r[:limit]) + "…"
+	}
+	return s
+}
+
+const maxReplyCorrectionAttempts = 2
+
+func (s *Supervisor) promptOpenCode(ctx context.Context, sessionID, msgID, prompt string) (string, error) {
+	waitCtx, cancel := context.WithTimeout(ctx, s.cfg.WaitTimeout())
+	defer cancel()
+	if err := s.oc.SendPrompt(waitCtx, sessionID, msgID, prompt); err != nil {
+		return "", fmt.Errorf("send prompt: %w", err)
+	}
+	if err := s.oc.Wait(waitCtx, sessionID); err != nil {
+		return "", fmt.Errorf("wait for assistant: %w", err)
+	}
+	reply, err := s.oc.LatestAssistantText(waitCtx, sessionID)
+	if err != nil {
+		return "", fmt.Errorf("read assistant reply: %w", err)
+	}
+	for attempt := 1; attempt <= maxReplyCorrectionAttempts && opencode.LooksLikeToolCallLeak(reply); attempt++ {
+		s.logf("worker: opencode reply contained raw tool-call markup session=%s msg=%s attempt=%d; requesting plain-text reply",
+			sessionID, msgID, attempt)
+		fixID := fmt.Sprintf("%s-fix%d", msgID, attempt)
+		if err := s.oc.SendPrompt(waitCtx, sessionID, fixID, toolCallCorrectionPrompt); err != nil {
+			return "", fmt.Errorf("send tool-call correction prompt: %w", err)
+		}
+		if err := s.oc.Wait(waitCtx, sessionID); err != nil {
+			return "", fmt.Errorf("wait for corrected assistant reply: %w", err)
+		}
+		reply, err = s.oc.LatestAssistantText(waitCtx, sessionID)
+		if err != nil {
+			return "", fmt.Errorf("read corrected assistant reply: %w", err)
+		}
+	}
+	if opencode.LooksLikeToolCallLeak(reply) {
+		return "", errors.New("opencode returned raw tool-call markup instead of a plain-text reply")
+	}
+	return reply, nil
+}
+
+const toolCallCorrectionPrompt = "Your previous response contained raw tool-call markup (such as DSML tokens or <invoke>/<function_calls> blocks) that cannot be executed or posted as a Gitea comment. " +
+	"Do not call tools, run shell commands, access the filesystem, or emit tool-call markup. " +
+	"Reply now with ONLY the final Gitea comment body in plain natural language, based solely on the issue/PR description and comments already provided. " +
+	"If you need repository files or details that were not provided, briefly say what you need in the comment instead of trying to access them."
+
+func sessionTitle(project *ProjectConfig, b event.Event, res *resourceData) string {
+	title := ""
+	if res.issue != nil {
+		title = strings.TrimSpace(res.issue.Title)
+	}
+	if r := []rune(title); len(r) > maxTitleRunes {
+		title = string(r[:maxTitleRunes]) + "…"
+	}
+	name := fmt.Sprintf("event: %s %s #%d", project.Repo, domainWord(b.Domain), b.Number)
+	if title != "" {
+		name += ": " + title
+	}
+	if r := []rune(name); len(r) > maxSessionName {
+		name = string(r[:maxSessionName]) + "…"
+	}
+	return name
+}
+
+// reconcileLoop periodically scans resources known to this worker and detects
+// comments that arrived while no event was delivered (for example during a
+// NATS outage). It is a low-frequency safety net; Gitea stays authoritative.
+func (s *Supervisor) reconcileLoop(ctx context.Context) {
+	interval := s.cfg.ReconcilePeriod()
+	if s.cfg.ReconcileOnStart {
+		s.reconcileOnce(ctx)
+	}
+	if interval <= 0 {
+		return
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.reconcileOnce(ctx)
+		}
+	}
+}
+
+func (s *Supervisor) reconcileOnce(ctx context.Context) {
+	if !s.reconcileMu.TryLock() {
+		return
+	}
+	defer s.reconcileMu.Unlock()
+	now := s.now().UTC()
+	resources, err := s.store.Resources()
+	if err != nil {
+		s.logf("worker: reconcile: list resources failed: %v", err)
+		return
+	}
+	checked, submitted := 0, 0
+	lookback := s.cfg.ReconcileWindow()
+	for key, rec := range resources {
+		if ctx.Err() != nil {
+			return
+		}
+		parts := strings.Split(key, "/")
+		if len(parts) != 4 || parts[0] != event.ProviderGitea || strings.TrimSpace(rec.SessionID) == "" {
+			continue
+		}
+		project, gc := s.project(parts[1])
+		if project == nil || gc == nil {
+			continue
+		}
+		domain := parts[2]
+		if domain != event.DomainIssue && domain != event.DomainPR {
+			continue
+		}
+		number, err := strconv.Atoi(parts[3])
+		if err != nil || number <= 0 {
+			continue
+		}
+		issue, err := gc.GetIssue(ctx, number)
+		if err != nil {
+			if gitea.IsNotFound(err) {
+				continue
+			}
+			s.logf("worker: reconcile: get issue key=%s failed: %v", key, err)
+			continue
+		}
+		checked++
+		if lookback > 0 && !issue.UpdatedAt.IsZero() && now.Sub(issue.UpdatedAt) > lookback {
+			continue
+		}
+		comments, err := gc.ListComments(ctx, number)
+		if err != nil {
+			s.logf("worker: reconcile: list comments key=%s failed: %v", key, err)
+			continue
+		}
+		newHuman := false
+		for _, c := range comments {
+			if c.ID > rec.LastCommentID && !isBotComment(c, project.BotUsername) {
+				newHuman = true
+				break
+			}
+		}
+		if !newHuman {
+			continue
+		}
+		delivery := fmt.Sprintf("reconcile-%d-%s%d", now.UnixNano(), domain, number)
+		b := event.Event{
+			Schema: event.SchemaV1, Delivery: delivery, Provider: event.ProviderGitea,
+			Project: project.ID, Repo: project.Repo, Domain: domain, Number: number,
+			Kind: "reconcile", Action: "swept", Actor: "reconcile",
+			URL: issue.HTMLURL, TS: now.Format(time.RFC3339),
+		}
+		if err := b.Validate(); err != nil {
+			s.logf("worker: reconcile: invalid synthetic event key=%s: %v", key, err)
+			continue
+		}
+		decision := evaluateTriggers(project, b, issue, nil, comments, rec.LastCommentID, rec.SessionID != "")
+		if !decision.Triggered {
+			continue
+		}
+		s.logf("worker: reconcile: submitting missed trigger key=%s reasons=%v delivery=%s", key, decision.Reasons, delivery)
+		s.sched.Submit(b)
+		submitted++
+	}
+	s.statsMu.Lock()
+	s.reconcile = reconcileState{lastAt: now.Format(time.RFC3339), checked: checked, submitted: submitted}
+	s.statsMu.Unlock()
+	if checked > 0 || submitted > 0 {
+		s.logf("worker: reconcile done checked=%d submitted=%d", checked, submitted)
+	}
+}

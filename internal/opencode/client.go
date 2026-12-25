@@ -1,0 +1,298 @@
+// Package opencode is a small client for the local OpenCode v2 HTTP API.
+//
+// The background service requires HTTP Basic auth (username "opencode" plus
+// the password stored in ~/.config/opencode/service.json). The password is
+// never logged.
+package opencode
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// PermissionRule is one entry of the session permission list accepted by the
+// OpenCode v2 session API.
+type PermissionRule struct {
+	Action   string `json:"action"`
+	Resource string `json:"resource"`
+	Effect   string `json:"effect"`
+}
+
+// DefaultPermissions denies all tools; this is the safe default for a fresh
+// installation until the operator configures a tool policy explicitly.
+func DefaultPermissions() []PermissionRule {
+	return []PermissionRule{{Action: "*", Resource: "*", Effect: "deny"}}
+}
+
+// HTTPError describes a non-2xx OpenCode API response.
+type HTTPError struct {
+	Method string
+	Path   string
+	Status int
+	Body   string
+}
+
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("opencode %s %s: HTTP %d: %s", e.Method, e.Path, e.Status, e.Body)
+}
+
+// IsNotFound reports whether err is a 404 from the OpenCode API (e.g. a
+// session that was deleted or lost).
+func IsNotFound(err error) bool {
+	var he *HTTPError
+	return errors.As(err, &he) && he.Status == http.StatusNotFound
+}
+
+// Client talks to an OpenCode v2 HTTP endpoint.
+type Client struct {
+	baseURL  string
+	password string
+	agent    string
+	http     *http.Client
+}
+
+// NewClient creates a client. agent may be empty to use the server default.
+func NewClient(baseURL, password, agent string) *Client {
+	return &Client{
+		baseURL:  strings.TrimRight(baseURL, "/"),
+		password: password,
+		agent:    strings.TrimSpace(agent),
+		http: &http.Client{
+			Timeout: 0, // wait calls are long-lived; context controls deadlines
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				ResponseHeaderTimeout: 30 * time.Second,
+				IdleConnTimeout:       90 * time.Second,
+			},
+		},
+	}
+}
+
+// LoadLocalPassword reads the background service password from the current
+// user's OpenCode config. It is only intended for loopback endpoints.
+func LoadLocalPassword() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(home, ".config", "opencode", "service.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", path, err)
+	}
+	var cfg struct {
+		Password string `json:"password"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return "", fmt.Errorf("parse %s: %w", path, err)
+	}
+	if cfg.Password == "" {
+		return "", fmt.Errorf("%s has no password field", path)
+	}
+	return cfg.Password, nil
+}
+
+// IsLoopbackURL reports whether rawURL points at the local machine.
+func IsLoopbackURL(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	return h == "127.0.0.1" || h == "localhost" || h == "::1"
+}
+
+func (c *Client) doJSON(ctx context.Context, method, path string, in, out any) (int, error) {
+	var body io.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return 0, err
+		}
+		body = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
+	if err != nil {
+		return 0, err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.password != "" {
+		req.SetBasicAuth("opencode", c.password)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return resp.StatusCode, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return resp.StatusCode, &HTTPError{
+			Method: method,
+			Path:   path,
+			Status: resp.StatusCode,
+			Body:   truncate(strings.TrimSpace(string(data)), 300),
+		}
+	}
+	if out != nil && len(bytes.TrimSpace(data)) > 0 {
+		if err := json.Unmarshal(data, out); err != nil {
+			return resp.StatusCode, fmt.Errorf("decode %s %s: %w", method, path, err)
+		}
+	}
+	return resp.StatusCode, nil
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
+}
+
+// CreateSession creates an independent root OpenCode session (no parentID)
+// using the client's default agent.
+func (c *Client) CreateSession(ctx context.Context, title string, metadata map[string]any, permissions []PermissionRule) (string, error) {
+	return c.CreateSessionWithAgent(ctx, title, c.agent, metadata, permissions)
+}
+
+// CreateSessionWithAgent is CreateSession with an explicit agent override.
+// An empty agent falls back to the client default.
+func (c *Client) CreateSessionWithAgent(ctx context.Context, title, agent string, metadata map[string]any, permissions []PermissionRule) (string, error) {
+	if len(permissions) == 0 {
+		permissions = DefaultPermissions()
+	}
+	body := map[string]any{
+		"title":       title,
+		"metadata":    metadata,
+		"permissions": permissions,
+	}
+	if strings.TrimSpace(agent) == "" {
+		agent = c.agent
+	}
+	if agent != "" {
+		body["agent"] = agent
+	}
+	var resp struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if _, err := c.doJSON(ctx, http.MethodPost, "/api/session", body, &resp); err != nil {
+		return "", err
+	}
+	if resp.Data.ID == "" {
+		return "", errors.New("create session: empty session id")
+	}
+	return resp.Data.ID, nil
+}
+
+// SendPrompt sends a prompt with a stable message id so retries are
+// idempotent.
+func (c *Client) SendPrompt(ctx context.Context, sessionID, messageID, text string) error {
+	body := map[string]any{
+		"id":   messageID,
+		"text": text,
+	}
+	path := "/api/session/" + url.PathEscape(sessionID) + "/prompt"
+	_, err := c.doJSON(ctx, http.MethodPost, path, body, nil)
+	return err
+}
+
+// Wait blocks until the session's current turn is idle. This uses the
+// experimental v2 wait endpoint and is therefore pinned to the tested
+// OpenCode server version in deployment notes.
+func (c *Client) Wait(ctx context.Context, sessionID string) error {
+	path := "/api/experimental/session/" + url.PathEscape(sessionID) + "/wait"
+	_, err := c.doJSON(ctx, http.MethodPost, path, nil, nil)
+	return err
+}
+
+// DeleteSession deletes a session (used by tests and cleanup tooling).
+func (c *Client) DeleteSession(ctx context.Context, sessionID string) error {
+	path := "/api/session/" + url.PathEscape(sessionID)
+	_, err := c.doJSON(ctx, http.MethodDelete, path, nil, nil)
+	return err
+}
+
+// LatestAssistantText returns the newest assistant text in the session's
+// recent messages. The v2 message list is newest-first.
+func (c *Client) LatestAssistantText(ctx context.Context, sessionID string) (string, error) {
+	path := "/api/session/" + url.PathEscape(sessionID) + "/message?limit=20"
+	var resp struct {
+		Data []struct {
+			ID      string `json:"id"`
+			Type    string `json:"type"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"data"`
+	}
+	if _, err := c.doJSON(ctx, http.MethodGet, path, nil, &resp); err != nil {
+		return "", err
+	}
+	for _, item := range resp.Data {
+		if item.Type != "assistant" {
+			continue
+		}
+		var parts []string
+		for _, part := range item.Content {
+			if part.Type == "text" && strings.TrimSpace(part.Text) != "" {
+				parts = append(parts, part.Text)
+			}
+		}
+		if len(parts) > 0 {
+			return strings.Join(parts, "\n"), nil
+		}
+	}
+	return "", errors.New("no assistant text found in recent messages")
+}
+
+// LooksLikeToolCallLeak reports whether assistant text contains raw
+// tool-call markup that leaked into the text channel (for example DeepSeek
+// DSML tokens or XML <invoke>/<function_calls> blocks). Such text must never
+// be posted as a Gitea comment.
+func LooksLikeToolCallLeak(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	compact := strings.NewReplacer(" ", "", "\t", "", "\r", "", "\n", "").Replace(lower)
+	markers := []string{
+		"<|dsml", "</|dsml", "<|tool", "</|tool",
+		"<｜dsml", "</｜dsml", "<｜tool", "</｜tool",
+		"<tool_call>", "</tool_call>", "<tool_use>", "</tool_use>",
+		"<function_calls>", "</function_calls>", "<function_call>", "</function_call>",
+		"<invoke name=", "</invoke>", "<parameter name=",
+	}
+	for _, marker := range markers {
+		if strings.Contains(lower, marker) || strings.Contains(compact, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// StableMessageID derives a deterministic OpenCode message id from the
+// resource key and delivery id.
+func StableMessageID(key, delivery string) string {
+	sum := sha256.Sum256([]byte(key + "\x00" + delivery))
+	return "msg_" + hex.EncodeToString(sum[:])[:24]
+}

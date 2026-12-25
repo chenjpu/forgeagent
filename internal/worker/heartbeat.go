@@ -1,0 +1,144 @@
+package worker
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"sort"
+	"time"
+
+	"github.com/chenjpu/forgeagent/internal/state"
+	"github.com/chenjpu/forgeagent/internal/version"
+)
+
+type heartbeatRequest = state.WorkerHeartbeat
+
+func (s *Supervisor) snapshotSummary() *state.WorkerSummary {
+	sum := &state.WorkerSummary{}
+	if resources, err := s.store.Resources(); err == nil {
+		for key, rec := range resources {
+			if rec.SessionID == "" && rec.Deliveries == 0 && rec.LastCommentID == 0 {
+				continue
+			}
+			parts := splitResourceKey(key)
+			sum.Sessions = append(sum.Sessions, state.SessionSummary{
+				Key:           key,
+				Domain:        parts.domain,
+				Number:        parts.number,
+				SessionID:     rec.SessionID,
+				Title:         rec.Title,
+				Deliveries:    rec.Deliveries,
+				LastCommentID: rec.LastCommentID,
+				UpdatedAt:     rec.UpdatedAt,
+			})
+		}
+		sort.Slice(sum.Sessions, func(i, j int) bool { return sum.Sessions[i].Key < sum.Sessions[j].Key })
+	}
+	if pending, err := s.store.PendingByKey(); err == nil {
+		for key, list := range pending {
+			if len(list) == 0 {
+				continue
+			}
+			ps := state.PendingSummary{Key: key, Count: len(list)}
+			for _, item := range list {
+				ps.Deliveries = append(ps.Deliveries, item.Event.Delivery)
+			}
+			sum.Pending = append(sum.Pending, ps)
+			sum.PendingTotal += len(list)
+		}
+		sort.Slice(sum.Pending, func(i, j int) bool { return sum.Pending[i].Key < sum.Pending[j].Key })
+	}
+	s.statsMu.Lock()
+	sum.LastReconcileAt = s.reconcile.lastAt
+	sum.LastReconcileChecked = s.reconcile.checked
+	sum.LastReconcileSubmitted = s.reconcile.submitted
+	s.statsMu.Unlock()
+	return sum
+}
+
+type keyParts struct {
+	domain string
+	number int
+}
+
+func splitResourceKey(key string) keyParts {
+	var p keyParts
+	// gitea/<project>/<domain>/<number>
+	parts := bytes.Split([]byte(key), []byte("/"))
+	if len(parts) != 4 {
+		return p
+	}
+	p.domain = string(parts[2])
+	for _, c := range parts[3] {
+		if c < '0' || c > '9' {
+			return p
+		}
+		p.number = p.number*10 + int(c-'0')
+	}
+	return p
+}
+
+func (s *Supervisor) heartbeatLoop(ctx context.Context) {
+	interval := s.cfg.heartbeatInterval
+	if interval <= 0 {
+		interval = 15 * time.Second
+	}
+	host, _ := os.Hostname()
+	base := heartbeatRequest{
+		WorkerID:        s.cfg.WorkerID,
+		Hostname:        host,
+		Version:         version.Version,
+		StartedAt:       s.started.Format(time.RFC3339),
+		IntervalSeconds: int(interval.Seconds()),
+	}
+	endpoint := s.cfg.RelayURL + "/api/workers/heartbeat"
+	registered := false
+
+	send := func() {
+		payload := base
+		payload.Projects = s.projectIDs()
+		payload.TS = s.now().UTC().Format(time.RFC3339)
+		payload.Summary = s.snapshotSummary()
+		body, err := json.Marshal(payload)
+		if err != nil {
+			return
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+		if err != nil {
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := s.hb.Do(req)
+		if err != nil {
+			if ctx.Err() == nil {
+				s.logf("worker: heartbeat to %s failed: %v", endpoint, err)
+			}
+			return
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+		_ = resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			s.logf("worker: heartbeat rejected by %s: HTTP %d", endpoint, resp.StatusCode)
+			return
+		}
+		if !registered {
+			registered = true
+			s.logf("worker: heartbeat registered relay=%s worker_id=%s interval=%s", s.cfg.RelayURL, s.cfg.WorkerID, interval)
+		}
+	}
+
+	send()
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			send()
+		}
+	}
+}

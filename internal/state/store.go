@@ -1,0 +1,286 @@
+// Package state persists worker state: OpenCode session mappings, per-resource
+// comment cursors, a durable pending-event outbox and a bounded set of recently
+// processed delivery IDs.
+package state
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/chenjpu/forgeagent/internal/event"
+)
+
+const maxProcessedDeliveries = 5000
+
+// ResourceState is per-(provider, project, domain, number) state.
+type ResourceState struct {
+	SessionID     string `json:"session_id,omitempty"`
+	Title         string `json:"title,omitempty"`
+	CreatedAt     string `json:"created_at,omitempty"`
+	UpdatedAt     string `json:"updated_at,omitempty"`
+	LastCommentID int64  `json:"last_comment_id,omitempty"`
+	Deliveries    int    `json:"deliveries,omitempty"`
+}
+
+// PendingEvent is one received but not yet completed event. Seq is a
+// monotonically increasing receive sequence used to order pending entries
+// without depending on clock resolution.
+type PendingEvent struct {
+	Event      event.Event `json:"event"`
+	ReceivedAt string      `json:"received_at"`
+	Seq        uint64      `json:"seq"`
+}
+
+// ProcessedDelivery records a delivery id already handled (or intentionally
+// dropped) by this worker.
+type ProcessedDelivery struct {
+	Delivery   string `json:"delivery"`
+	FinishedAt string `json:"finished_at"`
+}
+
+type diskState struct {
+	Resources map[string]*ResourceState `json:"resources"`
+	Pending   map[string][]PendingEvent `json:"pending,omitempty"`
+	Processed []ProcessedDelivery       `json:"processed,omitempty"`
+}
+
+// Store is a file-backed, concurrency-safe state store.
+type FileStore struct {
+	mu    sync.Mutex
+	path  string
+	state diskState
+	seq   uint64
+	now   func() time.Time
+}
+
+// Load opens or creates the state store at path. An empty path keeps state
+// in memory only (useful for tests).
+func Load(path string) (*FileStore, error) {
+	s := &FileStore{
+		path: path,
+		now:  func() time.Time { return time.Now().UTC() },
+		state: diskState{
+			Resources: make(map[string]*ResourceState),
+			Pending:   make(map[string][]PendingEvent),
+		},
+	}
+	if path == "" {
+		return s, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return s, nil
+		}
+		return nil, fmt.Errorf("read state %s: %w", path, err)
+	}
+	if len(data) == 0 {
+		return s, nil
+	}
+	if err := json.Unmarshal(data, &s.state); err != nil {
+		return nil, fmt.Errorf("parse state %s: %w", path, err)
+	}
+	if s.state.Resources == nil {
+		s.state.Resources = make(map[string]*ResourceState)
+	}
+	if s.state.Pending == nil {
+		s.state.Pending = make(map[string][]PendingEvent)
+	}
+	for _, list := range s.state.Pending {
+		for _, item := range list {
+			if item.Seq > s.seq {
+				s.seq = item.Seq
+			}
+		}
+	}
+	return s, nil
+}
+
+// Resource returns a copy of the resource state.
+func (s *FileStore) Resource(key string) (ResourceState, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.state.Resources[key]
+	if !ok || rec == nil {
+		return ResourceState{}, false
+	}
+	return *rec, true
+}
+
+// PutResource stores a copy of the resource state and persists it.
+func (s *FileStore) PutResource(key string, rec ResourceState) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cp := rec
+	s.state.Resources[key] = &cp
+	return s.saveLocked()
+}
+
+// AddPending appends a event to the durable pending outbox and persists it.
+// Adding the same delivery for the same resource key is idempotent so that
+// scheduler retries and startup recovery do not duplicate pending entries.
+func (s *FileStore) AddPending(b event.Event) (PendingEvent, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := b.Key()
+	for _, item := range s.state.Pending[key] {
+		if item.Event.Delivery == b.Delivery {
+			return item, nil
+		}
+	}
+	s.seq++
+	pb := PendingEvent{Event: b, ReceivedAt: s.now().Format(time.RFC3339Nano), Seq: s.seq}
+	s.state.Pending[key] = append(s.state.Pending[key], pb)
+	if err := s.saveLocked(); err != nil {
+		return PendingEvent{}, err
+	}
+	return pb, nil
+}
+
+// PendingAll returns all pending events in receive order (oldest first).
+func (s *FileStore) PendingAll() []PendingEvent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var all []PendingEvent
+	for _, list := range s.state.Pending {
+		all = append(all, list...)
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Seq < all[j].Seq })
+	return all
+}
+
+// PendingCount returns the number of pending events.
+func (s *FileStore) PendingCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, list := range s.state.Pending {
+		n += len(list)
+	}
+	return n
+}
+
+// ClearPendingUpTo removes the pending entry for delivery and every earlier
+// pending entry of the same resource key (they were coalesced into it), then
+// persists the store. If delivery is not pending (for example an in-memory
+// retry or startup recovery), it is a no-op.
+func (s *FileStore) ClearPendingUpTo(key, delivery string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.state.Pending[key]
+	idx := -1
+	for i := range list {
+		if list[i].Event.Delivery == delivery {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return nil
+	}
+	cutoff := list[idx].Seq
+	kept := list[:0]
+	changed := false
+	for _, item := range list {
+		if item.Seq <= cutoff {
+			changed = true
+			continue
+		}
+		kept = append(kept, item)
+	}
+	if len(kept) == 0 {
+		delete(s.state.Pending, key)
+	} else {
+		s.state.Pending[key] = kept
+	}
+	if !changed {
+		return nil
+	}
+	return s.saveLocked()
+}
+
+// RemovePending removes one exact pending event.
+func (s *FileStore) RemovePending(key, delivery string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.state.Pending[key]
+	kept := list[:0]
+	changed := false
+	for _, item := range list {
+		if item.Event.Delivery == delivery {
+			changed = true
+			continue
+		}
+		kept = append(kept, item)
+	}
+	if !changed {
+		return nil
+	}
+	if len(kept) == 0 {
+		delete(s.state.Pending, key)
+	} else {
+		s.state.Pending[key] = kept
+	}
+	return s.saveLocked()
+}
+
+// IsProcessed reports whether the delivery id was already finished/dropped.
+func (s *FileStore) IsProcessed(delivery string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.state.Processed {
+		if p.Delivery == delivery {
+			return true
+		}
+	}
+	return false
+}
+
+// MarkProcessed records a delivery id as finished/dropped, keeping the most
+// recent maxProcessedDeliveries entries.
+func (s *FileStore) MarkProcessed(delivery string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.state.Processed {
+		if p.Delivery == delivery {
+			return nil
+		}
+	}
+	s.state.Processed = append(s.state.Processed, ProcessedDelivery{
+		Delivery:   delivery,
+		FinishedAt: s.now().Format(time.RFC3339Nano),
+	})
+	if n := len(s.state.Processed); n > maxProcessedDeliveries {
+		s.state.Processed = append([]ProcessedDelivery(nil), s.state.Processed[n-maxProcessedDeliveries:]...)
+	}
+	return s.saveLocked()
+}
+
+func (s *FileStore) saveLocked() error {
+	if s.path == "" {
+		return nil
+	}
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(s.state, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, s.path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("replace state %s: %w", s.path, err)
+	}
+	return nil
+}

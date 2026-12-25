@@ -1,0 +1,98 @@
+package relay
+
+import (
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/chenjpu/forgeagent/internal/state"
+)
+
+// Type aliases keep the relay API payloads shared with the worker and the
+// control plane.
+type (
+	WorkerHeartbeat = state.WorkerHeartbeat
+	WorkerStatus    = state.WorkerStatus
+	HookEvent       = state.HookEvent
+)
+
+// Coord persists worker heartbeats and webhook audit events. The production
+// implementation is *state.KVStore (JetStream KV); tests use memoryCoord.
+type Coord interface {
+	UpsertWorker(hb state.WorkerHeartbeat, remote string, ttl time.Duration, now time.Time) error
+	ListWorkers(now time.Time) ([]state.WorkerStatus, error)
+	AddEvent(ev state.HookEvent) error
+	ListEvents(limit int) ([]state.HookEvent, error)
+}
+
+const maxMemoryEvents = 500
+
+type memoryCoord struct {
+	mu      sync.Mutex
+	workers map[string]*memoryWorker
+	events  []state.HookEvent
+}
+
+type memoryWorker struct {
+	hb       state.WorkerHeartbeat
+	lastSeen time.Time
+	remote   string
+	ttl      time.Duration
+}
+
+func newMemoryCoord() *memoryCoord {
+	return &memoryCoord{workers: make(map[string]*memoryWorker)}
+}
+
+func (m *memoryCoord) UpsertWorker(hb state.WorkerHeartbeat, remote string, ttl time.Duration, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if hb.TS == "" {
+		hb.TS = now.UTC().Format(time.RFC3339)
+	}
+	m.workers[hb.WorkerID] = &memoryWorker{hb: hb, lastSeen: now, remote: remote, ttl: ttl}
+	return nil
+}
+
+func (m *memoryCoord) ListWorkers(now time.Time) ([]state.WorkerStatus, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]state.WorkerStatus, 0, len(m.workers))
+	for _, rec := range m.workers {
+		out = append(out, state.WorkerStatus{
+			WorkerHeartbeat: rec.hb,
+			Online:          now.Sub(rec.lastSeen) <= rec.ttl,
+			LastSeen:        rec.lastSeen.UTC().Format(time.RFC3339),
+			RemoteAddr:      rec.remote,
+			StaleAfterSecs:  int(rec.ttl.Seconds()),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].WorkerID < out[j].WorkerID })
+	return out, nil
+}
+
+func (m *memoryCoord) AddEvent(ev state.HookEvent) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.events = append(m.events, ev)
+	if len(m.events) > maxMemoryEvents {
+		m.events = append([]state.HookEvent(nil), m.events[len(m.events)-maxMemoryEvents:]...)
+	}
+	return nil
+}
+
+func (m *memoryCoord) ListEvents(limit int) ([]state.HookEvent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > maxMemoryEvents {
+		limit = maxMemoryEvents
+	}
+	out := make([]state.HookEvent, 0, limit)
+	for i := len(m.events) - 1; i >= 0 && len(out) < limit; i-- {
+		out = append(out, m.events[i])
+	}
+	return out, nil
+}

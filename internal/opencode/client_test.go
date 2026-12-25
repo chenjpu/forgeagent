@@ -1,0 +1,128 @@
+package opencode
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestSessionFlowAgainstFakeServer(t *testing.T) {
+	var gotAuth bool
+	var created map[string]any
+	var promptCount int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, p, ok := r.BasicAuth(); !ok || u != "opencode" || p != "pw" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		gotAuth = true
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/session":
+			_ = json.NewDecoder(r.Body).Decode(&created)
+			_, _ = w.Write([]byte(`{"data":{"id":"ses_test"}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/session/ses_test/prompt":
+			promptCount++
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/experimental/session/ses_test/wait":
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/session/ses_test/message":
+			_, _ = w.Write([]byte(`{"data":[
+				{"id":"m2","type":"assistant","content":[{"type":"text","text":"hello from assistant"}]},
+				{"id":"m1","type":"user","content":[{"type":"text","text":"hi"}]}
+			]}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/session/ses_missing":
+			http.Error(w, "not found", http.StatusNotFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "pw", "general")
+	ctx := context.Background()
+	sid, err := c.CreateSession(ctx, "title", map[string]any{"k": "v"}, nil)
+	if err != nil || sid != "ses_test" {
+		t.Fatalf("CreateSession = %q, %v", sid, err)
+	}
+	if !gotAuth {
+		t.Fatal("basic auth was not used")
+	}
+	perms, _ := created["permissions"].([]any)
+	if len(perms) != 1 || created["agent"] != "general" {
+		t.Fatalf("unexpected session body: %v", created)
+	}
+	if err := c.SendPrompt(ctx, sid, "msg_1", "hi"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SendPrompt(ctx, sid, "msg_1", "hi"); err != nil {
+		t.Fatal(err)
+	}
+	if promptCount != 2 {
+		t.Fatalf("promptCount = %d", promptCount)
+	}
+	if err := c.Wait(ctx, sid); err != nil {
+		t.Fatal(err)
+	}
+	text, err := c.LatestAssistantText(ctx, sid)
+	if err != nil || text != "hello from assistant" {
+		t.Fatalf("LatestAssistantText = %q, %v", text, err)
+	}
+	err = c.DeleteSession(ctx, "ses_missing")
+	if !IsNotFound(err) {
+		t.Fatalf("expected not found, got %v", err)
+	}
+}
+
+func TestNoPasswordFailsAuth(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, _, ok := r.BasicAuth(); !ok {
+			http.Error(w, "auth required", http.StatusUnauthorized)
+			return
+		}
+	}))
+	defer srv.Close()
+	_, err := NewClient(srv.URL, "", "").CreateSession(context.Background(), "t", nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "HTTP 401") {
+		t.Fatalf("expected 401, got %v", err)
+	}
+}
+
+func TestStableMessageID(t *testing.T) {
+	a := StableMessageID("gitea/demo/issue/1", "d1")
+	b := StableMessageID("gitea/demo/issue/1", "d1")
+	c := StableMessageID("gitea/demo/issue/1", "d2")
+	if a != b || a == c || !strings.HasPrefix(a, "msg_") {
+		t.Fatalf("unexpected ids: %s %s %s", a, b, c)
+	}
+}
+
+func TestLooksLikeToolCallLeak(t *testing.T) {
+	leaks := []string{
+		"<\uFF5CDSML\uFF5C calls>\n<\uFF5CDSML\uFF5C invoke name=\"bash\">\n<\uFF5CDSML\uFF5C parameter name=\"command\" string=\"true\">ls -la</\uFF5CDSML\uFF5C parameter>\n</\uFF5CDSML\uFF5C invoke>\n</\uFF5CDSML\uFF5C calls>",
+		"< | DSML | calls> < | DSML | invoke name=\"bash\">",
+		"<|DSML| calls><|DSML| invoke name=\"bash\">",
+		"<function_calls><invoke name=\"bash\"><parameter name=\"command\">ls</parameter></invoke></function_calls>",
+		"<tool_call>{\"name\":\"bash\"}</tool_call>",
+		"preface text\n</\uFF5CDSML\uFF5C invoke>",
+	}
+	for _, s := range leaks {
+		if !LooksLikeToolCallLeak(s) {
+			t.Errorf("LooksLikeToolCallLeak(%q) = false, want true", s)
+		}
+	}
+	normal := []string{
+		"",
+		"   ",
+		"这是基于现有 Issue 上下文的正常中文回复。",
+		"I reviewed the plan and it looks reasonable. One suggestion: split P1 into smaller milestones.",
+		"Here is a code example: `<invoke>` is not a tool call we filed.",
+	}
+	for _, s := range normal {
+		if LooksLikeToolCallLeak(s) {
+			t.Errorf("LooksLikeToolCallLeak(%q) = true, want false", s)
+		}
+	}
+}

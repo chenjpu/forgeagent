@@ -1,0 +1,107 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/nats-io/nats.go"
+
+	"github.com/chenjpu/forgeagent/internal/control"
+	"github.com/chenjpu/forgeagent/internal/relay"
+	"github.com/chenjpu/forgeagent/internal/state"
+)
+
+func main() {
+	configPath := flag.String("config", "config/control.json", "path to the control plane JSON config")
+	flag.Parse()
+	if err := run(*configPath); err != nil {
+		fmt.Fprintln(os.Stderr, "forgeagent-control:", err)
+		os.Exit(1)
+	}
+}
+
+func run(configPath string) error {
+	cfg, err := control.LoadConfig(configPath)
+	if err != nil {
+		return err
+	}
+	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
+
+	nc, err := nats.Connect(cfg.NATSURL,
+		nats.Name("forgeagent-control"),
+		nats.MaxReconnects(-1),
+		nats.ReconnectWait(time.Second),
+		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
+			if err != nil {
+				logger.Printf("control: nats disconnected: %v", err)
+			}
+		}),
+		nats.ReconnectHandler(func(c *nats.Conn) {
+			logger.Printf("control: nats reconnected: %s", c.ConnectedUrl())
+		}),
+	)
+	if err != nil {
+		return fmt.Errorf("connect NATS %s: %w", cfg.NATSURL, err)
+	}
+	defer nc.Close()
+
+	kv, err := state.OpenKV(nc, state.KVOptions{
+		Prefix:      cfg.KVPrefix,
+		InflightTTL: cfg.InflightTTL(),
+		DLQTTL:      cfg.DLQRetention(),
+	})
+	if err != nil {
+		return fmt.Errorf("open jetstream kv (prefix %s): %w", cfg.KVPrefix, err)
+	}
+	if seeded, err := control.SeedIfEmpty(kv, cfg.SeedFile); err != nil {
+		return fmt.Errorf("seed platform config: %w", err)
+	} else if seeded {
+		logger.Printf("control: seeded platform config from %s", cfg.SeedFile)
+	}
+	pub, err := relay.NewNATSPublisher(nc, cfg.EventStreamConfig(), kv, cfg.PublishDeadline())
+	if err != nil {
+		return fmt.Errorf("init event stream publisher: %w", err)
+	}
+	srv, err := control.NewServer(cfg, kv, pub, logger)
+	if err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("listen %s: %w", cfg.Listen, err)
+	}
+	httpSrv := &http.Server{
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go kv.RunEventSweeper(ctx, cfg.SweepPeriod(), logger.Printf)
+
+	errc := make(chan error, 1)
+	go func() { errc <- httpSrv.Serve(ln) }()
+	logger.Printf("control: READY listen=%s nats=%s kv_prefix=%s webhook_base=%s", ln.Addr().String(), cfg.NATSURL, cfg.KVPrefix, cfg.WebhookBaseURL)
+
+	select {
+	case <-ctx.Done():
+		logger.Printf("control: shutting down")
+		shCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = httpSrv.Shutdown(shCtx)
+		return nil
+	case err := <-errc:
+		if err == nil || errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return fmt.Errorf("http server: %w", err)
+	}
+}
