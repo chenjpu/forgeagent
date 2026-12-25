@@ -63,6 +63,7 @@ type OpenCodeConfig struct {
 	PasswordEnv string                    `json:"password_env,omitempty"`
 	Agent       string                    `json:"agent,omitempty"`
 	WaitTimeout string                    `json:"wait_timeout,omitempty"`
+	ToolProfile string                    `json:"tool_profile,omitempty"`
 	Permissions []settings.PermissionRule `json:"permissions,omitempty"`
 }
 
@@ -256,8 +257,8 @@ func (c *Config) Validate() error {
 		}
 		c.waitTimeout = d
 	}
-	if c.OpenCode.Permissions, err = settings.NormalizePermissions(c.OpenCode.Permissions); err != nil {
-		return fmt.Errorf("opencode.permissions: %w", err)
+	if c.OpenCode.ToolProfile, c.OpenCode.Permissions, err = settings.NormalizeToolPolicy(c.OpenCode.ToolProfile, c.OpenCode.Permissions); err != nil {
+		return fmt.Errorf("opencode tool policy: %w", err)
 	}
 	if err := c.resolveOpenCodePassword(); err != nil {
 		return err
@@ -323,11 +324,11 @@ func normalizeProjectWorkspace(p *ProjectConfig, workspaceRoot string) error {
 	if p.Workdir != "" && !filepath.IsAbs(p.Workdir) && workspaceRoot == "" {
 		return fmt.Errorf("project %q: relative workdir %q requires workspace_root", p.ID, p.Workdir)
 	}
-	rules, err := settings.NormalizePermissions(p.Permissions)
+	profile, rules, err := settings.NormalizeToolPolicy(p.ToolProfile, p.Permissions)
 	if err != nil {
-		return fmt.Errorf("project %q: permissions: %w", p.ID, err)
+		return fmt.Errorf("project %q: tool policy: %w", p.ID, err)
 	}
-	p.Permissions = rules
+	p.ToolProfile, p.Permissions = profile, rules
 	return nil
 }
 

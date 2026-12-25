@@ -1,5 +1,5 @@
 import { CheckCircleOutlined, DeleteOutlined, EditOutlined, LinkOutlined, PlusOutlined } from "@ant-design/icons";
-import { App, Button, Card, Checkbox, Form, Input, Modal, Space, Table, Tag, Typography } from "antd";
+import { App, Button, Card, Checkbox, Form, Input, Modal, Select, Space, Table, Tag, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "@bufbuild/protobuf";
 import { useEffect, useState } from "react";
@@ -25,6 +25,7 @@ interface ProjectFormValues {
   bot_username?: string;
   agent?: string;
   workdir?: string;
+  tool_profile?: string;
   permissions?: string;
   token?: string;
   token_env?: string;
@@ -188,6 +189,7 @@ export function ProjectsPage() {
       bot_username: p?.botUsername ?? "",
       agent: p?.agent ?? "",
       workdir: p?.workdir ?? "",
+      tool_profile: p?.toolProfile ?? "",
       permissions: formatPermissions(p?.permissions),
       token: "",
       token_env: p?.tokenEnv ?? "",
@@ -245,6 +247,7 @@ export function ProjectsPage() {
       botUsername: (values.bot_username ?? "").trim(),
       agent: (values.agent ?? "").trim(),
       workdir: (values.workdir ?? "").trim(),
+      toolProfile: (values.tool_profile ?? "").trim(),
       permissions,
       token: (values.token ?? "").trim(),
       tokenEnv: (values.token_env ?? "").trim(),
@@ -451,6 +454,17 @@ export function ProjectsPage() {
           </Space>
           <Form.Item label={t("projects.workdir")} name="workdir">
             <Input placeholder={t("projects.workdirPlaceholder")} />
+          </Form.Item>
+          <Form.Item label={t("projects.toolProfile")} name="tool_profile" extra={t("projects.toolProfileHint")}>
+            <Select
+              options={[
+                { value: "", label: t("projects.toolProfileInherit") },
+                { value: "deny_all", label: t("projects.toolProfileDenyAll") },
+                { value: "read_only", label: t("projects.toolProfileReadOnly") },
+                { value: "read_write", label: t("projects.toolProfileReadWrite") },
+                { value: "custom", label: t("projects.toolProfileCustom") },
+              ]}
+            />
           </Form.Item>
           <Form.Item
             label={t("projects.permissions")}

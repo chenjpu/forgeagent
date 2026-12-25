@@ -93,7 +93,7 @@
   4. 拉取该资源全部评论（按 ID 升序），过滤掉 bot 自己公众号评论与带隐藏标记的回复，得到“新的、未处理的人类评论”（ID > `LastCommentID`）。
   5. 按 `trigger.go` 判定是否触发：提及（`mention_names`，以及由 `bot_username` 自动生效的 Gitea 原生 `@<bot_username>`）、斜杠命令（`slash_commands`）、标签（`labels` / `label_prompts`）、分配（`on_assign`）、review 请求（`on_review_request`）、可选 `on_pr_open`/`on_pr_sync`、`reply_without_mention`；若 event 带 `replay=true` 则以 `manual_replay` 强制触发。
   6. 未触发：标记 processed、清理 pending，不建会话、不推进游标。
-  7. 触发：先按项目工作区配置（`workspace_root` + 项目 `workdir`）确保 git 工作区可用（缺失 clone、已存在 fetch；按项目加锁，单项目失败只影响自身，下一次 handle 重试），解析会话工具权限（项目 `permissions` > worker `opencode.permissions` > 默认 deny-all；工作区启用且未显式配置 `external_directory` 时追加 `external_directory: * deny`），再构造 prompt。
+  7. 触发：先按项目工作区配置（`workspace_root` + 项目 `workdir`）确保 git 工作区可用（缺失 clone、已存在 fetch；按项目加锁，单项目失败只影响自身，下一次 handle 重试），解析会话工具权限（以显式 `* * deny` 为底；项目 `tool_profile`/`permissions` 存在时整体覆盖 worker `opencode` 策略，否则继承 worker，再否则有工作区默认 `read_only`、无工作区 `deny_all`；`read_only` 仅 `read`/`glob`/`grep`，`read_write` 追加 `edit`，`shell` 需显式白名单；工作区启用且未显式配置 `external_directory` 时追加 `external_directory: * deny`），再构造 prompt。
      - 无会话（首次或会话丢失重建）：**fresh prompt** —— Issue/PR 标题、正文、当前状态、最新人类评论（本批）、以及“当前描述/角色”说明；工作区启用时附带工作区路径与“工具可用”说明，未启用时明确禁止使用工具；
      - 已有会话：**incremental prompt** —— 只附带自 `LastCommentID` 以来的新人类评论与当前事件触发说明；手动重放时附带重新检查当前状态的说明。
      - prompt 内容按预算截断，剥离隐藏标记。

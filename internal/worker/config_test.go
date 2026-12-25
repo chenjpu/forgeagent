@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/chenjpu/forgeagent/internal/settings"
 )
 
 func TestParseConfigResolvesEnvAndDefaults(t *testing.T) {
@@ -247,6 +249,44 @@ func TestParseConfigWorkspaceAndPermissions(t *testing.T) {
 		"bad effect":     `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t","permissions":[{"action":"shell","resource":"*","effect":"grant"}]}]}`,
 	}
 	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseConfig([]byte(body)); err == nil {
+				t.Fatal("expected config error")
+			}
+		})
+	}
+}
+
+func TestParseConfigToolProfiles(t *testing.T) {
+	raw := `{
+		"workspace_root": "./ws",
+		"opencode": {"url": "http://127.0.0.1:28894", "password": "pw",
+			"tool_profile": " Read_Only ",
+			"permissions": [{"action": "read", "resource": "*.env", "effect": "deny"}]},
+		"projects": [{
+			"id": "demo", "gitea_url": "https://g", "repo": "o/r", "token": "t",
+			"tool_profile": "read_write",
+			"permissions": [{"action": "shell", "resource": "git status *", "effect": "allow"}]
+		}]
+	}`
+	cfg, err := ParseConfig([]byte(raw))
+	if err != nil {
+		t.Fatalf("ParseConfig: %v", err)
+	}
+	if cfg.OpenCode.ToolProfile != settings.ToolProfileReadOnly || len(cfg.OpenCode.Permissions) != 1 || cfg.OpenCode.Permissions[0].Effect != "deny" {
+		t.Fatalf("global tool policy = %q %+v", cfg.OpenCode.ToolProfile, cfg.OpenCode.Permissions)
+	}
+	p := cfg.Projects[0]
+	if p.ToolProfile != settings.ToolProfileReadWrite || len(p.Permissions) != 1 || p.Permissions[0].Action != "shell" {
+		t.Fatalf("project tool policy = %+v", p)
+	}
+
+	for name, body := range map[string]string{
+		"bad global profile":  `{"opencode":{"url":"http://127.0.0.1:1","password":"pw","tool_profile":"root"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t"}]}`,
+		"read_only shell":     `{"opencode":{"url":"http://127.0.0.1:1","password":"pw","tool_profile":"read_only","permissions":[{"action":"shell","resource":"*","effect":"allow"}]},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t"}]}`,
+		"project deny_all":    `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t","tool_profile":"deny_all","permissions":[{"action":"read","resource":"*","effect":"allow"}]}]}`,
+		"bad project profile": `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t","tool_profile":"all"}]}`,
+	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := ParseConfig([]byte(body)); err == nil {
 				t.Fatal("expected config error")

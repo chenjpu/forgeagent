@@ -111,11 +111,11 @@ func validateProject(p *settings.Project) error {
 	if err := settings.ValidateWorkdir(p.Workdir); err != nil {
 		return fmt.Errorf("project %q: %w", p.ID, err)
 	}
-	rules, err := settings.NormalizePermissions(p.Permissions)
+	profile, rules, err := settings.NormalizeToolPolicy(p.ToolProfile, p.Permissions)
 	if err != nil {
-		return fmt.Errorf("project %q: permissions: %w", p.ID, err)
+		return fmt.Errorf("project %q: tool policy: %w", p.ID, err)
 	}
-	p.Permissions = rules
+	p.ToolProfile, p.Permissions = profile, rules
 	if !event.ValidProject(p.ID) {
 		return fmt.Errorf("invalid project id %q (lowercase letters, digits, _ and -)", p.ID)
 	}

@@ -1138,10 +1138,6 @@ func newWorkspaceFixture(t *testing.T) (*fixture, string) {
 		"projects": [{
 			"id": "demo", "name": "Demo", "gitea_url": %q, "repo": "o/r",
 			"token": "gitea-token", "bot_username": "botuser", "workdir": "",
-			"permissions": [
-				{"action": "*", "resource": "*", "effect": "deny"},
-				{"action": "read", "resource": "*", "effect": "allow"}
-			],
 			"triggers": {"mention_names": ["@agent"]}
 		}]
 	}`, statePath, root, o.server.URL, g.server.URL)
@@ -1179,11 +1175,16 @@ func TestSupervisorWorkspaceSessionAndPolicyChange(t *testing.T) {
 		t.Fatalf("session location = %v, want %s", creations[0]["location"], dir)
 	}
 	perms, _ := creations[0]["permissions"].([]any)
-	if len(perms) != 3 {
-		t.Fatalf("permissions = %v", creations[0]["permissions"])
+	wantActions := []string{"*", "read", "glob", "grep", "external_directory"}
+	wantEffects := []string{"deny", "allow", "allow", "allow", "deny"}
+	if len(perms) != len(wantActions) {
+		t.Fatalf("default workspace profile permissions = %v", creations[0]["permissions"])
 	}
-	if last, _ := perms[2].(map[string]any); last["action"] != "external_directory" || last["effect"] != "deny" {
-		t.Fatalf("workspace sandbox rule missing: %v", perms)
+	for i, raw := range perms {
+		m, _ := raw.(map[string]any)
+		if m["action"] != wantActions[i] || m["effect"] != wantEffects[i] {
+			t.Fatalf("permission[%d] = %v, want %s %s", i, m, wantActions[i], wantEffects[i])
+		}
 	}
 	prompt := f.o.prompts("ses_1")[0]
 	if !strings.Contains(prompt, dir) || !strings.Contains(prompt, "Repository workspace") {
@@ -1192,16 +1193,23 @@ func TestSupervisorWorkspaceSessionAndPolicyChange(t *testing.T) {
 	if strings.Contains(prompt, "Do not use tools") {
 		t.Fatalf("workspace prompt still forbids tools:\n%s", prompt)
 	}
+	// The git token must never appear in the session prompt or creation metadata.
+	creationJSON, _ := json.Marshal(creations[0])
+	if strings.Contains(prompt, "gitea-token") || strings.Contains(string(creationJSON), "gitea-token") {
+		t.Fatalf("credential leaked into session request/prompt: %s", creationJSON)
+	}
 	rec, _ := f.resource("gitea/demo/issue/21")
 	if rec.SessionPolicy == "" {
 		t.Fatal("session policy fingerprint was not persisted")
 	}
 
-	// Changing tool permissions must recreate the session with the new rules.
+	// Changing the tool profile and explicit rules must recreate the session
+	// with the new policy on the next trigger (config hot reload).
 	p := f.sup.cfg.Projects[0]
+	p.ToolProfile = settings.ToolProfileReadWrite
 	p.Permissions = []settings.PermissionRule{
-		{Action: "*", Resource: "*", Effect: "deny"},
-		{Action: "edit", Resource: "*", Effect: "allow"},
+		{Action: "shell", Resource: "git status *", Effect: "allow"},
+		{Action: "read", Resource: "*.env", Effect: "deny"},
 	}
 	if err := f.sup.ApplyProjects([]settings.Project{p}); err != nil {
 		t.Fatalf("ApplyProjects: %v", err)
@@ -1219,14 +1227,27 @@ func TestSupervisorWorkspaceSessionAndPolicyChange(t *testing.T) {
 		t.Fatalf("recreated session location = %v", creations[1]["location"])
 	}
 	perms2, _ := creations[1]["permissions"].([]any)
-	foundEdit := false
-	for _, raw := range perms2 {
-		if m, _ := raw.(map[string]any); m["action"] == "edit" && m["effect"] == "allow" {
-			foundEdit = true
+	hasRule := func(action, resource, effect string) bool {
+		for _, raw := range perms2 {
+			if m, _ := raw.(map[string]any); m["action"] == action && m["resource"] == resource && m["effect"] == effect {
+				return true
+			}
+		}
+		return false
+	}
+	for _, want := range [][3]string{
+		{"*", "*", "deny"},
+		{"edit", "*", "allow"},
+		{"shell", "git status *", "allow"},
+		{"read", "*.env", "deny"},
+		{"external_directory", "*", "deny"},
+	} {
+		if !hasRule(want[0], want[1], want[2]) {
+			t.Fatalf("recreated session missing rule %v in %v", want, perms2)
 		}
 	}
-	if !foundEdit {
-		t.Fatalf("recreated session missing edit allow rule: %v", perms2)
+	if len(perms2) != 8 {
+		t.Fatalf("read_write session permissions count = %d, want 8: %v", len(perms2), perms2)
 	}
 	rec, _ = f.resource("gitea/demo/issue/21")
 	if rec.SessionID != "ses_2" || rec.Deliveries != 2 {
@@ -1234,27 +1255,87 @@ func TestSupervisorWorkspaceSessionAndPolicyChange(t *testing.T) {
 	}
 }
 
-func TestSessionPermissionsPrecedenceAndSandbox(t *testing.T) {
+func permissionPairs(rules []opencode.PermissionRule) [][3]string {
+	out := make([][3]string, 0, len(rules))
+	for _, r := range rules {
+		out = append(out, [3]string{r.Action, r.Resource, r.Effect})
+	}
+	return out
+}
+
+func TestSessionPermissionsProfilesAndSandbox(t *testing.T) {
 	sup := &Supervisor{cfg: &Config{}}
-	if got := sup.sessionPermissions(&ProjectConfig{ID: "demo"}, "/ws"); len(got) != 1 || got[0].Effect != "deny" {
-		t.Fatalf("default permissions = %+v", got)
+	// Default without a workspace: deny_all.
+	if got := permissionPairs(sup.sessionPermissions(&ProjectConfig{ID: "demo"}, "")); len(got) != 1 || got[0] != [3]string{"*", "*", "deny"} {
+		t.Fatalf("default no-workspace permissions = %+v", got)
 	}
-	sup.cfg.OpenCode.Permissions = []settings.PermissionRule{{Action: "read", Resource: "*", Effect: "allow"}}
-	got := sup.sessionPermissions(&ProjectConfig{ID: "demo"}, "/ws")
-	if len(got) != 2 || got[0].Action != "read" || got[1].Action != "external_directory" || got[1].Effect != "deny" {
-		t.Fatalf("global + sandbox permissions = %+v", got)
+	// Default with a workspace: read_only profile (read/glob/grep only) + sandbox.
+	wantReadOnly := [][3]string{
+		{"*", "*", "deny"}, {"read", "*", "allow"}, {"glob", "*", "allow"}, {"grep", "*", "allow"}, {"external_directory", "*", "deny"},
 	}
-	project := &ProjectConfig{ID: "demo", Permissions: []settings.PermissionRule{
-		{Action: "edit", Resource: "*", Effect: "allow"},
+	got := permissionPairs(sup.sessionPermissions(&ProjectConfig{ID: "demo"}, "/ws"))
+	if fmt.Sprint(got) != fmt.Sprint(wantReadOnly) {
+		t.Fatalf("default workspace permissions = %v, want %v", got, wantReadOnly)
+	}
+
+	// Global read_write profile plus a shell allowlist; project without a
+	// policy inherits it.
+	sup.cfg.OpenCode.ToolProfile = settings.ToolProfileReadWrite
+	sup.cfg.OpenCode.Permissions = []settings.PermissionRule{{Action: "shell", Resource: "git diff *", Effect: "allow"}}
+	got = permissionPairs(sup.sessionPermissions(&ProjectConfig{ID: "demo"}, "/ws"))
+	wantReadWrite := [][3]string{
+		{"*", "*", "deny"}, {"read", "*", "allow"}, {"glob", "*", "allow"}, {"grep", "*", "allow"}, {"edit", "*", "allow"},
+		{"shell", "git diff *", "allow"}, {"external_directory", "*", "deny"},
+	}
+	if fmt.Sprint(got) != fmt.Sprint(wantReadWrite) {
+		t.Fatalf("global read_write permissions = %v, want %v", got, wantReadWrite)
+	}
+
+	// Project policy overrides the worker policy as a unit; explicit
+	// external_directory rules act as a whitelist and are not overridden.
+	project := &ProjectConfig{ID: "demo", ToolProfile: settings.ToolProfileReadWrite, Permissions: []settings.PermissionRule{
 		{Action: "external_directory", Resource: "/data/*", Effect: "allow"},
 	}}
-	got = sup.sessionPermissions(project, "/ws")
-	if len(got) != 2 || got[0].Action != "edit" || got[1].Action != "external_directory" || got[1].Effect != "allow" {
-		t.Fatalf("project override should keep explicit external_directory rule: %+v", got)
+	got = permissionPairs(sup.sessionPermissions(project, "/ws"))
+	wantProject := [][3]string{
+		{"*", "*", "deny"}, {"read", "*", "allow"}, {"glob", "*", "allow"}, {"grep", "*", "allow"}, {"edit", "*", "allow"},
+		{"external_directory", "/data/*", "allow"},
 	}
+	if fmt.Sprint(got) != fmt.Sprint(wantProject) {
+		t.Fatalf("project override permissions = %v, want %v", got, wantProject)
+	}
+
+	// Explicit legacy rules always sit on an explicit deny-all base, so they
+	// cannot accidentally inherit OpenCode's allow-all defaults.
+	legacy := &ProjectConfig{ID: "demo", Permissions: []settings.PermissionRule{{Action: "edit", Resource: "*", Effect: "allow"}}}
+	got = permissionPairs(sup.sessionPermissions(legacy, "/ws"))
+	wantLegacy := [][3]string{{"*", "*", "deny"}, {"edit", "*", "allow"}, {"external_directory", "*", "deny"}}
+	if fmt.Sprint(got) != fmt.Sprint(wantLegacy) {
+		t.Fatalf("legacy explicit permissions = %v, want %v", got, wantLegacy)
+	}
+
 	// Without a workspace directory no extra sandbox rule is injected.
-	got = sup.sessionPermissions(&ProjectConfig{ID: "demo", Permissions: []settings.PermissionRule{{Action: "read", Resource: "*", Effect: "allow"}}}, "")
-	if len(got) != 1 || got[0].Action != "read" {
-		t.Fatalf("no-workspace permissions = %+v", got)
+	got = permissionPairs(sup.sessionPermissions(&ProjectConfig{ID: "demo", Permissions: []settings.PermissionRule{{Action: "read", Resource: "*", Effect: "allow"}}}, ""))
+	wantNoWS := [][3]string{{"*", "*", "deny"}, {"read", "*", "allow"}}
+	if fmt.Sprint(got) != fmt.Sprint(wantNoWS) {
+		t.Fatalf("no-workspace explicit permissions = %v, want %v", got, wantNoWS)
+	}
+}
+
+func TestSupervisorEmptyReplyFailsWithoutPostingComment(t *testing.T) {
+	f := newFixture(t)
+	f.o.queueReplies("   ")
+	ctx := context.Background()
+	f.g.seedIssue(31, gitea.Issue{Title: "Empty reply", Body: "Body", State: "open"})
+	f.g.addHumanComment(31, "alice", "@agent ping")
+	err := f.sup.handle(ctx, issueCommentEvent("empty-1", 31))
+	if err == nil {
+		t.Fatal("expected an error for an empty assistant reply")
+	}
+	if comments := f.g.commentsFor(31); len(comments) != 1 {
+		t.Fatalf("empty reply must not post a Gitea comment: %+v", comments)
+	}
+	if f.processed("demo:empty-1") || f.pendingCount() != 1 {
+		t.Fatalf("failed empty reply should remain pending: processed=%v pending=%d", f.processed("demo:empty-1"), f.pendingCount())
 	}
 }
