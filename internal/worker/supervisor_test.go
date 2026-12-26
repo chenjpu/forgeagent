@@ -1219,6 +1219,39 @@ func TestSupervisorUsesDedicatedBotTokenForBackendOperations(t *testing.T) {
 	}
 }
 
+func TestSupervisorReconcileSkipsWhenPending(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.g.seedIssue(12, gitea.Issue{Title: "Reconcile pending", Body: "Body", State: "open"})
+	f.g.addHumanComment(12, "alice", "@agent first")
+	if err := f.sup.handle(ctx, issueCommentEvent("rec-p-1", 12)); err != nil {
+		t.Fatalf("handle initial: %v", err)
+	}
+	// A missed human comment exists, but the normal event is still pending in
+	// the shared outbox (e.g. another worker is processing it). Reconcile must
+	// not synthesize a duplicate event.
+	f.g.addHumanComment(12, "bob", "@agent missed but pending")
+	if _, err := f.store.AddPending(issueCommentEvent("rec-p-2", 12)); err != nil {
+		t.Fatalf("AddPending: %v", err)
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	events := make(chan event.Event, 2)
+	f.sup.sched = scheduler.NewScheduler(runCtx, func(_ context.Context, b event.Event) error {
+		events <- b
+		return nil
+	}, t.Logf, 1, 0)
+	f.sup.reconcileOnce(ctx)
+	select {
+	case ev := <-events:
+		cancel()
+		f.sup.sched.Wait()
+		t.Fatalf("reconcile submitted duplicate event while pending: %+v", ev)
+	case <-time.After(150 * time.Millisecond):
+	}
+	cancel()
+	f.sup.sched.Wait()
+}
+
 func TestSupervisorHeartbeatSummary(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -1236,12 +1269,41 @@ func TestSupervisorHeartbeatSummary(t *testing.T) {
 	if sum.PendingTotal != 0 {
 		t.Fatalf("summary pending = %+v", sum.Pending)
 	}
+	if sum.Processing == nil || *sum.Processing != 0 || len(sum.ProcessingKeys) != 0 {
+		t.Fatalf("summary processing = %v keys=%v", sum.Processing, sum.ProcessingKeys)
+	}
 	if _, err := f.store.AddPending(issueCommentEvent("sum-2", 7)); err != nil {
 		t.Fatal(err)
 	}
 	sum = f.sup.snapshotSummary()
 	if sum.PendingTotal != 1 || len(sum.Pending) != 1 || sum.Pending[0].Key != "gitea/demo/issue/7" || sum.Pending[0].Count != 1 {
 		t.Fatalf("summary pending after AddPending = %+v", sum.Pending)
+	}
+	// While a resource key is executing on this worker, the summary reports
+	// only this worker's active count/keys (not the shared pending outbox).
+	activeStarted := make(chan struct{})
+	releaseActive := make(chan struct{})
+	activeSup := scheduler.NewScheduler(ctx, func(_ context.Context, _ event.Event) error {
+		select {
+		case <-activeStarted:
+		default:
+			close(activeStarted)
+		}
+		<-releaseActive
+		return nil
+	}, nil, 1, 0)
+	f.sup.sched = activeSup
+	activeSup.Submit(issueCommentEvent("active-1", 7))
+	<-activeStarted
+	sum = f.sup.snapshotSummary()
+	if sum.Processing == nil || *sum.Processing != 1 || len(sum.ProcessingKeys) != 1 || sum.ProcessingKeys[0] != "gitea/demo/issue/7" {
+		t.Fatalf("summary while active = %v keys=%v", sum.Processing, sum.ProcessingKeys)
+	}
+	close(releaseActive)
+	activeSup.Wait()
+	sum = f.sup.snapshotSummary()
+	if sum.Processing == nil || *sum.Processing != 0 || len(sum.ProcessingKeys) != 0 {
+		t.Fatalf("summary after active drain = %v keys=%v", sum.Processing, sum.ProcessingKeys)
 	}
 }
 

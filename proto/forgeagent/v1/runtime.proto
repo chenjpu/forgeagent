@@ -72,6 +72,10 @@ message WorkerSummary {
   string last_reconcile_at = 4;
   int32 last_reconcile_checked = 5;
   int32 last_reconcile_submitted = 6;
+  // processing is the number of resource keys currently executing a turn.
+  // Unset means the worker predates processing-state reporting.
+  optional int32 processing = 7;
+  repeated string processing_keys = 8;
 }
 
 message Worker {

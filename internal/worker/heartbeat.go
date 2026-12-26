@@ -56,6 +56,17 @@ func (s *Supervisor) snapshotSummary() *state.WorkerSummary {
 	sum.LastReconcileChecked = s.reconcile.checked
 	sum.LastReconcileSubmitted = s.reconcile.submitted
 	s.statsMu.Unlock()
+	if s.sched != nil {
+		active := s.sched.ActiveKeys()
+		n := len(active)
+		sum.Processing = &n
+		if n > 0 {
+			sum.ProcessingKeys = active
+		}
+	} else {
+		zero := 0
+		sum.Processing = &zero
+	}
 	return sum
 }
 

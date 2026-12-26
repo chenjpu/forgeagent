@@ -189,8 +189,12 @@ type WorkerSummary struct {
 	LastReconcileAt        string                 `protobuf:"bytes,4,opt,name=last_reconcile_at,json=lastReconcileAt,proto3" json:"last_reconcile_at,omitempty"`
 	LastReconcileChecked   int32                  `protobuf:"varint,5,opt,name=last_reconcile_checked,json=lastReconcileChecked,proto3" json:"last_reconcile_checked,omitempty"`
 	LastReconcileSubmitted int32                  `protobuf:"varint,6,opt,name=last_reconcile_submitted,json=lastReconcileSubmitted,proto3" json:"last_reconcile_submitted,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// processing is the number of resource keys currently executing a turn.
+	// Unset means the worker predates processing-state reporting.
+	Processing     *int32   `protobuf:"varint,7,opt,name=processing,proto3,oneof" json:"processing,omitempty"`
+	ProcessingKeys []string `protobuf:"bytes,8,rep,name=processing_keys,json=processingKeys,proto3" json:"processing_keys,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *WorkerSummary) Reset() {
@@ -263,6 +267,20 @@ func (x *WorkerSummary) GetLastReconcileSubmitted() int32 {
 		return x.LastReconcileSubmitted
 	}
 	return 0
+}
+
+func (x *WorkerSummary) GetProcessing() int32 {
+	if x != nil && x.Processing != nil {
+		return *x.Processing
+	}
+	return 0
+}
+
+func (x *WorkerSummary) GetProcessingKeys() []string {
+	if x != nil {
+		return x.ProcessingKeys
+	}
+	return nil
 }
 
 type Worker struct {
@@ -3109,14 +3127,19 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\x05count\x18\x02 \x01(\x05R\x05count\x12\x1e\n" +
 	"\n" +
 	"deliveries\x18\x03 \x03(\tR\n" +
-	"deliveries\"\xc4\x02\n" +
+	"deliveries\"\xa1\x03\n" +
 	"\rWorkerSummary\x129\n" +
 	"\bsessions\x18\x01 \x03(\v2\x1d.forgeagent.v1.SessionSummaryR\bsessions\x127\n" +
 	"\apending\x18\x02 \x03(\v2\x1d.forgeagent.v1.PendingSummaryR\apending\x12#\n" +
 	"\rpending_total\x18\x03 \x01(\x05R\fpendingTotal\x12*\n" +
 	"\x11last_reconcile_at\x18\x04 \x01(\tR\x0flastReconcileAt\x124\n" +
 	"\x16last_reconcile_checked\x18\x05 \x01(\x05R\x14lastReconcileChecked\x128\n" +
-	"\x18last_reconcile_submitted\x18\x06 \x01(\x05R\x16lastReconcileSubmitted\"\x8f\x03\n" +
+	"\x18last_reconcile_submitted\x18\x06 \x01(\x05R\x16lastReconcileSubmitted\x12#\n" +
+	"\n" +
+	"processing\x18\a \x01(\x05H\x00R\n" +
+	"processing\x88\x01\x01\x12'\n" +
+	"\x0fprocessing_keys\x18\b \x03(\tR\x0eprocessingKeysB\r\n" +
+	"\v_processing\"\x8f\x03\n" +
 	"\x06Worker\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x18\n" +
@@ -3502,6 +3525,7 @@ func file_forgeagent_v1_runtime_proto_init() {
 	if File_forgeagent_v1_runtime_proto != nil {
 		return
 	}
+	file_forgeagent_v1_runtime_proto_msgTypes[2].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

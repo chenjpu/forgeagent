@@ -160,8 +160,23 @@ export function OverviewPage() {
                         ),
                       },
                       {
-                        title: t("overview.pendingTotal"),
-                        render: (_: unknown, w) => w.summary?.pendingTotal ?? 0,
+                        title: t("overview.processingStatus"),
+                        render: (_: unknown, w) => {
+                          if (!w.online) return "-";
+                          const processing = w.summary?.processing;
+                          if (processing === undefined) {
+                            return <Tag>{t("overview.processingUnknown")}</Tag>;
+                          }
+                          if (processing > 0) {
+                            const keys = w.summary?.processingKeys ?? [];
+                            return (
+                              <Tag color="processing" title={keys.join(", ")}>
+                                {t("overview.processingCount", { count: Number(processing) })}
+                              </Tag>
+                            );
+                          }
+                          return <Tag color="success">{t("overview.idle")}</Tag>;
+                        },
                       },
                       { title: t("overview.seen"), dataIndex: "lastSeen", render: (v) => v || "-" },
                       {

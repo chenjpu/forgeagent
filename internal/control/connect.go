@@ -206,9 +206,14 @@ func protoWorkerSummary(sum *state.WorkerSummary) *v1.WorkerSummary {
 	}
 	out := &v1.WorkerSummary{
 		PendingTotal:           int32(sum.PendingTotal),
+		ProcessingKeys:         append([]string(nil), sum.ProcessingKeys...),
 		LastReconcileAt:        sum.LastReconcileAt,
 		LastReconcileChecked:   int32(sum.LastReconcileChecked),
 		LastReconcileSubmitted: int32(sum.LastReconcileSubmitted),
+	}
+	if sum.Processing != nil {
+		n := int32(*sum.Processing)
+		out.Processing = &n
 	}
 	for _, s := range sum.Sessions {
 		out.Sessions = append(out.Sessions, &v1.SessionSummary{

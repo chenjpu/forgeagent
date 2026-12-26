@@ -1184,12 +1184,17 @@ func (s *Supervisor) reconcileOnce(ctx context.Context) {
 	}
 	checked, submitted := 0, 0
 	lookback := s.cfg.ReconcileWindow()
+	pendingByKey, _ := s.store.PendingByKey()
 	for key, rec := range resources {
 		if ctx.Err() != nil {
 			return
 		}
 		parts := strings.Split(key, "/")
 		if len(parts) != 4 || parts[0] != event.ProviderGitea || strings.TrimSpace(rec.SessionID) == "" {
+			continue
+		}
+		if len(pendingByKey[key]) > 0 {
+			s.logf("worker: reconcile: skip key=%s: %d pending event(s) already queued", key, len(pendingByKey[key]))
 			continue
 		}
 		project, gc := s.project(parts[1])
@@ -1221,6 +1226,12 @@ func (s *Supervisor) reconcileOnce(ctx context.Context) {
 			s.logf("worker: reconcile: list comments key=%s failed: %v", key, err)
 			continue
 		}
+		// Re-read shared resource state before deciding: another worker may
+		// have completed a turn and advanced LastCommentID while Gitea was
+		// being queried.
+		if latest, has, err := s.store.Resource(key); err == nil && has {
+			rec = latest
+		}
 		newHuman := false
 		for _, c := range comments {
 			if c.ID > rec.LastCommentID && !isBotComment(c, project.BotUsername) {
@@ -1229,6 +1240,12 @@ func (s *Supervisor) reconcileOnce(ctx context.Context) {
 			}
 		}
 		if !newHuman {
+			continue
+		}
+		// A normal event may have started processing while we fetched Gitea;
+		// skip so two workers cannot run the same resource concurrently.
+		if pending, err := s.store.PendingByKey(); err == nil && len(pending[key]) > 0 {
+			s.logf("worker: reconcile: skip key=%s: pending event appeared while checking", key)
 			continue
 		}
 		delivery := fmt.Sprintf("reconcile-%d-%s%d", now.UnixNano(), domain, number)
