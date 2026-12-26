@@ -178,6 +178,23 @@ func validUsername(username string) bool {
 	return true
 }
 
+// audit records a control-plane mutation when the backend has an audit sink.
+// Auditing is best-effort: a failed audit insert is logged but does not undo
+// an already-applied mutation. Detail must never contain credentials/secrets.
+func (s *Server) audit(ctx context.Context, action, resource, detail string) {
+	sink, ok := s.backend.(AuditBackend)
+	if !ok {
+		return
+	}
+	actor := "system"
+	if p, ok := auth.PrincipalFromContext(ctx); ok && p.Username != "" {
+		actor = p.Username
+	}
+	if err := sink.AddAudit(actor, action, resource, detail); err != nil {
+		s.logf("control: audit action=%s resource=%s actor=%s failed: %v", action, resource, actor, err)
+	}
+}
+
 func (s *Server) countEnabledOwners() (int, []state.UserAccount, error) {
 	users, err := s.backend.ListUsers()
 	if err != nil {

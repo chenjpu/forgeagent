@@ -58,6 +58,19 @@ type DLQBackend interface {
 	DeleteDLQ(id string) error
 }
 
+// SessionLister exposes existing KV sessions for one-time migration into the
+// relational backend. KVStore implements it; minimal fakes may omit it.
+type SessionLister interface {
+	ListSessions() (map[string]state.SessionRecord, error)
+}
+
+// AuditBackend is the optional control-plane audit sink. The relational
+// backend persists audit rows; KV-only deployments skip audit recording while
+// keeping the rest of the control API unchanged.
+type AuditBackend interface {
+	AddAudit(actor, action, resource, detail string) error
+}
+
 // SeedIfEmpty loads a JSON platform document from path and writes it to KV
 // when no platform document exists yet. It returns true when it seeded KV.
 func SeedIfEmpty(backend Backend, path string) (bool, error) {

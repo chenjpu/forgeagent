@@ -379,6 +379,7 @@ func (h *connectService) PutProject(ctx context.Context, req *v1.PutProjectReque
 		s.logf("control: save platform config failed: %v", err)
 		return nil, connectErr(connect.CodeUnavailable, "failed to save platform config")
 	}
+	s.audit(ctx, "project.save", "project:"+id, fmt.Sprintf("revision=%d created=%t", saved.Revision, idx < 0))
 	s.logf("control: project %s saved (revision=%d, projects=%d)", id, saved.Revision, len(saved.Projects))
 	return &v1.PutProjectResponse{Project: protoProjectView(in), Revision: saved.Revision, UpdatedAt: saved.UpdatedAt}, nil
 }
@@ -414,6 +415,7 @@ func (h *connectService) DeleteProject(ctx context.Context, req *v1.DeleteProjec
 			resp.PurgedKeys = int32(n)
 		}
 	}
+	s.audit(ctx, "project.delete", "project:"+id, fmt.Sprintf("revision=%d purge=%t", saved.Revision, req.GetPurge()))
 	s.logf("control: project %s deleted (revision=%d)", id, saved.Revision)
 	return resp, nil
 }
@@ -563,6 +565,7 @@ func (h *connectService) RegisterWebhook(ctx context.Context, req *v1.RegisterWe
 	if err != nil {
 		return nil, connectErr(connect.CodeUnavailable, "failed to register Gitea webhook")
 	}
+	s.audit(ctx, "webhook.register", "project:"+p.ID, fmt.Sprintf("action=%s hook_id=%d", action, hook.ID))
 	s.logf("control: webhook %s for project=%s hook_id=%d url=%s", action, p.ID, hook.ID, hookURL)
 	return &v1.RegisterWebhookResponse{
 		Action: action, Project: p.ID, WebhookUrl: hookURL, Hook: protoHook(viewHook(*hook)),
@@ -725,6 +728,7 @@ func (h *connectService) DeleteDLQ(ctx context.Context, req *v1.DeleteDLQRequest
 		h.s.logf("control: delete dlq %s failed: %v", id, err)
 		return nil, connectErr(connect.CodeUnavailable, "failed to delete dead letter")
 	}
+	h.s.audit(ctx, "dlq.delete", "dlq:"+id, "")
 	h.s.logf("control: dead letter deleted id=%s", id)
 	return &v1.DeleteDLQResponse{Deleted: id}, nil
 }
@@ -894,6 +898,7 @@ func (h *connectService) UpdateWorkerSettings(ctx context.Context, req *v1.Updat
 		s.logf("control: save platform config failed: %v", err)
 		return nil, connectErr(connect.CodeUnavailable, "failed to save platform config")
 	}
+	s.audit(ctx, "worker.update", "worker:"+id, fmt.Sprintf("revision=%d projects=%d model=%s", saved.Revision, len(ws.Projects), ws.Model))
 	s.logf("control: worker %s settings saved (revision=%d, projects=%d, model=%s)", id, saved.Revision, len(ws.Projects), ws.Model)
 	return &v1.UpdateWorkerSettingsResponse{
 		Settings: &v1.WorkerSettings{
@@ -916,6 +921,7 @@ func (h *connectService) DeleteWorker(ctx context.Context, req *v1.DeleteWorkerR
 	if err := h.s.backend.DeleteWorker(id); err != nil {
 		return nil, connectErr(connect.CodeUnavailable, "failed to delete worker")
 	}
+	h.s.audit(ctx, "worker.delete", "worker:"+id, "")
 	return &v1.DeleteWorkerResponse{Deleted: id}, nil
 }
 
@@ -989,6 +995,7 @@ func (h *connectService) ResetSession(ctx context.Context, req *v1.ResetSessionR
 		h.s.logf("control: reset session %s failed: %v", key, err)
 		return nil, connectErr(connect.CodeUnavailable, "failed to reset session mapping")
 	}
+	h.s.audit(ctx, "session.reset", "resource:"+key, "")
 	h.s.logf("control: session mapping reset key=%s", key)
 	return &v1.ResetSessionResponse{Status: "ok", Key: key}, nil
 }

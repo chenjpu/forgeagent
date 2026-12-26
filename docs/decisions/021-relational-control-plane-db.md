@@ -2,10 +2,10 @@
 id: 21
 title: "控制面关系型数据库（PostgreSQL + SQLite）与 ant ORM 第一阶段"
 area: storage
-status: active
+status: amended
 tags: [database, postgresql, sqlite, ant, orm, control, migration]
 related: [3, 13, 19, 20]
-changed_by: []
+changed_by: [22]
 code: [internal/database/models.go, internal/database/config.go, internal/database/store.go, internal/control/db_backend.go, cmd/forgeagent-control/main.go, cmd/forgeagent-migrate/main.go]
 tests: [internal/database/store_test.go, internal/control/db_backend_test.go]
 ---

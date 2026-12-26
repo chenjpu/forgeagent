@@ -45,7 +45,7 @@ forgeagent-control
 | 契约生成 | `buf` + `protoc-gen-go` + `protoc-gen-connect-go` + `@bufbuild/protoc-gen-es` | `buf.yaml` / `buf.gen.yaml`；生成物提交 `gen/`、`web/src/gen/` |
 | 平台集成 | `internal/gitea` REST v1 客户端 | HMAC 验签、webhook 归一化、Issue/评论/diff、hook 管理、`CurrentUser` |
 | Agent 运行时 | OpenCode v2 HTTP 客户端 | 当前内置；可扩展 Codex/CLI/HTTP runtime（规划） |
-| 控制面认证 | 会话 token（KV sessions，7d）+ HTTP Basic Auth 兼容 | 首次启动从 `admin_user`/`admin_password(_env)` 创建默认 owner；`AuthService` Login/Logout/Me/ChangePassword；除 `/healthz`、登录、`SystemService.Health`、`WorkerService.Bootstrap`（handler 内校验 worker bearer token）与静态 SPA 外全部接口认证；未认证 Connect 返回 `unauthenticated` |
+| 控制面认证 | 会话 token（DB 模式存 `sessions` 表 / NATS-only 模式存 KV sessions，7d）+ HTTP Basic Auth 兼容 | 首次启动从 `admin_user`/`admin_password(_env)` 创建默认 owner；`AuthService` Login/Logout/Me/ChangePassword；除 `/healthz`、登录、`SystemService.Health`、`WorkerService.Bootstrap`（handler 内校验 worker bearer token）与静态 SPA 外全部接口认证；未认证 Connect 返回 `unauthenticated` |
 | 控制台 RBAC | owner / admin / operator / viewer | 用户存 `<prefix>_users`（bcrypt 哈希）；`UserService` 仅 owner 可管理；最后一个启用 owner 受保护；变更/禁用/改密吊销会话；旧 REST 同步校验角色 |
 | 日志 | `log` 标准库 | 内容脱敏，不输出 token/secret；后续可迁移 slog JSON |
 | 测试 | Go `testing` + 临时 `nats-server -js` 集成测试 | 无 `nats-server` 时相关测试显式 `t.Skip` |
@@ -87,7 +87,7 @@ docs/                          架构、流程、决策
 ## 3. 存储与 TTL 约定
 
 - 事件流 `FORGEAGENT_<prefix>_EVENTS`：`WorkQueuePolicy`、`MaxAge=event_ttl`（默认 24h）、`Duplicates=min(2m,event_ttl)`；Ack 后消息移除。
-- 关系型控制面存储（决策 21，第一阶段）：可选 `sqlite`（modernc）或 `postgres`（pgx），ORM 为 `github.com/skudra-go/ant`，迁移 SQL 由 `cmd/forgeagent-migrate` 生成并嵌入；DB 存 users/agents（KV 镜像）/platform_revisions 快照/audit/usage，NATS 继续负责事件流、协调状态与平台配置热更新投影。
+- 关系型控制面存储（决策 21/22）：可选 `sqlite`（modernc）或 `postgres`（pgx），ORM 为 `github.com/skudra-go/ant`，迁移 SQL 由 `cmd/forgeagent-migrate` 生成并嵌入；DB 存 users/agents（KV 镜像）/sessions/platform_revisions 快照/audit/usage；配置、用户、Agent、webhook 与运维变更按请求 principal 自动写 audit（仅元数据，失败 best-effort）；会话过期由读取懒删除 + 启动/每 10 分钟 sweep 清理；NATS 继续负责事件流、协调状态与平台配置热更新投影。
 - KV 13 桶（默认前缀 `forgeagent`）：`resources`/`pending`（无 TTL，必须显式清理/归档）、`deliveries`（默认 7d）、`workers`（7d）、`events`（默认 24h 观测缓存）、`replies`（默认 24h）、`config`（单 key）、`inflight`（`event_ttl + 24h`）、`dlq`（`dlq_ttl` 默认 7d）、`users`（无 TTL，bcrypt 哈希）、`sessions`（默认 7d，token SHA-256）、`agents`（无 TTL，Agent 注册表，token 仅存 SHA-256 哈希，必须显式禁用/删除）、`guardrails`（48h 写入刷新，项目级 AI 风控共享状态）。
 - Gitea 历史不复制进中间层；`events`/`replies` 不是权威记录，应作为可选短期观测缓存，容量敏感场景缩短 TTL 或外接日志/分析存储。
 - 变更 TTL/清理策略属于 L 级决策，需新增 decision 并补测试。
@@ -105,7 +105,7 @@ docs/                          架构、流程、决策
 | 测试 | Vitest | `npm test`；覆盖错误映射、i18n 完整性、viewState 等；后续补 Playwright E2E |
 | 状态组件 | `PageLoading` / `PageError` / `EmptyState` / `AsyncView` | 页面统一使用，不复制加载/错误/空态 |
 
-- 认证与角色（决策 7）：启动时若用户桶为空，用配置 `admin_user` + `admin_password`/`admin_password_env` 创建默认 owner；已有用户时不重复创建。`AuthService.Login` 返回 bearer 会话 token（KV sessions 只存 SHA-256，TTL 7 天），`Logout`/`ChangePassword` 吊销会话；HTTP Basic Auth 对同一用户储兼容脚本调用。`UserService`（仅 owner）提供 List/Create/Update/Delete，密码 bcrypt 哈希且永不返回；禁用/改密/改角色吊销该用户全部会话；最后一个启用 owner 不能删除、禁用或降级。
+- 认证与角色（决策 7）：启动时若用户桶为空，用配置 `admin_user` + `admin_password`/`admin_password_env` 创建默认 owner；已有用户时不重复创建。`AuthService.Login` 返回 bearer 会话 token（DB 模式存 `sessions` 表、NATS-only 模式存 KV sessions，仅存 SHA-256，TTL 7 天），`Logout`/`ChangePassword` 吊销会话；HTTP Basic Auth 对同一用户储兼容脚本调用。`UserService`（仅 owner）提供 List/Create/Update/Delete，密码 bcrypt 哈希且永不返回；禁用/改密/改角色吊销该用户全部会话；最后一个启用 owner 不能删除、禁用或降级。
 - Agent 注册与心跳鉴权（决策 12）：`AgentService` 仅 owner/admin 可管理；`<prefix>_agents` 无 TTL，token 仅存 SHA-256 哈希，明文仅在创建/轮换响应返回一次。`WorkerService.Bootstrap` 公开可达但自行校验 `Authorization: Bearer <token>` 与 `worker_id` 绑定，返回共享 NATS/KV/relay/事件流参数；relay 心跳同样强制校验 token（缺失/无效 401，禁用/worker_id 不匹配 403，轮换/删除后旧 token 立即失效，并清理 worker 心跳快照）。worker 配置 `control_url` + `worker_token_env`（优先）或 `worker_token` 进入注册模式，本地 `projects` 可为空；无 `control_url` 的旧手写配置保留本地兼容并输出警告。
 - Agent 集中配置与能力角色（决策 13/19）：负责项目、默认模型、能力角色（`viewer`/`committer`，`editor` 预留）与在线 AI 风控 `guardrails` 统一在 Agent 创建/编辑（`AgentService.CreateAgent`/`UpdateAgent`）维护并投影到平台文档 `workers[worker_id]`，worker 热加载并在本地硬上限内取更严格配置；worker 本地不再配置项目/模型/角色，总览页只读展示。`viewer` 映射为 `read_only` 且关闭 publish；`committer` 映射为 `read_write` 且开启 publish（分支/PR，不自动合并）。保存/启用 Agent 时校验每个负责项目的 Gitea bot token 实际 `permissions`（viewer 需 pull，committer 需 push+pull，取交集）以及同项目启用 worker 角色一致性，失败返回 `failed_precondition`；删除 Agent 同步清理平台投影。`WorkerService.UpdateWorkerSettings` 仅保留兼容。
 - Worker 单实例保护（决策 14）：同一 `worker_id` 通过 `<prefix>_config` 桶 `lease.<worker_id>` key 抢占 30s TTL 租约（CAS，10s 续约），重复启动直接失败并提示持有主机/实例；续约丢失时取消 supervisor context。心跳收到 401/403 时 worker 自动优雅退出，避免禁用/轮换/删除后的旧实例继续消费事件；`state_store=file` 本地兼容模式无跨进程租约。

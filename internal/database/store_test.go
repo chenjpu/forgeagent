@@ -140,6 +140,62 @@ func TestStoreIdempotentSnapshotRevisions(t *testing.T) {
 	}
 }
 
+func TestStoreSessionsSQLite(t *testing.T) {
+	st := openTestSQLite(t)
+	now := time.Now().UTC()
+	future := now.Add(time.Hour).Format(time.RFC3339)
+	past := now.Add(-time.Hour).Format(time.RFC3339)
+
+	if err := st.PutSession("hash-a", state.SessionRecord{Username: "alice", ExpiresAt: future}); err != nil {
+		t.Fatalf("PutSession: %v", err)
+	}
+	if err := st.PutSession("hash-b", state.SessionRecord{Username: "bob", ExpiresAt: future}); err != nil {
+		t.Fatalf("PutSession b: %v", err)
+	}
+	if rec, found, err := st.GetSession("hash-a"); err != nil || !found || rec.Username != "alice" || rec.ExpiresAt == "" {
+		t.Fatalf("GetSession = %+v found=%v err=%v", rec, found, err)
+	}
+	// Update existing session.
+	if err := st.PutSession("hash-a", state.SessionRecord{Username: "alice2", ExpiresAt: future}); err != nil {
+		t.Fatalf("PutSession update: %v", err)
+	}
+	if rec, found, _ := st.GetSession("hash-a"); !found || rec.Username != "alice2" {
+		t.Fatalf("updated session = %+v found=%v", rec, found)
+	}
+	// Expired session is rejected and lazily deleted.
+	if err := st.PutSession("hash-old", state.SessionRecord{Username: "old", ExpiresAt: past}); err != nil {
+		t.Fatalf("PutSession expired: %v", err)
+	}
+	if _, found, err := st.GetSession("hash-old"); err != nil || found {
+		t.Fatalf("expired GetSession found=%v err=%v", found, err)
+	}
+	if n, err := st.CountSessions(); err != nil || n != 2 {
+		t.Fatalf("CountSessions = %d err=%v", n, err)
+	}
+	// Periodic sweep removes expired rows.
+	if err := st.PutSession("hash-expired", state.SessionRecord{Username: "eve", ExpiresAt: past}); err != nil {
+		t.Fatalf("PutSession expired 2: %v", err)
+	}
+	if n, err := st.DeleteExpiredSessions(now); err != nil || n != 1 {
+		t.Fatalf("DeleteExpiredSessions = %d err=%v", n, err)
+	}
+	if err := st.DeleteUserSessions("alice2"); err != nil {
+		t.Fatalf("DeleteUserSessions: %v", err)
+	}
+	if _, found, _ := st.GetSession("hash-a"); found {
+		t.Fatal("alice session should be revoked")
+	}
+	if _, found, _ := st.GetSession("hash-b"); !found {
+		t.Fatal("bob session should remain")
+	}
+	if err := st.DeleteSession("hash-b"); err != nil {
+		t.Fatalf("DeleteSession: %v", err)
+	}
+	if n, err := st.CountSessions(); err != nil || n != 0 {
+		t.Fatalf("final CountSessions = %d err=%v", n, err)
+	}
+}
+
 // TestStorePostgresOptional exercises the PostgreSQL dialect against a real
 // database when FORGEAGENT_TEST_POSTGRES_DSN is set. Without it the test is
 // explicitly skipped (a skip is not a pass).
@@ -177,6 +233,16 @@ func TestStorePostgresOptional(t *testing.T) {
 	}
 	if err := st.DeleteAgent(workerID); err != nil {
 		t.Fatalf("DeleteAgent: %v", err)
+	}
+	sessionHash := "pg-session-" + suffix
+	if err := st.PutSession(sessionHash, state.SessionRecord{Username: username, ExpiresAt: time.Now().UTC().Add(time.Hour).Format(time.RFC3339)}); err != nil {
+		t.Fatalf("PutSession: %v", err)
+	}
+	if _, found, err := st.GetSession(sessionHash); err != nil || !found {
+		t.Fatalf("GetSession found=%v err=%v", found, err)
+	}
+	if err := st.DeleteSession(sessionHash); err != nil {
+		t.Fatalf("DeleteSession: %v", err)
 	}
 	if err := st.AddAudit(AuditRecord{Actor: "test", Action: "pg_integration", Resource: workerID}); err != nil {
 		t.Fatalf("AddAudit: %v", err)

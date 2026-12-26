@@ -200,6 +200,16 @@ func (m *memBackend) DeleteSession(tokenHash string) error {
 	return nil
 }
 
+func (m *memBackend) ListSessions() (map[string]state.SessionRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]state.SessionRecord, len(m.sessions))
+	for k, v := range m.sessions {
+		out[k] = v
+	}
+	return out, nil
+}
+
 func (m *memBackend) DeleteUserSessions(username string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

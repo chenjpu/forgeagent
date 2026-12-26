@@ -153,6 +153,23 @@ func (s *KVStore) DeleteSession(tokenHash string) error {
 	return nil
 }
 
+// ListSessions returns all session records keyed by token hash. It is used
+// for one-time migration from KV to the relational control-plane store.
+func (s *KVStore) ListSessions() (map[string]SessionRecord, error) {
+	entries, err := s.allEntries(s.sessions, false)
+	if err != nil {
+		return nil, fmt.Errorf("list sessions: %w", err)
+	}
+	out := make(map[string]SessionRecord, len(entries))
+	for _, e := range entries {
+		var rec SessionRecord
+		if json.Unmarshal(e.Value(), &rec) == nil {
+			out[e.Key()] = rec
+		}
+	}
+	return out, nil
+}
+
 // DeleteUserSessions removes all sessions belonging to username.
 func (s *KVStore) DeleteUserSessions(username string) error {
 	username = strings.TrimSpace(username)

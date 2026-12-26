@@ -349,6 +349,7 @@ func (s *Server) handlePutProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "failed to save platform config")
 		return
 	}
+	s.audit(r.Context(), "project.save", "project:"+id, fmt.Sprintf("revision=%d created=%t", saved.Revision, idx < 0))
 	s.logf("control: project %s saved (revision=%d, projects=%d)", id, saved.Revision, len(saved.Projects))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"project":    viewOf(in),
@@ -387,6 +388,7 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 			resp["purged_keys"] = n
 		}
 	}
+	s.audit(r.Context(), "project.delete", "project:"+id, fmt.Sprintf("revision=%d", saved.Revision))
 	s.logf("control: project %s deleted (revision=%d)", id, saved.Revision)
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -588,6 +590,7 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "failed to register Gitea webhook: "+err.Error())
 		return
 	}
+	s.audit(r.Context(), "webhook.register", "project:"+p.ID, fmt.Sprintf("action=%s hook_id=%d", action, hook.ID))
 	s.logf("control: webhook %s for project=%s hook_id=%d url=%s", action, p.ID, hook.ID, hookURL)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"action":      action,
@@ -698,6 +701,7 @@ func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "failed to delete worker")
 		return
 	}
+	s.audit(r.Context(), "worker.delete", "worker:"+id, "")
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})
 }
 
@@ -935,6 +939,7 @@ func (s *Server) publishReplay(ctx context.Context, b event.Event, raw []byte, a
 		Event: auditEvent, Status: "accepted", Reason: auditReason,
 		Subject: subject, Actor: b.Actor, Kind: b.Kind, Action: b.Action, Domain: b.Domain, Number: b.Number,
 	})
+	s.audit(ctx, "replay."+auditEvent, "project:"+b.Project, fmt.Sprintf("domain=%s number=%d delivery=%s", b.Domain, b.Number, b.Delivery))
 	s.logf("control: replay published project=%s subject=%s delivery=%s", b.Project, subject, b.Delivery)
 	return subject, nil
 }
@@ -1023,6 +1028,7 @@ func (s *Server) handleDeleteDLQ(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "failed to delete dead letter")
 		return
 	}
+	s.audit(r.Context(), "dlq.delete", "dlq:"+id, "")
 	s.logf("control: dead letter deleted id=%s", id)
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})
 }
@@ -1141,6 +1147,7 @@ func (s *Server) handleResetSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "failed to reset session mapping")
 		return
 	}
+	s.audit(r.Context(), "session.reset", "resource:"+key, "")
 	s.logf("control: session mapping reset key=%s", key)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "key": key})
 }
