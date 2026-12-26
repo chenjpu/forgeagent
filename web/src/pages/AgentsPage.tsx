@@ -21,6 +21,7 @@ import {
   Select,
   Space,
   Table,
+  Tabs,
   Tag,
   Typography,
 } from "antd";
@@ -86,6 +87,7 @@ export function AgentsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editAgent, setEditAgent] = useState<Agent | null>(null);
   const [tokenReveal, setTokenReveal] = useState<TokenReveal | null>(null);
+  const [formTab, setFormTab] = useState("basic");
 
   const agents = useQuery({
     queryKey: ["agents"],
@@ -230,6 +232,7 @@ export function AgentsPage() {
 
   const openCreate = () => {
     setEditAgent(null);
+    setFormTab("basic");
     form.resetFields();
     form.setFieldsValue({
       role: "viewer",
@@ -248,6 +251,7 @@ export function AgentsPage() {
 
   const openEdit = (agent: Agent) => {
     setEditAgent(agent);
+    setFormTab("basic");
     const g = agent.settings?.guardrails;
     form.setFieldsValue({
       worker_id: agent.workerId,
@@ -520,7 +524,7 @@ export function AgentsPage() {
       <Modal
         open={formOpen}
         title={editAgent ? t("agents.editAgent") : t("agents.newAgent")}
-        width={720}
+        width={860}
         onCancel={() => {
           setFormOpen(false);
           setEditAgent(null);
@@ -533,6 +537,17 @@ export function AgentsPage() {
         destroyOnHidden
       >
         <Form form={form} layout="vertical" requiredMark={false}>
+          <Tabs
+            tabPosition="left"
+            activeKey={formTab}
+            onChange={setFormTab}
+            items={[
+              {
+                key: "basic",
+                label: t("agents.formTabs.basic"),
+                forceRender: true,
+                children: (
+                  <>
           <Form.Item
             label={t("agents.workerId")}
             name="worker_id"
@@ -581,8 +596,16 @@ export function AgentsPage() {
           <Form.Item label={t("agents.model")} name="model" extra={t("agents.modelHint")}>
             <Input placeholder={t("agents.modelPlaceholder")} autoComplete="off" />
           </Form.Item>
-          <Typography.Text strong>{t("agents.guardrails")}</Typography.Text>
-          <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "4px 0 12px" }}>
+                  </>
+                ),
+              },
+              {
+                key: "guardrails",
+                label: t("agents.formTabs.guardrails"),
+                forceRender: true,
+                children: (
+                  <>
+          <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "0 0 12px" }}>
             {t("agents.guardrailsHint")}
           </Typography.Paragraph>
           <Form.Item name="guardrails_enabled" valuePropName="checked">
@@ -608,6 +631,11 @@ export function AgentsPage() {
               <Input placeholder="10m" style={{ width: 180 }} />
             </Form.Item>
           </Space>
+                  </>
+                ),
+              },
+            ]}
+          />
         </Form>
       </Modal>
 
