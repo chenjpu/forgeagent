@@ -5,6 +5,7 @@ package settings
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -400,6 +401,26 @@ func ValidateWorkdir(raw string) error {
 		return fmt.Errorf("invalid workdir %q", raw)
 	}
 	return nil
+}
+
+// RedactNATSURL strips credentials from comma-separated NATS server URLs so
+// logs and non-secret responses never expose userinfo.
+func RedactNATSURL(raw string) string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" {
+			continue
+		}
+		u, err := url.Parse(trimmed)
+		if err == nil && u.User != nil {
+			u.User = nil
+			trimmed = u.String()
+		}
+		out = append(out, trimmed)
+	}
+	return strings.Join(out, ",")
 }
 
 // Document is the single platform configuration object persisted in KV under

@@ -50,7 +50,7 @@ func run(configPath string) error {
 			return fmt.Errorf("apply bootstrap settings: %w", err)
 		}
 		logger.Printf("worker: bootstrap control=%s nats_url=%s kv_prefix=%s relay_url=%s",
-			cfg.ControlURL, cfg.NATSURL, cfg.KVPrefix, cfg.RelayURL)
+			cfg.ControlURL, cfg.NATSURLDisplay(), cfg.KVPrefix, cfg.RelayURL)
 	} else if warning := cfg.LegacyCompatWarning(); warning != "" {
 		logger.Printf("worker: WARNING %s", warning)
 	}
@@ -67,8 +67,8 @@ func run(configPath string) error {
 		}
 		store = state.NewFileStore(fs)
 	} else {
-		nc, err = nats.Connect(cfg.NATSURL,
-			nats.Name("forgeagent-worker-"+cfg.WorkerID),
+		natsOpts := []nats.Option{
+			nats.Name("forgeagent-worker-" + cfg.WorkerID),
 			nats.MaxReconnects(-1),
 			nats.ReconnectWait(time.Second),
 			nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
@@ -77,11 +77,15 @@ func run(configPath string) error {
 				}
 			}),
 			nats.ReconnectHandler(func(c *nats.Conn) {
-				logger.Printf("worker: nats reconnected: %s", c.ConnectedUrl())
+				logger.Printf("worker: nats reconnected: %s", settings.RedactNATSURL(c.ConnectedUrl()))
 			}),
-		)
+		}
+		if cfg.NATSUsernameValue() != "" {
+			natsOpts = append(natsOpts, nats.UserInfo(cfg.NATSUsernameValue(), cfg.NATSPasswordValue()))
+		}
+		nc, err = nats.Connect(cfg.NATSURL, natsOpts...)
 		if err != nil {
-			return fmt.Errorf("connect NATS %s: %w", cfg.NATSURL, err)
+			return fmt.Errorf("connect NATS %s: %w", cfg.NATSURLDisplay(), err)
 		}
 		defer nc.Close()
 		kv, err = state.OpenKV(nc, state.KVOptions{

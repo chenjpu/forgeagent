@@ -385,8 +385,8 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	nc := s.nc
 	if nc == nil {
 		var err error
-		nc, err = nats.Connect(s.cfg.NATSURL,
-			nats.Name("forgeagent-worker-"+s.cfg.WorkerID),
+		natsOpts := []nats.Option{
+			nats.Name("forgeagent-worker-" + s.cfg.WorkerID),
 			nats.MaxReconnects(-1),
 			nats.ReconnectWait(time.Second),
 			nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
@@ -395,11 +395,15 @@ func (s *Supervisor) Run(ctx context.Context) error {
 				}
 			}),
 			nats.ReconnectHandler(func(c *nats.Conn) {
-				s.logf("worker: nats reconnected: %s", c.ConnectedUrl())
+				s.logf("worker: nats reconnected: %s", settings.RedactNATSURL(c.ConnectedUrl()))
 			}),
-		)
+		}
+		if s.cfg.NATSUsernameValue() != "" {
+			natsOpts = append(natsOpts, nats.UserInfo(s.cfg.NATSUsernameValue(), s.cfg.NATSPasswordValue()))
+		}
+		nc, err = nats.Connect(s.cfg.NATSURL, natsOpts...)
 		if err != nil {
-			return fmt.Errorf("connect NATS %s: %w", s.cfg.NATSURL, err)
+			return fmt.Errorf("connect NATS %s: %w", s.cfg.NATSURLDisplay(), err)
 		}
 		s.nc = nc
 		s.ownsConn = true

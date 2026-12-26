@@ -17,6 +17,7 @@ import (
 
 	"github.com/chenjpu/forgeagent/internal/control"
 	"github.com/chenjpu/forgeagent/internal/relay"
+	"github.com/chenjpu/forgeagent/internal/settings"
 	"github.com/chenjpu/forgeagent/internal/state"
 )
 
@@ -36,7 +37,7 @@ func run(configPath string) error {
 	}
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
 
-	nc, err := nats.Connect(cfg.NATSURL,
+	natsOpts := []nats.Option{
 		nats.Name("forgeagent-control"),
 		nats.MaxReconnects(-1),
 		nats.ReconnectWait(time.Second),
@@ -46,11 +47,15 @@ func run(configPath string) error {
 			}
 		}),
 		nats.ReconnectHandler(func(c *nats.Conn) {
-			logger.Printf("control: nats reconnected: %s", c.ConnectedUrl())
+			logger.Printf("control: nats reconnected: %s", settings.RedactNATSURL(c.ConnectedUrl()))
 		}),
-	)
+	}
+	if cfg.NATSUsernameValue() != "" {
+		natsOpts = append(natsOpts, nats.UserInfo(cfg.NATSUsernameValue(), cfg.NATSPasswordValue()))
+	}
+	nc, err := nats.Connect(cfg.NATSURL, natsOpts...)
 	if err != nil {
-		return fmt.Errorf("connect NATS %s: %w", cfg.NATSURL, err)
+		return fmt.Errorf("connect NATS %s: %w", cfg.NATSURLDisplay(), err)
 	}
 	defer nc.Close()
 
@@ -89,7 +94,7 @@ func run(configPath string) error {
 
 	errc := make(chan error, 1)
 	go func() { errc <- httpSrv.Serve(ln) }()
-	logger.Printf("control: READY listen=%s nats=%s kv_prefix=%s webhook_base=%s", ln.Addr().String(), cfg.NATSURL, cfg.KVPrefix, cfg.WebhookBaseURL)
+	logger.Printf("control: READY listen=%s nats=%s kv_prefix=%s webhook_base=%s", ln.Addr().String(), cfg.NATSURLDisplay(), cfg.KVPrefix, cfg.WebhookBaseURL)
 
 	select {
 	case <-ctx.Done():

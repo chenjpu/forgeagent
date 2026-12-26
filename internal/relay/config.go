@@ -20,19 +20,23 @@ import (
 
 // Config is the relay JSON configuration.
 type Config struct {
-	Listen         string          `json:"listen"`
-	NATSURL        string          `json:"nats_url"`
-	KVPrefix       string          `json:"kv_prefix,omitempty"`
-	DedupeTTL      string          `json:"dedupe_ttl,omitempty"`
-	PublishTimeout string          `json:"publish_timeout,omitempty"`
-	EventTTL       string          `json:"event_ttl,omitempty"`
-	AckWait        string          `json:"ack_wait,omitempty"`
-	MaxDeliver     int             `json:"max_deliver,omitempty"`
-	DLQTTL         string          `json:"dlq_ttl,omitempty"`
-	SweepInterval  string          `json:"sweep_interval,omitempty"`
-	Projects       []ProjectConfig `json:"projects"`
+	Listen          string          `json:"listen"`
+	NATSURL         string          `json:"nats_url"`
+	NATSUsername    string          `json:"nats_username,omitempty"`
+	NATSPassword    string          `json:"nats_password,omitempty"`
+	NATSPasswordEnv string          `json:"nats_password_env,omitempty"`
+	KVPrefix        string          `json:"kv_prefix,omitempty"`
+	DedupeTTL       string          `json:"dedupe_ttl,omitempty"`
+	PublishTimeout  string          `json:"publish_timeout,omitempty"`
+	EventTTL        string          `json:"event_ttl,omitempty"`
+	AckWait         string          `json:"ack_wait,omitempty"`
+	MaxDeliver      int             `json:"max_deliver,omitempty"`
+	DLQTTL          string          `json:"dlq_ttl,omitempty"`
+	SweepInterval   string          `json:"sweep_interval,omitempty"`
+	Projects        []ProjectConfig `json:"projects"`
 
 	dedupeTTL      time.Duration
+	natsPassword   string
 	publishTimeout time.Duration
 	eventTTL       time.Duration
 	ackWait        time.Duration
@@ -46,6 +50,15 @@ type ProjectConfig = settings.Project
 
 // DedupeWindow returns the effective dedupe window.
 func (c *Config) DedupeWindow() time.Duration { return c.dedupeTTL }
+
+// NATSUsernameValue returns the configured NATS username.
+func (c *Config) NATSUsernameValue() string { return strings.TrimSpace(c.NATSUsername) }
+
+// NATSPasswordValue returns the resolved NATS password. Never log it.
+func (c *Config) NATSPasswordValue() string { return c.natsPassword }
+
+// NATSURLDisplay returns the server list without userinfo for logs.
+func (c *Config) NATSURLDisplay() string { return settings.RedactNATSURL(c.NATSURL) }
 
 // PublishDeadline returns the effective NATS publish timeout.
 func (c *Config) PublishDeadline() time.Duration { return c.publishTimeout }
@@ -108,6 +121,16 @@ func (c *Config) validate() error {
 	c.NATSURL = strings.TrimSpace(c.NATSURL)
 	if c.NATSURL == "" {
 		c.NATSURL = "nats://127.0.0.1:4222"
+	}
+	c.NATSUsername = strings.TrimSpace(c.NATSUsername)
+	c.NATSPasswordEnv = strings.TrimSpace(c.NATSPasswordEnv)
+	c.natsPassword = strings.TrimSpace(c.NATSPassword)
+	if c.NATSPasswordEnv != "" {
+		pw := os.Getenv(c.NATSPasswordEnv)
+		if pw == "" {
+			return fmt.Errorf("relay: env %s is empty", c.NATSPasswordEnv)
+		}
+		c.natsPassword = pw
 	}
 	c.KVPrefix = strings.TrimSpace(c.KVPrefix)
 	if c.KVPrefix == "" {

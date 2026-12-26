@@ -28,6 +28,9 @@ type Config struct {
 	WorkerToken       string          `json:"worker_token,omitempty"`
 	WorkerTokenEnv    string          `json:"worker_token_env,omitempty"`
 	NATSURL           string          `json:"nats_url"`
+	NATSUsername      string          `json:"nats_username,omitempty"`
+	NATSPassword      string          `json:"nats_password,omitempty"`
+	NATSPasswordEnv   string          `json:"nats_password_env,omitempty"`
 	KVPrefix          string          `json:"kv_prefix,omitempty"`
 	RelayURL          string          `json:"relay_url,omitempty"`
 	WorkerID          string          `json:"worker_id,omitempty"`
@@ -62,10 +65,20 @@ type Config struct {
 	stateStoreKind    string
 	workspaceRoot     string
 	workerToken       string
+	natsPassword      string
 }
 
 // WorkerTokenValue returns the resolved agent token. Callers must never log it.
 func (c *Config) WorkerTokenValue() string { return c.workerToken }
+
+// NATSUsernameValue returns the configured NATS username.
+func (c *Config) NATSUsernameValue() string { return strings.TrimSpace(c.NATSUsername) }
+
+// NATSPasswordValue returns the resolved NATS password. Never log it.
+func (c *Config) NATSPasswordValue() string { return c.natsPassword }
+
+// NATSURLDisplay returns the server list without userinfo for logs.
+func (c *Config) NATSURLDisplay() string { return settings.RedactNATSURL(c.NATSURL) }
 
 // IsRegistrationMode reports whether the worker bootstraps shared connection
 // settings from the control plane via control_url instead of a hand-written
@@ -290,6 +303,16 @@ func (c *Config) Validate() error {
 		c.NATSURL = "nats://127.0.0.1:4222"
 	}
 	c.NATSURL = strings.TrimSpace(c.NATSURL)
+	c.NATSUsername = strings.TrimSpace(c.NATSUsername)
+	c.NATSPasswordEnv = strings.TrimSpace(c.NATSPasswordEnv)
+	c.natsPassword = strings.TrimSpace(c.NATSPassword)
+	if c.NATSPasswordEnv != "" {
+		pw := os.Getenv(c.NATSPasswordEnv)
+		if pw == "" {
+			return fmt.Errorf("worker: env %s is empty", c.NATSPasswordEnv)
+		}
+		c.natsPassword = pw
+	}
 	c.KVPrefix = strings.TrimSpace(c.KVPrefix)
 	if c.KVPrefix == "" {
 		c.KVPrefix = "forgeagent"

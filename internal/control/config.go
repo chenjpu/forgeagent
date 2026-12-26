@@ -14,12 +14,16 @@ import (
 
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/eventstream"
+	"github.com/chenjpu/forgeagent/internal/settings"
 )
 
 // Config is the control plane JSON configuration.
 type Config struct {
 	Listen           string `json:"listen"`
 	NATSURL          string `json:"nats_url,omitempty"`
+	NATSUsername     string `json:"nats_username,omitempty"`
+	NATSPassword     string `json:"nats_password,omitempty"`
+	NATSPasswordEnv  string `json:"nats_password_env,omitempty"`
 	KVPrefix         string `json:"kv_prefix,omitempty"`
 	AdminUser        string `json:"admin_user,omitempty"`
 	AdminPassword    string `json:"admin_password,omitempty"`
@@ -35,6 +39,7 @@ type Config struct {
 	SweepInterval    string `json:"sweep_interval,omitempty"`
 
 	adminPassword  string
+	natsPassword   string
 	publishTimeout time.Duration
 	eventTTL       time.Duration
 	ackWait        time.Duration
@@ -45,6 +50,15 @@ type Config struct {
 
 // AdminPasswordValue returns the resolved admin password.
 func (c *Config) AdminPasswordValue() string { return c.adminPassword }
+
+// NATSUsernameValue returns the configured NATS username.
+func (c *Config) NATSUsernameValue() string { return strings.TrimSpace(c.NATSUsername) }
+
+// NATSPasswordValue returns the resolved NATS password. Never log it.
+func (c *Config) NATSPasswordValue() string { return c.natsPassword }
+
+// NATSURLDisplay returns the server list without userinfo for logs/responses.
+func (c *Config) NATSURLDisplay() string { return settings.RedactNATSURL(c.NATSURL) }
 
 // PublishDeadline returns the effective JetStream publish timeout.
 func (c *Config) PublishDeadline() time.Duration { return c.publishTimeout }
@@ -107,6 +121,16 @@ func (c *Config) validate() error {
 	c.NATSURL = strings.TrimSpace(c.NATSURL)
 	if c.NATSURL == "" {
 		c.NATSURL = "nats://127.0.0.1:4222"
+	}
+	c.NATSUsername = strings.TrimSpace(c.NATSUsername)
+	c.NATSPasswordEnv = strings.TrimSpace(c.NATSPasswordEnv)
+	c.natsPassword = strings.TrimSpace(c.NATSPassword)
+	if c.NATSPasswordEnv != "" {
+		pw := os.Getenv(c.NATSPasswordEnv)
+		if pw == "" {
+			return fmt.Errorf("control: env %s is empty", c.NATSPasswordEnv)
+		}
+		c.natsPassword = pw
 	}
 	c.KVPrefix = strings.TrimSpace(c.KVPrefix)
 	if c.KVPrefix == "" {

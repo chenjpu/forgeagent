@@ -538,7 +538,7 @@ func (h *connectService) Bootstrap(ctx context.Context, req *v1.BootstrapRequest
 	s.logf("control: worker %s bootstrapped", rec.WorkerID)
 	return &v1.BootstrapResponse{
 		WorkerId:      rec.WorkerID,
-		NatsUrl:       s.cfg.NATSURL,
+		NatsUrl:       s.cfg.NATSURLDisplay(),
 		KvPrefix:      s.cfg.KVPrefix,
 		RelayUrl:      s.cfg.WebhookBaseURL,
 		EventTtl:      es.EventTTL.String(),
