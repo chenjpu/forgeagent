@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/chenjpu/forgeagent/internal/auth"
+	"github.com/chenjpu/forgeagent/internal/state"
 )
 
 type agentRPCResponse struct {
@@ -241,11 +242,27 @@ func TestAgentServiceLifecycleBootstrapAndRBAC(t *testing.T) {
 	}
 
 	// Rotation returns a fresh token once and immediately invalidates the old one.
+	seedWorker := func() {
+		mem.mu.Lock()
+		mem.workers = []state.WorkerStatus{{WorkerHeartbeat: state.WorkerHeartbeat{WorkerID: "worker-1"}, Online: true}}
+		mem.mu.Unlock()
+	}
+	hasWorker := func() bool {
+		workers, err := mem.ListWorkers(time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(workers) > 0
+	}
+	seedWorker()
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.AgentService/RotateAgentToken", adminAuth, map[string]any{
 		"workerId": "worker-1",
 	})
 	if resp.StatusCode != 200 {
 		t.Fatalf("rotate agent = %d %s", resp.StatusCode, body)
+	}
+	if hasWorker() {
+		t.Fatal("rotating agent token should clear the stale worker heartbeat snapshot")
 	}
 	rotated := decodeAgentResponse(t, body)
 	if rotated.Token == "" || rotated.Token == created.Token || rotated.Agent.RotatedAt == "" {
@@ -259,11 +276,15 @@ func TestAgentServiceLifecycleBootstrapAndRBAC(t *testing.T) {
 	}
 
 	// Disabling blocks bootstrap with 403 until re-enabled.
+	seedWorker()
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.AgentService/SetAgentDisabled", adminAuth, map[string]any{
 		"workerId": "worker-1", "disabled": true,
 	})
 	if resp.StatusCode != 200 || decodeAgentResponse(t, body).Agent.Disabled != true {
 		t.Fatalf("disable agent = %d %s", resp.StatusCode, body)
+	}
+	if hasWorker() {
+		t.Fatal("disabling agent should clear the worker heartbeat snapshot")
 	}
 	resp, body = bootstrap("Bearer "+rotated.Token, "worker-1")
 	if resp.StatusCode != http.StatusForbidden {
@@ -281,11 +302,15 @@ func TestAgentServiceLifecycleBootstrapAndRBAC(t *testing.T) {
 	}
 
 	// Deleting removes the registry entry and invalidates the current token (401).
+	seedWorker()
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.AgentService/DeleteAgent", adminAuth, map[string]any{
 		"workerId": "worker-1",
 	})
 	if resp.StatusCode != 200 || decodeAgentResponse(t, body).Deleted != "worker-1" {
 		t.Fatalf("delete agent = %d %s", resp.StatusCode, body)
+	}
+	if hasWorker() {
+		t.Fatal("deleting agent should clear the worker heartbeat snapshot")
 	}
 	if resp, _ := bootstrap("Bearer "+rotated.Token, "worker-1"); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("deleted token bootstrap = %d, want 401", resp.StatusCode)

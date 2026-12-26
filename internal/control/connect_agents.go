@@ -62,6 +62,16 @@ func normalizeAgentName(raw, fallback string) (string, error) {
 	return name, nil
 }
 
+// clearWorkerSnapshot removes the relay heartbeat snapshot for a worker whose
+// agent token was just rotated, disabled or deleted, so stale online state does
+// not linger until the heartbeat TTL expires. Failures are logged only since
+// the agent change itself has already been persisted.
+func clearWorkerSnapshot(s *Server, workerID string) {
+	if err := s.backend.DeleteWorker(workerID); err != nil {
+		s.logf("control: clear worker snapshot %s failed: %v", workerID, err)
+	}
+}
+
 func (h *connectService) ListAgents(ctx context.Context, _ *v1.ListAgentsRequest) (*v1.ListAgentsResponse, error) {
 	if _, err := requireRole(ctx, auth.RoleAdmin); err != nil {
 		return nil, err
@@ -143,6 +153,7 @@ func (h *connectService) RotateAgentToken(ctx context.Context, req *v1.RotateAge
 		s.logf("control: rotate agent %s token failed: %v", workerID, err)
 		return nil, connectErr(connect.CodeUnavailable, "failed to rotate agent token")
 	}
+	clearWorkerSnapshot(s, workerID)
 	s.logf("control: agent %s token rotated by=%s", workerID, actor.Username)
 	return &v1.RotateAgentTokenResponse{Agent: protoAgentView(rec), Token: token}, nil
 }
@@ -172,6 +183,9 @@ func (h *connectService) SetAgentDisabled(ctx context.Context, req *v1.SetAgentD
 			s.logf("control: update agent %s failed: %v", workerID, err)
 			return nil, connectErr(connect.CodeUnavailable, "failed to update agent")
 		}
+		if disabled {
+			clearWorkerSnapshot(s, workerID)
+		}
 		s.logf("control: agent %s disabled=%t by=%s", workerID, disabled, actor.Username)
 	}
 	return &v1.SetAgentDisabledResponse{Agent: protoAgentView(rec)}, nil
@@ -196,6 +210,7 @@ func (h *connectService) DeleteAgent(ctx context.Context, req *v1.DeleteAgentReq
 		s.logf("control: delete agent %s failed: %v", workerID, err)
 		return nil, connectErr(connect.CodeUnavailable, "failed to delete agent")
 	}
+	clearWorkerSnapshot(s, workerID)
 	s.logf("control: agent %s deleted by=%s", workerID, actor.Username)
 	return &v1.DeleteAgentResponse{Deleted: workerID}, nil
 }
