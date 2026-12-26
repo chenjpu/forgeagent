@@ -108,6 +108,24 @@ func TestApplyProjectsSkipsInvalidProject(t *testing.T) {
 	}
 }
 
+func TestHookPausedProjectIgnored(t *testing.T) {
+	pub := &fakePublisher{}
+	s := newTestServer(t, pub)
+	if err := s.ApplyProjects([]ProjectConfig{{
+		ID: "paused", GiteaURL: "https://git.example", Repo: "chenjpu/demo",
+		WebhookSecret: testSecret, Paused: true,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	rr := doHook(s, "paused", "paused-1", "issue_comment", testSecret, commentPayload)
+	if rr.Code != http.StatusOK || pub.published != 0 {
+		t.Fatalf("paused hook status=%d published=%d body=%s", rr.Code, pub.published, rr.Body.String())
+	}
+	if !bytes.Contains(rr.Body.Bytes(), []byte("project paused")) {
+		t.Fatalf("paused hook body = %s", rr.Body.String())
+	}
+}
+
 func TestHookAcceptedPublishesEventAndDedupes(t *testing.T) {
 	pub := &fakePublisher{}
 	s := newTestServer(t, pub)

@@ -197,6 +197,11 @@ func (c *Config) validate() error {
 				return fmt.Errorf("project %q has invalid gitea_url", p.ID)
 			}
 		}
+		guardrails, err := settings.NormalizeGuardrails(p.Guardrails)
+		if err != nil {
+			return fmt.Errorf("project %q: %w", p.ID, err)
+		}
+		p.Guardrails = guardrails
 		p.WebhookSecret = strings.TrimSpace(p.WebhookSecret)
 		if p.WebhookSecret == "" {
 			return fmt.Errorf("project %q: webhook_secret is required", p.ID)

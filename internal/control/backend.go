@@ -131,6 +131,11 @@ func validateProject(p *settings.Project) error {
 		return fmt.Errorf("project %q: tool policy: %w", p.ID, err)
 	}
 	p.ToolProfile, p.Permissions = profile, rules
+	guardrails, err := settings.NormalizeGuardrails(p.Guardrails)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	p.Guardrails = guardrails
 	publish, err := settings.NormalizePublishConfig(p.Publish)
 	if err != nil {
 		return fmt.Errorf("project %q: %w", p.ID, err)

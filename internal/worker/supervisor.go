@@ -226,6 +226,24 @@ func (s *Supervisor) applyProjects(projects []settings.Project, wsUpdate *settin
 	return nil
 }
 
+func projectGuardPolicy(raw *settings.GuardrailsConfig) (state.ProjectGuardPolicy, bool, error) {
+	if raw == nil || raw.Disable {
+		return state.ProjectGuardPolicy{}, false, nil
+	}
+	g, err := parseGuardrailsSettings(raw)
+	if err != nil {
+		return state.ProjectGuardPolicy{}, false, err
+	}
+	return state.ProjectGuardPolicy{
+		MaxConcurrent:      g.maxConcurrent,
+		MinTriggerInterval: g.minTriggerInterval,
+		MaxPerMinute:       g.maxPerMinute,
+		MaxPerDay:          g.maxPerDay,
+		MaxFailures:        g.maxFailures,
+		Cooldown:           g.cooldown,
+	}, true, nil
+}
+
 func validateWorkerProject(p *ProjectConfig, workspaceRoot string, opencode OpenCodeConfig) error {
 	p.ID = strings.TrimSpace(p.ID)
 	p.Name = strings.TrimSpace(p.Name)
@@ -234,6 +252,11 @@ func validateWorkerProject(p *ProjectConfig, workspaceRoot string, opencode Open
 		return fmt.Errorf("project %q: %w", p.ID, err)
 	}
 	p.Provider = provider
+	guardrails, err := settings.NormalizeGuardrails(p.Guardrails)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	p.Guardrails = guardrails
 	p.GiteaURL = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
 	p.Repo = strings.TrimSpace(p.Repo)
 	p.BotUsername = strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
@@ -756,6 +779,10 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			b.Repo, project.ID, project.Repo, b.Delivery)
 		return s.finish(b, recID)
 	}
+	if project.Paused {
+		s.logf("worker: project paused key=%s delivery=%s; dropping without model call", b.Key(), b.Delivery)
+		return s.finish(b, recID)
+	}
 
 	// Persist the event before doing any work so a crash or failed attempt is
 	// recovered at the next start. AddPending is idempotent per delivery.
@@ -792,6 +819,41 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	if allowed, reason := s.guard.admit(b.Project, b.Key(), b.Delivery, s.now()); !allowed {
 		s.logf("worker: guardrails blocked key=%s delivery=%s project=%s reason=%s", b.Key(), b.Delivery, b.Project, reason)
 		return s.finish(b, recID)
+	}
+	if pg, ok := s.store.(state.ProjectGuardStore); ok {
+		if policy, enabled, err := projectGuardPolicy(project.Guardrails); err != nil {
+			return fmt.Errorf("project %s guardrails: %w", project.ID, err)
+		} else if enabled {
+			slotTTL := 2*s.cfg.WaitTimeout() + 5*time.Minute
+			slot, allowed, reason, err := pg.AdmitProjectGuard(b.Project, b.Key(), b.Delivery, policy, s.now(), slotTTL)
+			if err != nil {
+				return fmt.Errorf("project guardrails: %w", err)
+			}
+			if !allowed {
+				s.logf("worker: project guardrails blocked key=%s delivery=%s project=%s reason=%s", b.Key(), b.Delivery, b.Project, reason)
+				return s.finish(b, recID)
+			}
+			defer func() {
+				if err := pg.ReleaseProjectGuard(b.Project, slot); err != nil {
+					s.logf("worker: release project guard slot failed project=%s: %v", b.Project, err)
+				}
+				if ctx.Err() != nil {
+					return
+				}
+				if retErr != nil {
+					tripped, err := pg.RecordProjectGuardFailure(b.Project, s.now(), policy.MaxFailures, policy.Cooldown)
+					if err != nil {
+						s.logf("worker: record project guard failure failed project=%s: %v", b.Project, err)
+					} else if tripped {
+						s.logf("worker: project guardrails circuit opened project=%s cooldown=%s: %v", b.Project, policy.Cooldown, retErr)
+					}
+					return
+				}
+				if err := pg.RecordProjectGuardSuccess(b.Project); err != nil {
+					s.logf("worker: record project guard success failed project=%s: %v", b.Project, err)
+				}
+			}()
+		}
 	}
 	if err := s.guard.acquire(ctx); err != nil {
 		return err

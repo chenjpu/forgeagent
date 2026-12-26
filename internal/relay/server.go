@@ -141,6 +141,11 @@ func validateProject(p *ProjectConfig) error {
 	} else {
 		return fmt.Errorf("project %q: gitea_url is required", p.ID)
 	}
+	guardrails, err := settings.NormalizeGuardrails(p.Guardrails)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	p.Guardrails = guardrails
 	p.WebhookSecret = strings.TrimSpace(p.WebhookSecret)
 	if p.WebhookSecret == "" {
 		return fmt.Errorf("project %q: webhook_secret is required", p.ID)
@@ -218,6 +223,13 @@ func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
 		audit.Status, audit.Reason = "rejected", "invalid signature"
 		s.record(audit)
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid signature"})
+		return
+	}
+	if project.Paused {
+		s.logf("relay: project=%s delivery=%s ignored: project paused", project.ID, delivery)
+		audit.Status, audit.Reason = "ignored", "project paused"
+		s.record(audit)
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored", "reason": "project paused"})
 		return
 	}
 	now := s.now()

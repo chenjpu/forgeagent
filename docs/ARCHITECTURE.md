@@ -50,7 +50,7 @@
 ### 2.4.1 `state`（JetStream KV）
 
 - `state.Store` 接口统一 worker 所需状态读写；`*state.KVStore` 为默认实现，`FileAdapter`/`NewFileStore` 适配 `state_store: "file"` 的单文件 fallback。
-- `OpenKV(nc, KVOptions{Prefix, ProcessedTTL, EventTTL, ReplyTTL, InflightTTL, DLQTTL, ...})` 在 JetStream 上打开/创建 12 个 FileStorage 桶（History=1）：
+- `OpenKV(nc, KVOptions{Prefix, ProcessedTTL, EventTTL, ReplyTTL, InflightTTL, DLQTTL, ...})` 在 JetStream 上打开/创建 13 个 FileStorage 桶（History=1）：
   - `<prefix>_resources`：`ResourceState`（session_id、title、created_at/updated_at、last_comment_id、deliveries）；
   - `<prefix>_pending`：每个资源 key 一个 JSON 数组 `PendingEvent{Event, ReceivedAt, Seq}`，CAS 更新，同 delivery 幂等；
   - `<prefix>_deliveries`：processed 标记（TTL 7 天，key `<project>.<base64url(delivery)>`）；
@@ -63,6 +63,7 @@
   - `<prefix>_users`：控制台用户（bcrypt 密码哈希、显示名、角色、禁用状态），无 TTL。
   - `<prefix>_sessions`：控制台会话（token 的 SHA-256、用户名、ExpiresAt），TTL 默认 7 天。
   - `<prefix>_agents`：Agent 注册表（`worker_id`、名称、禁用标记、token 的 SHA-256 哈希、时间戳、创建人），无 TTL，必须显式禁用/轮换/删除；`GetAgentByTokenHash` 供 `Bootstrap` 与 relay 心跳鉴权。
+  - `<prefix>_guardrails`：项目级 AI 风控共享状态（48h TTL 写入刷新；每项目一条记录，CAS 更新分钟/日预算、并发槽、资源 debounce、失败/冷却与 delivery 重试豁免）；`DeleteProjectState` 同步清理。
 - `EventJournal` 接口及 `*KVStore` 实现：`PutInflight`/`DeleteInflight`/`ExpiredInflight`/`SweepExpiredEvents`/`AddDLQ`/`GetDLQ`/`ListDLQ`（按 FailedAt 降序）/`DeleteDLQ`，以及 `RunEventSweeper(ctx, interval)`。
   - `SweepExpiredEvents(now, limit)`：找出 `ExpiresAt <= now` 的 inflight；未 processed 则写 DLQ（`reason=ttl_expired`，error 说明流 TTL 已过）、`ClearPendingUpTo` 清理 pending，并在写入后二次检查 processed 以处理竞态（若已完成则删除刚写/残留的 DLQ）；processed 条目只清理 inflight 与任何残留 DLQ。返回移除数与新死信数。
   - `DeleteProjectState` 同时清理该项目的 resources/pending/processed/events/replies/inflight/DLQ。
@@ -110,7 +111,7 @@
   10. 更新资源状态：`SessionID`、`LastCommentID`（推进到本次看到的最大评论 ID）、`Deliveries`；标记 processed；清理已完成的 pending。
 - **失败语义**：任何一步失败（除已确认 404 丢弃）都返回错误，event 留在 pending outbox 中；本次不标记 processed、不推进游标、不更新会话计数（若已创建的新会话仍可复用）。scheduler 重试耗尽后上报最终错误，worker 通过 JetStream `NakWithDelay` 触发重投；达到 `max_deliver` 后写入 DLQ（`max_deliver_exceeded`）并清理 pending，等待控制面重放；TTL 过期未处理的 event 由 sweeper 进入 DLQ（`ttl_expired`）。
 - **心跳**：worker 按 `heartbeat_interval` 主动 `POST relay_url/api/workers/heartbeat`（带 Agent bearer token；worker_id、版本、项目列表、当前 summary：sessions/pending/pending_total/reconcile 统计），失败日志限频且不输出 token；worker 不向 OpenCode 注册任何东西。worker 工作目录为启动命令的目录（cwd）：`worker_id` 显式设置优先，否则首次启动生成并持久化 `<cwd>/.forgeagent-worker-id`（0600，`<hostname>-<12hex>`），重启沿用，保证平台文档 `workers[worker_id]` 在线配置可追踪；启动日志输出 `worker_id` 与 `identity_source`。
-- **AI 风控（决策 19）**：worker 默认启用 guardrails：触发准入检查每分钟/每日触发上限与同资源 debounce，动态并发 gate 限制 OpenCode turn，连续失败按项目熔断冷却；超限 delivery 记录 `guardrails blocked` 后安全结算（Ack/processed），不调用模型。虚拟员工通过 `AgentSettings.Guardrails` 在线配置并热加载，worker 本地配置为硬上限（取更严格值）；`guardrails.disable=true` 显式关闭；当前计数为进程内状态。
+- **AI 风控（决策 19/20）**：worker 默认启用 guardrails：触发准入检查每分钟/每日触发上限与同资源 debounce，动态并发 gate 限制 OpenCode turn，连续失败按项目熔断冷却；超限 delivery 记录 `guardrails blocked` 后安全结算（Ack/processed），不调用模型。虚拟员工通过 `AgentSettings.Guardrails` 在线配置并热加载，worker 本地配置为硬上限（取更严格值）；项目通过 `Project.paused` kill switch 与 `Project.Guardrails` 共享策略（JetStream KV `<prefix>_guardrails` 桶 CAS 计数/并发槽/熔断，跨 worker 生效）；`guardrails.disable=true` 显式关闭；Agent/worker 计数为进程内状态。
 - **注册模式与 Bootstrap（决策 12）**：`worker.json` 配置 `control_url` 即进入注册模式，启动时调用 `WorkerService.Bootstrap`（`Authorization: Bearer <token>`）获取 `nats_url`/`kv_prefix`/`relay_url`/事件流与 DLQ/sweep/inflight TTL 并覆盖共享参数；要求 `worker_token_env`（优先）或 `worker_token`，允许本地 `projects` 为空（由平台配置文档下发），`state_store: "file"` 不支持注册模式。未配置 `control_url` 的旧手写配置保留本地兼容模式：仍要求至少一个本地项目，启动时输出警告，心跳因缺少 token 会被 relay 拒绝。
 - **reconcile**：`reconcileLoop` 按 `reconcile_interval`（默认 5m，`0` 禁用；`reconcile_on_start` 启动时立即执行一次）扫描 KV `Resources()` 中 `SessionID != ""` 的资源，拉取 Gitea 评论，若 `LastCommentID` 之后出现新的人类评论且 `evaluateTriggers` 判定触发，则提交合成 event（`Kind="reconcile"`、`Action="swept"`、`Delivery="reconcile-<unixnanos>-<domain><number>"`）；统计（last_reconcile_at/checked/submitted）通过心跳 summary 暴露给控制面。
 

@@ -65,3 +65,4 @@ tests: [path/to/test]
 | [17](017-upstream-git-provider-field.md) | 项目预留上游 Git 平台类型 provider | active | api |
 | [18](018-opencode-wait-long-lived-and-session-scoped-msgid.md) | OpenCode wait 长连接与按会话隔离的稳定消息 ID | active | architecture |
 | [19](019-worker-ai-guardrails.md) | Worker AI 风控：限流、并发、预算与熔断 | active | security |
+| [20](020-project-level-ai-guardrails.md) | 项目级 AI 风控与暂停开关 | active | security |

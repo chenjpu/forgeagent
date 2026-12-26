@@ -555,6 +555,11 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("project %q: %w", p.ID, err)
 		}
 		p.Provider = provider
+		guardrails, err := settings.NormalizeGuardrails(p.Guardrails)
+		if err != nil {
+			return fmt.Errorf("project %q: %w", p.ID, err)
+		}
+		p.Guardrails = guardrails
 		p.GiteaURL = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
 		p.BotUsername = strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
 		p.Agent = strings.TrimSpace(p.Agent)

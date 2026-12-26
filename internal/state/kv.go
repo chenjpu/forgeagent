@@ -59,6 +59,7 @@ type KVStore struct {
 	users      nats.KeyValue
 	sessions   nats.KeyValue
 	agents     nats.KeyValue
+	guardrails nats.KeyValue
 
 	now func() time.Time
 
@@ -147,6 +148,9 @@ func OpenKV(nc *nats.Conn, opt KVOptions) (*KVStore, error) {
 	}
 	if s.agents, err = mk("agents", 0); err != nil {
 		return nil, fmt.Errorf("open agents bucket: %w", err)
+	}
+	if s.guardrails, err = mk("guardrails", 48*time.Hour); err != nil {
+		return nil, fmt.Errorf("open guardrails bucket: %w", err)
 	}
 	return s, nil
 }
@@ -689,6 +693,17 @@ func (s *KVStore) DeleteProjectState(project string) (int, error) {
 				return deleted, err
 			}
 			deleted++
+		}
+	}
+	if s.guardrails != nil {
+		gk := projectGuardKey(project)
+		if _, err := s.guardrails.Get(gk); err == nil {
+			if err := s.guardrails.Purge(gk); err != nil && !errors.Is(err, nats.ErrKeyNotFound) {
+				return deleted, err
+			}
+			deleted++
+		} else if !errors.Is(err, nats.ErrKeyNotFound) && !errors.Is(err, nats.ErrKeyDeleted) {
+			return deleted, err
 		}
 	}
 	return deleted, nil
