@@ -1,7 +1,10 @@
 package worker
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,8 +37,8 @@ func TestParseConfigResolvesEnvAndDefaults(t *testing.T) {
 	if cfg.NATSURL != "nats://127.0.0.1:4222" {
 		t.Errorf("NATSURL = %q", cfg.NATSURL)
 	}
-	if cfg.WorkerID == "" {
-		t.Error("WorkerID default not applied")
+	if cfg.WorkerID != "" {
+		t.Errorf("WorkerID from ParseConfig = %q, want empty until LoadConfig resolves identity", cfg.WorkerID)
 	}
 	if cfg.HeartbeatPeriod() != 15*time.Second || cfg.WaitTimeout() != 3*time.Minute || cfg.RetryBackoff() != 2*time.Second {
 		t.Errorf("unexpected defaults: hb=%s wait=%s backoff=%s", cfg.HeartbeatPeriod(), cfg.WaitTimeout(), cfg.RetryBackoff())
@@ -92,6 +95,7 @@ func TestParseConfigRejectsBadConfig(t *testing.T) {
 		"empty env secret":   `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token_env":"TEST_MISSING_ENV"}]}`,
 		"bad heartbeat":      `{"heartbeat_interval":"nope","opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t"}]}`,
 		"remote no password": `{"opencode":{"url":"https://opencode.example.com"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t"}]}`,
+		"bad worker id":      `{"worker_id":"bad,id","opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t"}]}`,
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -344,6 +348,95 @@ func TestParseConfigPublishSettings(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLoadConfigWorkerIdentityInLaunchDirectory(t *testing.T) {
+	base := func(extra string) string {
+		return `{
+			"opencode": {"url": "http://127.0.0.1:28894", "password": "pw"},
+			"projects": [{"id": "demo", "gitea_url": "https://g", "repo": "o/r", "token": "t"}]` + extra + `}`
+	}
+	writeConfig := func(t *testing.T, dir, body string) string {
+		t.Helper()
+		path := filepath.Join(dir, "worker.json")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	t.Run("generated and reused in startup directory", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		path := writeConfig(t, dir, base(""))
+		first, err := LoadConfig(path)
+		if err != nil {
+			t.Fatalf("first LoadConfig: %v", err)
+		}
+		idFile := filepath.Join(dir, WorkerIDFileName)
+		if first.WorkerID == "" || first.WorkerIDFile != idFile {
+			t.Fatalf("first identity = %q file=%q, want file %q", first.WorkerID, first.WorkerIDFile, idFile)
+		}
+		data, err := os.ReadFile(idFile)
+		if err != nil {
+			t.Fatalf("read id file: %v", err)
+		}
+		persisted := strings.TrimSpace(string(data))
+		if persisted != first.WorkerID {
+			t.Fatalf("persisted id = %q, want %q", persisted, first.WorkerID)
+		}
+		second, err := LoadConfig(path)
+		if err != nil {
+			t.Fatalf("second LoadConfig: %v", err)
+		}
+		if second.WorkerID != first.WorkerID || second.WorkerIDFile != idFile {
+			t.Fatalf("reloaded identity = %q file=%q, want %q", second.WorkerID, second.WorkerIDFile, first.WorkerID)
+		}
+	})
+
+	t.Run("different startup directory gets a different id", func(t *testing.T) {
+		dirA, dirB := t.TempDir(), t.TempDir()
+		t.Chdir(dirA)
+		a, err := LoadConfig(writeConfig(t, dirA, base("")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(dirB)
+		b, err := LoadConfig(writeConfig(t, dirB, base("")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.WorkerID == b.WorkerID {
+			t.Fatalf("independent directories reused worker id %q", a.WorkerID)
+		}
+	})
+
+	t.Run("explicit worker_id overrides local file", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		path := writeConfig(t, dir, base(`, "worker_id": " my-worker "`))
+		cfg, err := LoadConfig(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.WorkerID != "my-worker" || cfg.WorkerIDFile != "" {
+			t.Fatalf("explicit identity = %q file=%q", cfg.WorkerID, cfg.WorkerIDFile)
+		}
+		if _, err := os.Stat(filepath.Join(dir, WorkerIDFileName)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("identity file should not be created with explicit worker_id: %v", err)
+		}
+	})
+
+	t.Run("invalid persisted id is rejected", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		if err := os.WriteFile(filepath.Join(dir, WorkerIDFileName), []byte("bad,id\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadConfig(writeConfig(t, dir, base(""))); err == nil {
+			t.Fatal("expected invalid persisted worker id to fail")
+		}
+	})
 }
 
 func TestParseConfigModel(t *testing.T) {

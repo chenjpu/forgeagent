@@ -33,6 +33,11 @@ func run(configPath string) error {
 		return err
 	}
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
+	identitySource := "worker.json"
+	if cfg.WorkerIDFile != "" {
+		identitySource = cfg.WorkerIDFile
+	}
+	logger.Printf("worker: config=%s worker_id=%s identity_source=%s", configPath, cfg.WorkerID, identitySource)
 
 	var (
 		store state.Store
