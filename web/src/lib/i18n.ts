@@ -314,7 +314,7 @@ const resources = {
         model: "模型",
         inputTokensCol: "输入 Token",
         outputTokensCol: "输出 Token",
-        durationCol: "耗时 (ms)",
+        durationCol: "耗时",
         filterProject: "按项目筛选",
         filterWorker: "按 Agent ID 筛选",
         applyFilter: "筛选",
