@@ -57,6 +57,7 @@ forgeagent-control
 - 错误统一映射为 Connect Code：`unauthenticated`、`invalid_argument`、`not_found`、`unavailable`、`deadline_exceeded`、`unimplemented`、`internal`；不向客户端返回驱动/上游原始错误或 secret。
 - 列表接口统一 `limit` 上限；后续数据量大时演进为 cursor/filter。
 - 新功能先改 proto 再实现 Go handler 与前端生成客户端；`buf breaking` 守住兼容性。业务 REST 不再新增；`/api/*` 旧路由保留兼容并逐步下线。
+- 上游平台：`Project.provider` 预留 Git 平台类型（默认 `gitea`，Forgejo 映射兼容），当前仅启用 Gitea 兼容实现；事件与 consumer filter 使用项目 provider，避免未来扩展时迁移数据。
 - 凭据字段只写不读：proto 响应中 `token`/`bot_token`/`webhook_secret` 为空，只返回 `*_set`；项目级 Gitea 凭据在线配置（`*_env` 已移除，proto 仅留 deprecated wire 占位且服务端忽略）；Agent 明文 token 仅供 worker `Bootstrap`/心跳，仅 `CreateAgent`/`RotateAgentToken` 响应一次性返回，列表只返回 `token_set` 与建议的 `worker_token_env`。
 
 ### 2.2 代码分层

@@ -6,6 +6,25 @@ import (
 	"testing"
 )
 
+func TestNormalizeProviderDefaultsAndCompatibility(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":          "gitea",
+		"  GITEA ":  "gitea",
+		"forgejo":   "gitea",
+		" ForgeJo ": "gitea",
+	} {
+		got, err := NormalizeProvider(raw)
+		if err != nil || got != want {
+			t.Fatalf("NormalizeProvider(%q) = %q, %v; want %q", raw, got, err, want)
+		}
+	}
+	for _, raw := range []string{"github", "gitlab", "bitbucket"} {
+		if _, err := NormalizeProvider(raw); err == nil {
+			t.Fatalf("NormalizeProvider(%q) should reject unsupported provider", raw)
+		}
+	}
+}
+
 func TestNormalizePermissionsPreservesOrderAndValidates(t *testing.T) {
 	in := []PermissionRule{
 		{Action: " * ", Resource: " * ", Effect: " DENY "},

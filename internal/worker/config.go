@@ -461,6 +461,11 @@ func (c *Config) Validate() error {
 		p := &c.Projects[i]
 		p.ID = strings.TrimSpace(p.ID)
 		p.Repo = strings.TrimSpace(p.Repo)
+		provider, err := settings.NormalizeProvider(p.Provider)
+		if err != nil {
+			return fmt.Errorf("project %q: %w", p.ID, err)
+		}
+		p.Provider = provider
 		p.GiteaURL = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
 		p.BotUsername = strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
 		p.Agent = strings.TrimSpace(p.Agent)

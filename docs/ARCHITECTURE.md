@@ -34,7 +34,7 @@
 
 ### 2.3 `settings`
 
-- 共享平台配置文档 `Document{Revision, UpdatedAt, Projects, Workers}` 与 `Project{ID, Name, GiteaURL, Repo, BotUsername, Agent, Token, BotToken, WebhookSecret, Triggers}`（项目级 `*_env` 已移除，凭据只在线配置）。
+- 共享平台配置文档 `Document{Revision, UpdatedAt, Projects, Workers}` 与 `Project{ID, Name, Provider, GiteaURL, Repo, BotUsername, Agent, Token, BotToken, WebhookSecret, Triggers}`（项目级 `*_env` 已移除，凭据只在线配置）。`Provider` 标识上游 Git 平台，空值归一化为 `gitea`，当前 `gitea`/`forgejo` 走 Gitea 兼容适配器；事件 subject/consumer filter 读取项目 provider，后续扩展 GitHub/GitLab 不需要迁移旧项目配置或已有 `gitea` 资源数据。
   - `Token`：控制面操作凭据（webhook 检查/注册）；未配置 `BotToken` 时也作为 worker 机器人 token 的回退。
   - `BotToken`：forgeagent-worker 后端 Gitea 操作（读取 Issue/PR/评论/diff、回写评论、reconcile）使用的机器人账号 token，优先于 `Token`。
   - `BotUsername`（兼容输入 `@name`，归一化存储为 `name`）：机器人账号用户名，用于防循环、分配/review 触发判断、prompt 身份说明，并自动作为 Gitea `@<bot_username>` 提及触发词。

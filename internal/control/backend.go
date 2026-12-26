@@ -105,6 +105,11 @@ func SeedIfEmpty(backend Backend, path string) (bool, error) {
 func validateProject(p *settings.Project) error {
 	p.ID = strings.TrimSpace(p.ID)
 	p.Name = strings.TrimSpace(p.Name)
+	provider, err := settings.NormalizeProvider(p.Provider)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	p.Provider = provider
 	p.GiteaURL = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
 	p.Repo = strings.TrimSpace(p.Repo)
 	p.BotUsername = strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")

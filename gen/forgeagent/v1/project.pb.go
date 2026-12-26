@@ -291,7 +291,10 @@ type Project struct {
 	Publish *PublishConfig `protobuf:"bytes,20,opt,name=publish,proto3" json:"publish,omitempty"`
 	// model overrides the OpenCode model as "<providerID>/<modelID>". Empty
 	// inherits the worker-level model (online workers map, then opencode.model).
-	Model         string `protobuf:"bytes,21,opt,name=model,proto3" json:"model,omitempty"`
+	Model string `protobuf:"bytes,21,opt,name=model,proto3" json:"model,omitempty"`
+	// provider identifies the upstream Git platform. Empty defaults to "gitea"
+	// for backward compatibility; Gitea/Forgejo use the Gitea-compatible adapter.
+	Provider      string `protobuf:"bytes,22,opt,name=provider,proto3" json:"provider,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -472,6 +475,13 @@ func (x *Project) GetPublish() *PublishConfig {
 func (x *Project) GetModel() string {
 	if x != nil {
 		return x.Model
+	}
+	return ""
+}
+
+func (x *Project) GetProvider() string {
+	if x != nil {
+		return x.Provider
 	}
 	return ""
 }
@@ -1388,7 +1398,7 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1f\n" +
 	"\vbase_branch\x18\x02 \x01(\tR\n" +
 	"baseBranch\x12#\n" +
-	"\rbranch_prefix\x18\x03 \x01(\tR\fbranchPrefix\"\xdc\x05\n" +
+	"\rbranch_prefix\x18\x03 \x01(\tR\fbranchPrefix\"\xf8\x05\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -1411,7 +1421,8 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\vpermissions\x18\x12 \x03(\v2\x1d.forgeagent.v1.PermissionRuleR\vpermissions\x12!\n" +
 	"\ftool_profile\x18\x13 \x01(\tR\vtoolProfile\x126\n" +
 	"\apublish\x18\x14 \x01(\v2\x1c.forgeagent.v1.PublishConfigR\apublish\x12\x14\n" +
-	"\x05model\x18\x15 \x01(\tR\x05model\"\x15\n" +
+	"\x05model\x18\x15 \x01(\tR\x05model\x12\x1a\n" +
+	"\bprovider\x18\x16 \x01(\tR\bprovider\"\x15\n" +
 	"\x13ListProjectsRequest\"\x85\x01\n" +
 	"\x14ListProjectsResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x03R\brevision\x12\x1d\n" +

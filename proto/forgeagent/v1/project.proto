@@ -83,6 +83,9 @@ message Project {
   // model overrides the OpenCode model as "<providerID>/<modelID>". Empty
   // inherits the worker-level model (online workers map, then opencode.model).
   string model = 21;
+  // provider identifies the upstream Git platform. Empty defaults to "gitea"
+  // for backward compatibility; Gitea/Forgejo use the Gitea-compatible adapter.
+  string provider = 22;
 }
 
 message ListProjectsRequest {}

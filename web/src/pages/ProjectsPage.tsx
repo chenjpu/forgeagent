@@ -21,6 +21,7 @@ import {
 interface ProjectFormValues {
   id: string;
   name?: string;
+  provider?: string;
   gitea_url: string;
   repo: string;
   bot_username?: string;
@@ -188,6 +189,7 @@ export function ProjectsPage() {
     form.setFieldsValue({
       id: p?.id ?? "",
       name: p?.name ?? "",
+      provider: p?.provider || "gitea",
       gitea_url: p?.giteaUrl ?? "",
       repo: p?.repo ?? "",
       bot_username: p?.botUsername ?? "",
@@ -286,6 +288,7 @@ export function ProjectsPage() {
     const project = create(ProjectSchema, {
       id: values.id.trim(),
       name: (values.name ?? "").trim(),
+      provider: (values.provider ?? "gitea").trim() || "gitea",
       giteaUrl: values.gitea_url.trim(),
       repo: values.repo.trim(),
       botUsername: (values.bot_username ?? "").trim(),
@@ -499,6 +502,9 @@ export function ProjectsPage() {
                     </Form.Item>
                     <Form.Item label={t("projects.name")} name="name">
                       <Input />
+                    </Form.Item>
+                    <Form.Item label={t("projects.provider")} name="provider" extra={t("projects.providerHint")}>
+                      <Select options={[{ value: "gitea", label: t("projects.providerGitea") }]} />
                     </Form.Item>
                     <Form.Item
                       label={t("projects.giteaUrl")}

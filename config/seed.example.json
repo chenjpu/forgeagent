@@ -4,6 +4,7 @@
     {
       "id": "demo",
       "name": "Demo Project",
+      "provider": "gitea",
       "gitea_url": "https://git.example.com",
       "repo": "owner/repo",
       "token": "replace-with-gitea-operator-token",

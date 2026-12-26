@@ -568,7 +568,7 @@ func TestPutProjectRequiresLiteralCredentials(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("put literal project = %d: %s", resp.StatusCode, body)
 	}
-	if got := mem.doc.Projects[0]; got.Token != "op-token" || got.WebhookSecret != "hook-secret" {
+	if got := mem.doc.Projects[0]; got.Token != "op-token" || got.WebhookSecret != "hook-secret" || got.Provider != "gitea" {
 		t.Fatalf("stored project = %+v", got)
 	}
 	if strings.Contains(string(body), "op-token") || strings.Contains(string(body), "hook-secret") {

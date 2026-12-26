@@ -40,6 +40,7 @@
 - **至少一次 + 幂等**：JetStream WorkQueue 事件流 + durable consumer；worker 成功 Ack，失败 NakWithDelay，达到 max_deliver 或事件 TTL 过期进入 DLQ。回写 Gitea 使用稳定 message ID 与隐藏标记 `<!-- forgeagent:v1 delivery=... msg=... worker_id=... -->`，重复重试不得重复评论。
 - **Gitea 账号与虚拟员工标注**：一个项目共用一套 Gitea bot 账号/凭据（暂不支持 Agent 级账号双模式）；worker 回写评论顶部显示虚拟员工可见标注（`> 🤖 虚拟员工：\`<worker_id>\`` + 角色）、PR 标题追加 `[<worker_id>]`、PR 正文含 `Virtual employee`、提交信息含 `Virtual-Employee: <worker_id>` trailer；隐藏 marker 含 `worker_id` 用于审计但对 `delivery`/`msg` 保持兼容。
 - **多项目隔离**：webhook 按项目路由 `/hooks/{project}`，事件 subject/consumer/KV key 都带 project；payload repo 必须匹配项目配置；禁止跨项目误投。
+- **上游平台预留**：`Project.provider` 标识上游 Git 平台，空值归一化为 `gitea`（`forgejo` 兼容映射到 `gitea` 适配器）；当前只启用 Gitea/Forgejo 兼容实现，其他值校验失败。事件事件/资源 key/consumer filter 读取项目 provider，避免后续扩展 GitHub/GitLab 时迁移已有项目数据。
 - **机器人账号**：`bot_username` 忽略该账号的评论防止自循环，并自动作为 Gitea `@<bot_username>` 提及触发词；分配/审核触发也以该账号为准。
 - **回复有效性**：OpenCode 返回原始 tool-call 标记（DSML/XML invoke/function_call 等）时不得发到 Gitea，worker 必须请求纯文本修正，仍失败则报错重试/DLQ。
 - **TTL 与容量**：审计/已处理/回复/inflight/DLQ 必须有界；`events`/`replies` 是可选观测缓存，不是长期历史库；`resources`/`pending`/`agents` 不设 TTL（丢了会破坏会话映射、待处理事件或 worker 身份），需显式清理/归档策略。

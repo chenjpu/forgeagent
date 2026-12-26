@@ -216,6 +216,11 @@ func (s *Supervisor) applyProjects(projects []settings.Project, wsUpdate *settin
 func validateWorkerProject(p *ProjectConfig, workspaceRoot string, opencode OpenCodeConfig) error {
 	p.ID = strings.TrimSpace(p.ID)
 	p.Name = strings.TrimSpace(p.Name)
+	provider, err := settings.NormalizeProvider(p.Provider)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	p.Provider = provider
 	p.GiteaURL = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
 	p.Repo = strings.TrimSpace(p.Repo)
 	p.BotUsername = strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
@@ -303,7 +308,7 @@ func (s *Supervisor) syncSubscriptions() error {
 			if _, ok := s.subs[key]; ok {
 				continue
 			}
-			consumer, filter, err := eventstream.EnsureConsumer(s.js, cfg, id, domain)
+			consumer, filter, err := eventstream.EnsureConsumer(s.js, cfg, desired[id].Provider, id, domain)
 			if err != nil {
 				return fmt.Errorf("ensure event consumer project=%s domain=%s: %w", id, domain, err)
 			}

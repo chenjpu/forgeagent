@@ -62,3 +62,4 @@ tests: [path/to/test]
 | [14](014-worker-single-instance-lease.md) | Worker 单实例租约与心跳鉴权失败停机 | active | security |
 | [15](015-project-scoped-gitea-account-and-worker-attribution.md) | 项目级单一 Gitea 账号与虚拟员工操作标注 | active | security |
 | [16](016-online-only-project-gitea-credentials.md) | 项目 Gitea 凭据只在线配置，移除项目级 *_env | active | security |
+| [17](017-upstream-git-provider-field.md) | 项目预留上游 Git 平台类型 provider | active | api |

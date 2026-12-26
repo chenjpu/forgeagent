@@ -155,12 +155,17 @@ func validateGitBranchName(name string) error {
 	return nil
 }
 
-// Project binds one project to one Gitea repository, its credentials and its
-// trigger rules. Secrets in this struct are stored in the internal KV bucket
-// and must never be returned unmasked by the control API.
+// Project binds one project to one repository, its credentials and its trigger
+// rules. Secrets in this struct are stored in the internal KV bucket and must
+// never be returned unmasked by the control API.
 type Project struct {
-	ID            string `json:"id"`
-	Name          string `json:"name,omitempty"`
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+	// Provider identifies the upstream Git platform (empty defaults to gitea;
+	// Forgejo is supported via the Gitea-compatible adapter).
+	Provider string `json:"provider,omitempty"`
+	// GiteaURL is the repository platform base URL (kept as gitea_url for
+	// backward compatibility).
 	GiteaURL      string `json:"gitea_url"`
 	Repo          string `json:"repo"`
 	BotUsername   string `json:"bot_username,omitempty"`
@@ -188,6 +193,19 @@ type Project struct {
 	// Publish enables the optional commit/push/PR workflow for workspace edits.
 	Publish  PublishConfig `json:"publish,omitempty"`
 	Triggers Triggers      `json:"triggers"`
+}
+
+// NormalizeProvider validates and normalizes the upstream Git platform type.
+// Empty defaults to "gitea" so existing project documents need no migration;
+// only the Gitea-compatible adapter (covering Gitea and Forgejo) is enabled.
+func NormalizeProvider(raw string) (string, error) {
+	p := strings.ToLower(strings.TrimSpace(raw))
+	switch p {
+	case "", "gitea", "forgejo":
+		return "gitea", nil
+	default:
+		return "", fmt.Errorf("unsupported git provider %q (supported: gitea/forgejo)", raw)
+	}
 }
 
 // NormalizeModel trims and validates an OpenCode model reference in

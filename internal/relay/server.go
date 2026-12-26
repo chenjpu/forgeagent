@@ -18,6 +18,7 @@ import (
 	"github.com/chenjpu/forgeagent/internal/auth"
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
+	"github.com/chenjpu/forgeagent/internal/settings"
 	"github.com/chenjpu/forgeagent/internal/state"
 	"github.com/chenjpu/forgeagent/internal/version"
 )
@@ -120,6 +121,11 @@ func validateProject(p *ProjectConfig) error {
 	if !event.ValidProject(p.ID) {
 		return fmt.Errorf("invalid project id %q", p.ID)
 	}
+	provider, err := settings.NormalizeProvider(p.Provider)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	p.Provider = provider
 	if _, _, err := event.OwnerRepo(p.Repo); err != nil {
 		return fmt.Errorf("project %q: %w", p.ID, err)
 	}

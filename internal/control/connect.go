@@ -103,6 +103,7 @@ func protoProjectView(p settings.Project) *v1.Project {
 	out := &v1.Project{
 		Id:          p.ID,
 		Name:        p.Name,
+		Provider:    p.Provider,
 		GiteaUrl:    p.GiteaURL,
 		Repo:        p.Repo,
 		BotUsername: p.BotUsername,
@@ -133,6 +134,7 @@ func settingsProjectFromProto(in *v1.Project) settings.Project {
 	out := settings.Project{
 		ID:            in.GetId(),
 		Name:          in.GetName(),
+		Provider:      in.GetProvider(),
 		GiteaURL:      in.GetGiteaUrl(),
 		Repo:          in.GetRepo(),
 		BotUsername:   in.GetBotUsername(),
