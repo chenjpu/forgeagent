@@ -416,6 +416,11 @@ export function ProjectsPage() {
                     <div>
                       <Typography.Text code>{p.repo}</Typography.Text>
                       <div style={{ color: "rgba(0,0,0,.45)", fontSize: 12 }}>{p.giteaUrl}</div>
+                      <div style={{ marginTop: 4 }}>
+                        <Tag color={p.webhookSecretSet ? "success" : "error"}>
+                          {p.webhookSecretSet ? t("projects.secretSet") : t("projects.noSecret")}
+                        </Tag>
+                      </div>
                     </div>
                   ),
                 },
@@ -424,6 +429,14 @@ export function ProjectsPage() {
                   render: (_: unknown, p) => (
                     <div>
                       {p.botUsername ? <Typography.Text code>@{p.botUsername}</Typography.Text> : "-"}
+                      <div style={{ marginTop: 4 }}>
+                        <Tag
+                          color={p.botTokenSet ? "success" : "default"}
+                          title={p.botTokenSet ? undefined : t("projects.botUsesOperator")}
+                        >
+                          {p.botTokenSet ? t("projects.botTokenSet") : t("projects.noBotToken")}
+                        </Tag>
+                      </div>
                     </div>
                   ),
                 },
@@ -442,22 +455,6 @@ export function ProjectsPage() {
                       </Space>
                     );
                   },
-                },
-                {
-                  title: t("projects.credentials"),
-                  render: (_: unknown, p) => (
-                    <Space size={[4, 4]} wrap>
-                      <Tag
-                        color={p.botTokenSet ? "success" : "default"}
-                        title={p.botTokenSet ? undefined : t("projects.botUsesOperator")}
-                      >
-                        {p.botTokenSet ? t("projects.botTokenSet") : t("projects.noBotToken")}
-                      </Tag>
-                      <Tag color={p.webhookSecretSet ? "success" : "error"}>
-                        {p.webhookSecretSet ? t("projects.secretSet") : t("projects.noSecret")}
-                      </Tag>
-                    </Space>
-                  ),
                 },
                 {
                   title: t("common.actions"),
