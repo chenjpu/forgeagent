@@ -8,6 +8,7 @@ import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { stateClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
+import { formatDateTime } from "../lib/time";
 import type { Pending, Resource } from "../gen/forgeagent/v1/runtime_pb";
 
 export function SessionsPage() {
@@ -94,7 +95,7 @@ export function SessionsPage() {
                           "-"
                         ),
                     },
-                    { title: t("sessions.updated"), dataIndex: "updatedAt", render: (v) => v || "-" },
+                    { title: t("sessions.updated"), dataIndex: "updatedAt", render: (v) => formatDateTime(v) },
                     {
                       title: t("common.actions"),
                       render: (_: unknown, r) => (
@@ -138,7 +139,7 @@ export function SessionsPage() {
                     { title: t("sessions.kind"), dataIndex: "kind" },
                     { title: t("sessions.action"), dataIndex: "action" },
                     { title: t("sessions.actor"), dataIndex: "actor", render: (v) => v || "-" },
-                    { title: t("sessions.received"), dataIndex: "receivedAt", render: (v) => v || "-" },
+                    { title: t("sessions.received"), dataIndex: "receivedAt", render: (v) => formatDateTime(v) },
                     { title: t("sessions.seq"), dataIndex: "seq" },
                   ]}
                 />

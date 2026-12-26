@@ -7,6 +7,7 @@ import { AsyncView } from "../components/AsyncView";
 import type { UsageRecord } from "../gen/forgeagent/v1/usage_pb";
 import { usageClient } from "../lib/clients";
 import { POLL_MEDIUM_MS, pollQuery } from "../lib/polling";
+import { formatDateTime } from "../lib/time";
 
 function toNumber(value: bigint | undefined): number {
   return Number(value ?? 0n);
@@ -130,7 +131,7 @@ export function UsagePage() {
                   dataSource={data.records}
                   scroll={{ x: 1100 }}
                   columns={[
-                    { title: t("usage.time"), dataIndex: "time", width: 190 },
+                    { title: t("usage.time"), dataIndex: "time", width: 190, render: (v) => formatDateTime(v) },
                     { title: t("usage.project"), dataIndex: "project", width: 110 },
                     {
                       title: t("usage.workerId"),

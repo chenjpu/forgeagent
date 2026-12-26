@@ -8,6 +8,7 @@ import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { dlqClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import { POLL_MEDIUM_MS, pollQuery } from "../lib/polling";
+import { formatDateTime } from "../lib/time";
 import type { DLQRecord } from "../gen/forgeagent/v1/delivery_pb";
 
 export function DLQPage() {
@@ -110,7 +111,7 @@ export function DLQPage() {
                     dataIndex: "error",
                     render: (v: string) => <span style={{ color: "rgba(0,0,0,.55)" }}>{v || "-"}</span>,
                   },
-                  { title: t("dlq.failedAt"), dataIndex: "failedAt", width: 190 },
+                  { title: t("dlq.failedAt"), dataIndex: "failedAt", width: 190, render: (v) => formatDateTime(v) },
                   {
                     title: t("common.actions"),
                     fixed: "right",

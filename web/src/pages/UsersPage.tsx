@@ -8,6 +8,7 @@ import { AsyncView } from "../components/AsyncView";
 import { useMe } from "../features/auth/hooks";
 import { userClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
+import { formatDateTime } from "../lib/time";
 import type { User } from "../gen/forgeagent/v1/user_pb";
 
 interface UserFormValues {
@@ -190,8 +191,8 @@ export function UsersPage() {
                     </Tag>
                   ),
                 },
-                { title: t("users.createdAt"), dataIndex: "createdAt", render: (v) => v || "-" },
-                { title: t("users.updatedAt"), dataIndex: "updatedAt", render: (v) => v || "-" },
+                { title: t("users.createdAt"), dataIndex: "createdAt", render: (v) => formatDateTime(v) },
+                { title: t("users.updatedAt"), dataIndex: "updatedAt", render: (v) => formatDateTime(v) },
                 {
                   title: t("common.actions"),
                   render: (_: unknown, u) => (

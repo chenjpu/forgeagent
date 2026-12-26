@@ -10,6 +10,7 @@ import type {
 } from "../gen/forgeagent/v1/config_pb";
 import { configClient } from "../lib/clients";
 import { POLL_SLOW_MS, pollQuery } from "../lib/polling";
+import { formatDateTime } from "../lib/time";
 
 function RevisionDetail({ revision }: { revision: ConfigRevision }) {
   const { t } = useTranslation();
@@ -155,7 +156,7 @@ export function ConfigRevisionsPage() {
                     width: 100,
                     render: (v: bigint) => <span className="mono">#{v.toString()}</span>,
                   },
-                  { title: t("revisions.updatedAt"), dataIndex: "updatedAt", width: 200 },
+                  { title: t("revisions.updatedAt"), dataIndex: "updatedAt", width: 200, render: (v) => formatDateTime(v) },
                   {
                     title: t("revisions.projectCount"),
                     key: "projectCount",

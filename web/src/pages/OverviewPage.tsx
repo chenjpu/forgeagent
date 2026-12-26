@@ -20,6 +20,7 @@ import { overviewQueryKey, useMe, useOverview } from "../features/auth/hooks";
 import { workerClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
+import { formatDateTime } from "../lib/time";
 import type { Worker } from "../gen/forgeagent/v1/runtime_pb";
 
 export function OverviewPage() {
@@ -58,7 +59,9 @@ export function OverviewPage() {
       <div className="page-header">
         <div>
           <h2>{t("overview.title")}</h2>
-          <p className="page-subtitle">{t("overview.configUpdatedAt")}: {overview.data?.configUpdatedAt || "-"}</p>
+          <p className="page-subtitle">
+            {t("overview.configUpdatedAt")}: {formatDateTime(overview.data?.configUpdatedAt)}
+          </p>
         </div>
       </div>
 
@@ -94,7 +97,9 @@ export function OverviewPage() {
 
             <Card style={{ marginTop: 16 }} title={t("overview.reconcileTitle")}>
               <Descriptions column={{ xs: 1, sm: 2, lg: 4 }} size="small">
-                <Descriptions.Item label={t("overview.lastReconcileAt")}>{o.lastReconcileAt || "-"}</Descriptions.Item>
+                <Descriptions.Item label={t("overview.lastReconcileAt")}>
+                  {formatDateTime(o.lastReconcileAt)}
+                </Descriptions.Item>
                 <Descriptions.Item label={t("overview.lastReconcileChecked")}>{o.lastReconcileChecked}</Descriptions.Item>
                 <Descriptions.Item label={t("overview.lastReconcileSubmitted")}>{o.lastReconcileSubmitted}</Descriptions.Item>
                 <Descriptions.Item label={t("overview.version")}>{o.version || "-"}</Descriptions.Item>
@@ -178,7 +183,11 @@ export function OverviewPage() {
                           return <Tag color="success">{t("overview.idle")}</Tag>;
                         },
                       },
-                      { title: t("overview.seen"), dataIndex: "lastSeen", render: (v) => v || "-" },
+                      {
+                        title: t("overview.seen"),
+                        dataIndex: "lastSeen",
+                        render: (v: string) => formatDateTime(v),
+                      },
                       {
                         title: t("common.actions"),
                         render: (_: unknown, w) => (

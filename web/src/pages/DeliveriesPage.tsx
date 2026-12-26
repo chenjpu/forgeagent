@@ -8,6 +8,7 @@ import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { eventClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
+import { formatDateTime } from "../lib/time";
 import type { HookEvent } from "../gen/forgeagent/v1/delivery_pb";
 
 function statusColor(status: string): string {
@@ -71,7 +72,7 @@ export function DeliveriesPage() {
               dataSource={data.events}
               scroll={{ x: 1100 }}
               columns={[
-                { title: t("deliveries.time"), dataIndex: "time", width: 190 },
+                { title: t("deliveries.time"), dataIndex: "time", width: 190, render: (v) => formatDateTime(v) },
                 { title: t("deliveries.project"), dataIndex: "project", width: 110 },
                 { title: t("deliveries.event"), dataIndex: "event", width: 150 },
                 {

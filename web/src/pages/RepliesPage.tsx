@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { AsyncView } from "../components/AsyncView";
 import { replyClient } from "../lib/clients";
 import { POLL_MEDIUM_MS, pollQuery } from "../lib/polling";
+import { formatDateTime } from "../lib/time";
 import type { Reply } from "../gen/forgeagent/v1/runtime_pb";
 
 export function RepliesPage() {
@@ -39,7 +40,7 @@ export function RepliesPage() {
               dataSource={data.replies}
               scroll={{ x: 1100 }}
               columns={[
-                { title: t("replies.time"), dataIndex: "time", width: 190 },
+                { title: t("replies.time"), dataIndex: "time", width: 190, render: (v) => formatDateTime(v) },
                 { title: t("replies.project"), dataIndex: "project", width: 110 },
                 {
                   title: t("replies.key"),
