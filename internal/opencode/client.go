@@ -310,9 +310,23 @@ func (c *Client) DeleteSession(ctx context.Context, sessionID string) error {
 	return err
 }
 
+// TurnUsage holds token counts reported for one assistant message. Token
+// fields are optional and stay zero when the runtime omits usage metadata.
+type TurnUsage struct {
+	InputTokens  int64
+	OutputTokens int64
+}
+
 // LatestAssistantText returns the newest assistant text in the session's
 // recent messages. The v2 message list is newest-first.
 func (c *Client) LatestAssistantText(ctx context.Context, sessionID string) (string, error) {
+	text, _, err := c.LatestAssistantTurn(ctx, sessionID)
+	return text, err
+}
+
+// LatestAssistantTurn returns the newest assistant text along with optional
+// token usage metadata from the same message.
+func (c *Client) LatestAssistantTurn(ctx context.Context, sessionID string) (string, TurnUsage, error) {
 	path := "/api/session/" + url.PathEscape(sessionID) + "/message?limit=20&order=desc&type=assistant"
 	var resp struct {
 		Data []struct {
@@ -322,10 +336,22 @@ func (c *Client) LatestAssistantText(ctx context.Context, sessionID string) (str
 				Type string `json:"type"`
 				Text string `json:"text"`
 			} `json:"content"`
+			Tokens *struct {
+				Input  int64 `json:"input"`
+				Output int64 `json:"output"`
+			} `json:"tokens"`
+			Usage *struct {
+				InputTokens      int64 `json:"input_tokens"`
+				OutputTokens     int64 `json:"output_tokens"`
+				PromptTokens     int64 `json:"prompt_tokens"`
+				CompletionTokens int64 `json:"completion_tokens"`
+				Input            int64 `json:"input"`
+				Output           int64 `json:"output"`
+			} `json:"usage"`
 		} `json:"data"`
 	}
 	if _, err := c.doJSON(ctx, http.MethodGet, path, nil, &resp); err != nil {
-		return "", err
+		return "", TurnUsage{}, err
 	}
 	for _, item := range resp.Data {
 		if item.Type != "assistant" {
@@ -337,11 +363,30 @@ func (c *Client) LatestAssistantText(ctx context.Context, sessionID string) (str
 				parts = append(parts, part.Text)
 			}
 		}
-		if len(parts) > 0 {
-			return strings.Join(parts, "\n"), nil
+		if len(parts) <= 0 {
+			continue
+		}
+		var usage TurnUsage
+		switch {
+		case item.Tokens != nil:
+			usage.InputTokens = item.Tokens.Input
+			usage.OutputTokens = item.Tokens.Output
+		case item.Usage != nil:
+			usage.InputTokens = firstNonZero(item.Usage.InputTokens, item.Usage.PromptTokens, item.Usage.Input)
+			usage.OutputTokens = firstNonZero(item.Usage.OutputTokens, item.Usage.CompletionTokens, item.Usage.Output)
+		}
+		return strings.Join(parts, "\n"), usage, nil
+	}
+	return "", TurnUsage{}, errors.New("no assistant text found in recent messages")
+}
+
+func firstNonZero(values ...int64) int64 {
+	for _, v := range values {
+		if v != 0 {
+			return v
 		}
 	}
-	return "", errors.New("no assistant text found in recent messages")
+	return 0
 }
 
 // LooksLikeToolCallLeak reports whether assistant text contains raw

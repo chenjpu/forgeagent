@@ -540,12 +540,11 @@ func (h *connectService) DeleteAgent(ctx context.Context, req *v1.DeleteAgentReq
 
 // ---- WorkerService.Bootstrap ----
 
-// Bootstrap exchanges a registered worker's bearer token for the shared
-// NATS/KV/relay connection settings. The procedure is publicly reachable so
-// the token is validated here; disabled tokens and worker_id mismatches return
-// permission_denied (403) while missing/unknown tokens return unauthenticated
-// (401). The token is never logged or echoed.
-func (h *connectService) Bootstrap(ctx context.Context, req *v1.BootstrapRequest) (*v1.BootstrapResponse, error) {
+// authenticateWorker validates a worker bearer token against the Agent
+// registry and checks worker_id binding. Disabled tokens and worker_id
+// mismatches return permission_denied; missing/unknown tokens return
+// unauthenticated. The token is never logged or echoed.
+func (h *connectService) authenticateWorker(ctx context.Context, workerID string, action string) (state.AgentRecord, error) {
 	s := h.s
 	header := ""
 	if info, ok := connect.CallInfoForServerContext(ctx); ok && info.RequestHeader() != nil {
@@ -553,23 +552,37 @@ func (h *connectService) Bootstrap(ctx context.Context, req *v1.BootstrapRequest
 	}
 	token := auth.BearerToken(header)
 	if token == "" {
-		return nil, connectErr(connect.CodeUnauthenticated, "worker token required")
+		return state.AgentRecord{}, connectErr(connect.CodeUnauthenticated, "worker token required")
 	}
 	tokenHash := auth.HashSessionToken(token)
 	rec, found, err := s.backend.GetAgentByTokenHash(tokenHash)
 	if err != nil {
-		s.logf("control: bootstrap agent lookup failed: %v", err)
-		return nil, connectErr(connect.CodeUnavailable, "failed to verify worker token")
+		s.logf("control: %s agent lookup failed: %v", action, err)
+		return state.AgentRecord{}, connectErr(connect.CodeUnavailable, "failed to verify worker token")
 	}
 	if !found {
-		return nil, connectErr(connect.CodeUnauthenticated, "invalid worker token")
+		return state.AgentRecord{}, connectErr(connect.CodeUnauthenticated, "invalid worker token")
 	}
 	if rec.Disabled {
-		return nil, connectErr(connect.CodePermissionDenied, "worker token is disabled")
+		return state.AgentRecord{}, connectErr(connect.CodePermissionDenied, "worker token is disabled")
 	}
-	workerID := strings.TrimSpace(req.GetWorkerId())
+	workerID = strings.TrimSpace(workerID)
 	if workerID == "" || workerID != rec.WorkerID {
-		return nil, connectErr(connect.CodePermissionDenied, "worker_id does not match token")
+		return state.AgentRecord{}, connectErr(connect.CodePermissionDenied, "worker_id does not match token")
+	}
+	return rec, nil
+}
+
+// Bootstrap exchanges a registered worker's bearer token for the shared
+// NATS/KV/relay connection settings. The procedure is publicly reachable so
+// the token is validated here; disabled tokens and worker_id mismatches return
+// permission_denied (403) while missing/unknown tokens return unauthenticated
+// (401). The token is never logged or echoed.
+func (h *connectService) Bootstrap(ctx context.Context, req *v1.BootstrapRequest) (*v1.BootstrapResponse, error) {
+	s := h.s
+	rec, err := h.authenticateWorker(ctx, req.GetWorkerId(), "bootstrap")
+	if err != nil {
+		return nil, err
 	}
 	es := s.cfg.EventStreamConfig()
 	s.logf("control: worker %s bootstrapped", rec.WorkerID)

@@ -901,6 +901,8 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	}
 	var msgID string
 	var reply string
+	var turnUsage opencode.TurnUsage
+	turnStart := s.now()
 	for attempt := 0; ; attempt++ {
 		if sessionID == "" {
 			meta := map[string]any{
@@ -939,9 +941,10 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			Decision: decision, Diff: res.diff, Fresh: fresh, BotUsername: project.BotUsername,
 			WorkspaceDir: wsDir, Publish: pubCtx != nil,
 		})
-		text, err := s.promptOpenCode(ctx, sessionID, msgID, prompt)
+		text, usage, err := s.promptOpenCode(ctx, sessionID, msgID, prompt)
 		if err == nil {
 			reply = text
+			turnUsage = usage
 			break
 		}
 		if attempt == 0 && opencode.IsNotFound(err) {
@@ -960,6 +963,11 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	if r := []rune(reply); len(r) > maxReplyRunes {
 		reply = string(r[:maxReplyRunes]) + "\n… (truncated)"
 	}
+	durationMS := s.now().Sub(turnStart).Milliseconds()
+	if durationMS < 0 {
+		durationMS = 0
+	}
+	s.reportUsage(b, sessionID, modelRaw, durationMS, turnUsage)
 	if pubCtx != nil {
 		pub, err := s.publishChanges(ctx, gc, project, b, res, pubCtx, reply)
 		if err != nil {
@@ -1053,12 +1061,17 @@ func sessionPolicyFingerprint(agent, model, wsDir string, perms []opencode.Permi
 
 const maxReplyCorrectionAttempts = 2
 
-func (s *Supervisor) promptOpenCode(ctx context.Context, sessionID, msgID, prompt string) (string, error) {
+func (s *Supervisor) promptOpenCode(ctx context.Context, sessionID, msgID, prompt string) (string, opencode.TurnUsage, error) {
 	waitCtx, cancel := context.WithTimeout(ctx, s.cfg.WaitTimeout())
 	defer cancel()
+	var total opencode.TurnUsage
+	addUsage := func(u opencode.TurnUsage) {
+		total.InputTokens += u.InputTokens
+		total.OutputTokens += u.OutputTokens
+	}
 	if err := s.oc.SendPrompt(waitCtx, sessionID, msgID, prompt); err != nil {
 		if !opencode.IsConflict(err) {
-			return "", fmt.Errorf("send prompt: %w", err)
+			return "", total, fmt.Errorf("send prompt: %w", err)
 		}
 		// The same stable message id already has a durable record in this
 		// session (e.g. retry after a wait timeout); wait for that turn instead
@@ -1066,31 +1079,33 @@ func (s *Supervisor) promptOpenCode(ctx context.Context, sessionID, msgID, promp
 		s.logf("worker: opencode prompt already durable session=%s msg=%s; waiting for existing turn", sessionID, msgID)
 	}
 	if err := s.oc.Wait(waitCtx, sessionID); err != nil {
-		return "", fmt.Errorf("wait for assistant: %w", err)
+		return "", total, fmt.Errorf("wait for assistant: %w", err)
 	}
-	reply, err := s.oc.LatestAssistantText(waitCtx, sessionID)
+	reply, usage, err := s.oc.LatestAssistantTurn(waitCtx, sessionID)
 	if err != nil {
-		return "", fmt.Errorf("read assistant reply: %w", err)
+		return "", total, fmt.Errorf("read assistant reply: %w", err)
 	}
+	addUsage(usage)
 	for attempt := 1; attempt <= maxReplyCorrectionAttempts && opencode.LooksLikeToolCallLeak(reply); attempt++ {
 		s.logf("worker: opencode reply contained raw tool-call markup session=%s msg=%s attempt=%d; requesting plain-text reply",
 			sessionID, msgID, attempt)
 		fixID := fmt.Sprintf("%s-fix%d", msgID, attempt)
 		if err := s.oc.SendPrompt(waitCtx, sessionID, fixID, toolCallCorrectionPrompt); err != nil {
-			return "", fmt.Errorf("send tool-call correction prompt: %w", err)
+			return "", total, fmt.Errorf("send tool-call correction prompt: %w", err)
 		}
 		if err := s.oc.Wait(waitCtx, sessionID); err != nil {
-			return "", fmt.Errorf("wait for corrected assistant reply: %w", err)
+			return "", total, fmt.Errorf("wait for corrected assistant reply: %w", err)
 		}
-		reply, err = s.oc.LatestAssistantText(waitCtx, sessionID)
+		reply, usage, err = s.oc.LatestAssistantTurn(waitCtx, sessionID)
 		if err != nil {
-			return "", fmt.Errorf("read corrected assistant reply: %w", err)
+			return "", total, fmt.Errorf("read corrected assistant reply: %w", err)
 		}
+		addUsage(usage)
 	}
 	if opencode.LooksLikeToolCallLeak(reply) {
-		return "", errors.New("opencode returned raw tool-call markup instead of a plain-text reply")
+		return "", total, errors.New("opencode returned raw tool-call markup instead of a plain-text reply")
 	}
-	return reply, nil
+	return reply, total, nil
 }
 
 const toolCallCorrectionPrompt = "Your previous response contained raw tool-call markup (such as DSML tokens or <invoke>/<function_calls> blocks) that cannot be executed or posted as a Gitea comment. " +

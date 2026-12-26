@@ -110,11 +110,15 @@ func TestStoreUsersAgentsAndSnapshotsSQLite(t *testing.T) {
 	if err != nil || len(audits) != 1 || audits[0].Action != "update_project" {
 		t.Fatalf("ListAudit = %+v err=%v", audits, err)
 	}
-	if err := st.AddUsage(UsageRecord{Project: "demo", WorkerID: "0001", Delivery: "d-1", InputTokens: 10, OutputTokens: 20}); err != nil {
+	if err := st.AddUsage(UsageRecord{Project: "demo", WorkerID: "0001", Delivery: "d-1", SessionID: "s-1", Model: "m/x", InputTokens: 10, OutputTokens: 20, DurationMS: 100}); err != nil {
+		t.Fatal(err)
+	}
+	// Retry of the same (worker_id, delivery) updates in place instead of duplicating.
+	if err := st.AddUsage(UsageRecord{Project: "demo", WorkerID: "0001", Delivery: "d-1", SessionID: "s-1", Model: "m/x", InputTokens: 12, OutputTokens: 25, DurationMS: 150}); err != nil {
 		t.Fatal(err)
 	}
 	usage, err := st.ListUsage(10)
-	if err != nil || len(usage) != 1 || usage[0].OutputTokens != 20 {
+	if err != nil || len(usage) != 1 || usage[0].OutputTokens != 25 || usage[0].Model != "m/x" || usage[0].DurationMS != 150 {
 		t.Fatalf("ListUsage = %+v err=%v", usage, err)
 	}
 }
@@ -247,8 +251,27 @@ func TestStorePostgresOptional(t *testing.T) {
 	if err := st.AddAudit(AuditRecord{Actor: "test", Action: "pg_integration", Resource: workerID}); err != nil {
 		t.Fatalf("AddAudit: %v", err)
 	}
-	if err := st.AddUsage(UsageRecord{Project: "pg", WorkerID: workerID, Delivery: suffix, InputTokens: 1}); err != nil {
+	if err := st.AddUsage(UsageRecord{Project: "pg", WorkerID: workerID, Delivery: suffix, Model: "m/pg", InputTokens: 1}); err != nil {
 		t.Fatalf("AddUsage: %v", err)
+	}
+	if err := st.AddUsage(UsageRecord{Project: "pg", WorkerID: workerID, Delivery: suffix, Model: "m/pg", InputTokens: 2}); err != nil {
+		t.Fatalf("AddUsage retry: %v", err)
+	}
+	usage, err := st.ListUsage(10)
+	if err != nil {
+		t.Fatalf("ListUsage: %v", err)
+	}
+	foundUsage := false
+	for _, u := range usage {
+		if u.WorkerID == workerID && u.Delivery == suffix {
+			foundUsage = true
+			if u.InputTokens != 2 || u.Model != "m/pg" {
+				t.Fatalf("updated usage = %+v", u)
+			}
+		}
+	}
+	if !foundUsage {
+		t.Fatal("usage row not found")
 	}
 }
 

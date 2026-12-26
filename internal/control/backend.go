@@ -64,6 +64,24 @@ type SessionLister interface {
 	ListSessions() (map[string]state.SessionRecord, error)
 }
 
+// UsageBackend is the optional per-turn usage sink. The relational backend
+// persists rows; KV-only deployments accept worker reports as a no-op.
+type UsageBackend interface {
+	RecordUsage(entry UsageEntry) error
+}
+
+// UsageEntry is one completed model turn reported by a registered worker.
+type UsageEntry struct {
+	Project      string
+	WorkerID     string
+	Delivery     string
+	SessionID    string
+	Model        string
+	InputTokens  int64
+	OutputTokens int64
+	DurationMS   int64
+}
+
 // AuditBackend is the optional control-plane audit sink. The relational
 // backend persists audit rows; KV-only deployments skip audit recording while
 // keeping the rest of the control API unchanged.

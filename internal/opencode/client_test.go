@@ -78,6 +78,34 @@ func TestSessionFlowAgainstFakeServer(t *testing.T) {
 	}
 }
 
+func TestLatestAssistantTurnParsesUsage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/message") {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"m2","type":"assistant","content":[{"type":"text","text":"with tokens"}],"tokens":{"input":123,"output":45}},{"id":"m1","type":"assistant","content":[{"type":"text","text":"fallback"}],"usage":{"prompt_tokens":7,"completion_tokens":8}}]}`))
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, "", "general")
+	text, usage, err := c.LatestAssistantTurn(context.Background(), "ses_usage")
+	if err != nil || text != "with tokens" || usage.InputTokens != 123 || usage.OutputTokens != 45 {
+		t.Fatalf("LatestAssistantTurn tokens = %q %+v err=%v", text, usage, err)
+	}
+}
+
+func TestLatestAssistantTurnParsesUsageFallback(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"id":"m1","type":"assistant","content":[{"type":"text","text":"fallback"}],"usage":{"prompt_tokens":7,"completion_tokens":8}}]}`))
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, "", "general")
+	text, usage, err := c.LatestAssistantTurn(context.Background(), "ses_usage")
+	if err != nil || text != "fallback" || usage.InputTokens != 7 || usage.OutputTokens != 8 {
+		t.Fatalf("LatestAssistantTurn usage fallback = %q %+v err=%v", text, usage, err)
+	}
+}
+
 func TestCreateSessionWithOptionsPinsLocationAndPermissions(t *testing.T) {
 	var created map[string]any
 	var msgQuery string
