@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dialect": "sqlite",
-  "latest": "0005_add_project_guard_tables",
+  "latest": "0006_add_platform_projection_state",
   "tables": [
     {
       "name": "agent_configs",
@@ -161,6 +161,46 @@
           "id"
         ]
       }
+    },
+    {
+      "name": "platform_projection_states",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "datetime"
+        },
+        {
+          "name": "updated_at",
+          "type": "datetime"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "desired_revision",
+          "type": "integer"
+        }
+      ],
+      "primaryKey": {
+        "name": "platform_projection_states_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "uniques": [
+        {
+          "name": "platform_projection_states_name_key",
+          "columns": [
+            "name"
+          ]
+        }
+      ]
     },
     {
       "name": "platform_revisions",

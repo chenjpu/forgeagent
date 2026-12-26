@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,9 +21,10 @@ import (
 // agent records are mirrored to KV so relay/worker watchers and heartbeat auth
 // keep working unchanged.
 type DBBackend struct {
-	kv  Backend
-	db  *database.Store
-	log func(string, ...any)
+	kv             Backend
+	db             *database.Store
+	log            func(string, ...any)
+	projectionWake chan struct{}
 }
 
 // NewDBBackend wraps kv with the relational DB store.
@@ -36,7 +38,7 @@ func NewDBBackend(kv Backend, db *database.Store, logf func(string, ...any)) (*D
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	return &DBBackend{kv: kv, db: db, log: logf}, nil
+	return &DBBackend{kv: kv, db: db, log: logf, projectionWake: make(chan struct{}, 1)}, nil
 }
 
 // MigrateFromKV copies existing cold data from NATS KV into an empty DB. It is
@@ -80,10 +82,14 @@ func (b *DBBackend) MigrateFromKV() error {
 		if doc, ok, err := b.kv.LoadPlatformConfig(); err != nil {
 			return fmt.Errorf("migrate platform config from KV: %w", err)
 		} else if ok {
-			if _, err := b.db.SavePlatformSnapshot(doc); err != nil {
+			migrated, err := b.db.SavePlatformSnapshot(doc)
+			if err != nil {
 				return fmt.Errorf("migrate platform config snapshot: %w", err)
 			}
-			b.log("control: migrated platform config revision %d from NATS KV to DB", doc.Revision)
+			if err := b.db.SetPlatformProjectionDesired(migrated.Revision); err != nil {
+				return fmt.Errorf("migrate platform projection cursor: %w", err)
+			}
+			b.log("control: migrated platform config revision %d from NATS KV to DB", migrated.Revision)
 		}
 	}
 	// Backfill normalized project/agent config projections from the latest DB
@@ -91,6 +97,13 @@ func (b *DBBackend) MigrateFromKV() error {
 	if doc, found, err := b.db.LatestPlatformConfig(); err != nil {
 		return err
 	} else if found {
+		if _, hasCursor, err := b.db.PlatformProjectionDesired(); err != nil {
+			return err
+		} else if !hasCursor {
+			if err := b.db.SetPlatformProjectionDesired(doc.Revision); err != nil {
+				return fmt.Errorf("backfill platform projection cursor: %w", err)
+			}
+		}
 		projects, err := b.db.ListProjectConfigs()
 		if err != nil {
 			return err
@@ -139,48 +152,92 @@ func (b *DBBackend) MigrateFromKV() error {
 	return nil
 }
 
-// ---- platform config ----
+// ---- platform config (DB primary, KV runtime projection) ----
 
+// LoadPlatformConfig reads the authoritative platform document from the
+// relational database only. KV is a derived runtime cache and is never merged
+// back into the database.
 func (b *DBBackend) LoadPlatformConfig() (settings.Document, bool, error) {
-	dbDoc, dbFound, err := b.db.LatestPlatformConfig()
-	if err != nil {
-		return settings.Document{}, false, err
-	}
-	kvDoc, kvFound, err := b.kv.LoadPlatformConfig()
-	if err != nil {
-		return settings.Document{}, false, err
-	}
-	// If DB is up to date (or newer), use it; if KV has a newer revision
-	// (e.g. crash between KV projection write and DB snapshot insert), repair DB.
-	if kvFound && (!dbFound || kvDoc.Revision > dbDoc.Revision) {
-		if _, err := b.db.SavePlatformSnapshot(kvDoc); err != nil {
-			b.log("control: backfill platform config snapshot failed: %v", err)
-		} else if err := b.db.SyncPlatformConfig(kvDoc); err != nil {
-			b.log("control: sync normalized platform config failed: %v", err)
-		}
-		return kvDoc, true, nil
-	}
-	return dbDoc, dbFound, nil
+	return b.db.LatestPlatformConfig()
 }
 
+// SavePlatformConfig commits the new platform revision in one database
+// transaction (snapshot, normalized projections, projection cursor) and wakes
+// the background projector. It does not write NATS KV directly; the projector
+// converges the KV runtime cache to the DB revision idempotently.
 func (b *DBBackend) SavePlatformConfig(doc settings.Document) (settings.Document, error) {
-	// Keep KV as the runtime projection for relay/worker watchers, then persist
-	// the immutable snapshot in DB with the same revision.
-	saved, err := b.kv.SavePlatformConfig(doc)
+	saved, err := b.db.SavePlatformConfig(doc)
 	if err != nil {
 		return doc, err
 	}
-	if _, err := b.db.SavePlatformSnapshot(saved); err != nil {
-		// Revision may already exist if DB was backfilled concurrently; treat a
-		// duplicate as already-persisted.
-		b.log("control: persist platform snapshot revision %d failed: %v", saved.Revision, err)
-		return saved, fmt.Errorf("persist platform config snapshot: %w", err)
-	}
-	if err := b.db.SyncPlatformConfig(saved); err != nil {
-		b.log("control: sync normalized platform config revision %d failed: %v", saved.Revision, err)
-		return saved, fmt.Errorf("sync normalized platform config: %w", err)
+	select {
+	case b.projectionWake <- struct{}{}:
+	default:
 	}
 	return saved, nil
+}
+
+// SyncPlatformProjection converges the NATS KV platform document to the
+// database projection cursor. It is safe to call concurrently/repeatedly: the
+// KV write is exact-revision and idempotent, and an already matching KV
+// revision is a no-op. A missing KV entry (cache loss) is rebuilt from DB.
+func (b *DBBackend) SyncPlatformProjection() error {
+	desired, found, err := b.db.PlatformProjectionDesired()
+	if err != nil {
+		return err
+	}
+	if !found {
+		latest, ok, err := b.db.LatestPlatformConfig()
+		if err != nil || !ok {
+			return err
+		}
+		if err := b.db.SetPlatformProjectionDesired(latest.Revision); err != nil {
+			return err
+		}
+		desired = latest.Revision
+	}
+	kvDoc, kvFound, err := b.kv.LoadPlatformConfig()
+	if err != nil {
+		return fmt.Errorf("load KV platform projection: %w", err)
+	}
+	if kvFound && kvDoc.Revision == desired {
+		return nil
+	}
+	doc, found, err := b.db.PlatformSnapshotByRevision(desired)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("platform config revision %d missing from snapshot history", desired)
+	}
+	projector, ok := b.kv.(PlatformProjectionBackend)
+	if !ok {
+		return errors.New("kv backend does not support platform config projection")
+	}
+	return projector.ProjectPlatformConfig(doc)
+}
+
+// RunPlatformProjector keeps the KV runtime projection converged to the DB
+// configuration revision until ctx is canceled. It wakes immediately after a
+// save (in-process) and also polls on interval for retries, multi-replica
+// writes, and KV cache loss/rebuild.
+func (b *DBBackend) RunPlatformProjector(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		case <-b.projectionWake:
+		}
+		if err := b.SyncPlatformProjection(); err != nil {
+			b.log("control: platform config projection failed: %v", err)
+		}
+	}
 }
 
 // ---- users (DB primary) ----

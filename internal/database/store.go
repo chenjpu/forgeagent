@@ -487,100 +487,228 @@ func encodeJSONField(v any) (string, error) {
 	return string(b), nil
 }
 
+const platformProjectionName = "platform"
+
+// SavePlatformConfig writes the authoritative platform configuration revision
+// in one database transaction: immutable snapshot, normalized project/agent
+// projections and the KV projection cursor. The runtime NATS KV cache is
+// updated asynchronously by the control-plane projector.
+func (s *Store) SavePlatformConfig(doc settings.Document) (settings.Document, error) {
+	ctx := context.Background()
+	var saved settings.Document
+	for attempt := 0; attempt < 16; attempt++ {
+		now := s.now().UTC()
+		err := s.db.Tx[AppDB](ctx, func(tx *AppDB) error {
+			latest, err := tx.PlatformRevisions.OrderByDesc(&PlatformRevisions.Revision).ForUpdate().First(ctx)
+			next := int64(1)
+			switch {
+			case err == nil:
+				next = latest.Revision + 1
+			case errors.Is(err, ant.ErrNotFound):
+				next = 1
+			default:
+				return fmt.Errorf("load latest platform revision: %w", err)
+			}
+			saved = doc
+			saved.Revision = next
+			saved.UpdatedAt = now.Format(time.RFC3339)
+			data, err := json.Marshal(saved)
+			if err != nil {
+				return err
+			}
+			row := &PlatformRevision{Revision: next, Document: string(data)}
+			row.CreatedAt = now
+			row.UpdatedAt = now
+			if err := tx.PlatformRevisions.Insert(ctx, row); err != nil {
+				return err
+			}
+			if err := syncPlatformConfigTx(ctx, tx, saved, now); err != nil {
+				return err
+			}
+			return setPlatformProjectionDesiredTx(ctx, tx, next, now)
+		}, ant.Attempts(4))
+		if err == nil {
+			return saved, nil
+		}
+		if ant.IsUniqueViolation(err) || ant.IsRetryable(err) {
+			continue
+		}
+		return doc, err
+	}
+	return doc, errors.New("save platform config: too much revision contention")
+}
+
+// PlatformSnapshotByRevision loads one immutable platform configuration
+// snapshot by its revision.
+func (s *Store) PlatformSnapshotByRevision(revision int64) (settings.Document, bool, error) {
+	row, err := s.db.PlatformRevisions.Where(ant.Eq(&PlatformRevisions.Revision, revision)).First(context.Background())
+	if errors.Is(err, ant.ErrNotFound) {
+		return settings.Document{}, false, nil
+	}
+	if err != nil {
+		return settings.Document{}, false, fmt.Errorf("load platform config revision %d: %w", revision, err)
+	}
+	var doc settings.Document
+	if err := json.Unmarshal([]byte(row.Document), &doc); err != nil {
+		return settings.Document{}, false, fmt.Errorf("decode platform config revision %d: %w", revision, err)
+	}
+	return doc, true, nil
+}
+
+// PlatformProjectionDesired returns the newest platform revision awaiting
+// projection into the runtime KV cache.
+func (s *Store) PlatformProjectionDesired() (int64, bool, error) {
+	row, err := s.db.PlatformProjectionStates.Where(ant.Eq(&PlatformProjectionStates.Name, platformProjectionName)).First(context.Background())
+	if errors.Is(err, ant.ErrNotFound) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("load platform projection state: %w", err)
+	}
+	return row.DesiredRevision, true, nil
+}
+
+// SetPlatformProjectionDesired records the revision the KV projection should
+// converge to. It is used by one-time migration/backfill paths.
+func (s *Store) SetPlatformProjectionDesired(revision int64) error {
+	if revision <= 0 {
+		return nil
+	}
+	ctx := context.Background()
+	for attempt := 0; attempt < 4; attempt++ {
+		now := s.now().UTC()
+		err := s.db.Tx[AppDB](ctx, func(tx *AppDB) error {
+			return setPlatformProjectionDesiredTx(ctx, tx, revision, now)
+		}, ant.Attempts(3))
+		if err == nil {
+			return nil
+		}
+		if ant.IsUniqueViolation(err) || ant.IsRetryable(err) {
+			continue
+		}
+		return err
+	}
+	return errors.New("set platform projection state: too much contention")
+}
+
+func setPlatformProjectionDesiredTx(ctx context.Context, tx *AppDB, revision int64, now time.Time) error {
+	created := &PlatformProjectionState{Name: platformProjectionName, DesiredRevision: revision}
+	created.CreatedAt = now
+	created.UpdatedAt = now
+	row, _, err := tx.PlatformProjectionStates.FirstOrCreate(ctx, created, ant.Eq(&PlatformProjectionStates.Name, platformProjectionName))
+	if err != nil {
+		return fmt.Errorf("ensure platform projection state: %w", err)
+	}
+	if row.DesiredRevision == revision {
+		return nil
+	}
+	if _, err := tx.PlatformProjectionStates.Where(ant.Eq(&PlatformProjectionStates.ID, row.ID)).Update(ctx,
+		ant.Set(&PlatformProjectionStates.DesiredRevision, revision),
+		ant.Set(&PlatformProjectionStates.UpdatedAt, now),
+	); err != nil {
+		return fmt.Errorf("update platform projection state: %w", err)
+	}
+	return nil
+}
+
 // SyncPlatformConfig replaces the normalized project_configs/agent_configs
 // projections with the given platform document in one transaction. Secrets
 // are not duplicated into the normalized rows; only *_set flags are stored.
 func (s *Store) SyncPlatformConfig(doc settings.Document) error {
 	ctx := context.Background()
+	now := s.now()
 	return s.db.Tx[AppDB](ctx, func(tx *AppDB) error {
-		now := s.now()
-		existingProjects, err := tx.ProjectConfigs.All(ctx)
-		if err != nil {
-			return fmt.Errorf("list project configs: %w", err)
-		}
-		for _, row := range existingProjects {
-			if err := tx.ProjectConfigs.DeleteByID(ctx, row.ID); err != nil {
-				return fmt.Errorf("clear project config %s: %w", row.ProjectID, err)
-			}
-		}
-		for i := range doc.Projects {
-			p := &doc.Projects[i]
-			id := strings.TrimSpace(p.ID)
-			if id == "" {
-				continue
-			}
-			triggersJSON, err := encodeJSONField(p.Triggers)
-			if err != nil {
-				return fmt.Errorf("encode project %s triggers: %w", id, err)
-			}
-			permissionsJSON, err := encodeJSONField(p.Permissions)
-			if err != nil {
-				return fmt.Errorf("encode project %s permissions: %w", id, err)
-			}
-			publishJSON, err := encodeJSONField(p.Publish)
-			if err != nil {
-				return fmt.Errorf("encode project %s publish: %w", id, err)
-			}
-			guardrailsJSON := ""
-			if p.Guardrails != nil {
-				guardrailsJSON, err = encodeJSONField(p.Guardrails)
-				if err != nil {
-					return fmt.Errorf("encode project %s guardrails: %w", id, err)
-				}
-			}
-			row := &ProjectConfig{
-				ProjectID: id, Revision: doc.Revision, Name: p.Name, Provider: p.Provider,
-				GiteaURL: p.GiteaURL, Repo: p.Repo, BotUsername: p.BotUsername, Agent: p.Agent,
-				Workdir: p.Workdir, ToolProfile: p.ToolProfile, Model: p.Model, Paused: p.Paused,
-				TokenSet: strings.TrimSpace(p.Token) != "", BotTokenSet: strings.TrimSpace(p.BotToken) != "",
-				WebhookSecretSet: strings.TrimSpace(p.WebhookSecret) != "",
-				TriggersJSON:     triggersJSON, PermissionsJSON: permissionsJSON,
-				PublishJSON: publishJSON, GuardrailsJSON: guardrailsJSON,
-			}
-			row.CreatedAt = now
-			row.UpdatedAt = now
-			if err := tx.ProjectConfigs.Insert(ctx, row); err != nil {
-				return fmt.Errorf("insert project config %s: %w", id, err)
-			}
-		}
-
-		existingAgents, err := tx.AgentConfigs.All(ctx)
-		if err != nil {
-			return fmt.Errorf("list agent configs: %w", err)
-		}
-		for _, row := range existingAgents {
-			if err := tx.AgentConfigs.DeleteByID(ctx, row.ID); err != nil {
-				return fmt.Errorf("clear agent config %s: %w", row.WorkerID, err)
-			}
-		}
-		for workerID, ws := range doc.Workers {
-			id := strings.TrimSpace(workerID)
-			if id == "" {
-				continue
-			}
-			projectsJSON, err := encodeJSONField(ws.Projects)
-			if err != nil {
-				return fmt.Errorf("encode agent %s projects: %w", id, err)
-			}
-			guardrailsJSON := ""
-			if ws.Guardrails != nil {
-				guardrailsJSON, err = encodeJSONField(ws.Guardrails)
-				if err != nil {
-					return fmt.Errorf("encode agent %s guardrails: %w", id, err)
-				}
-			}
-			row := &AgentConfig{
-				WorkerID: id, Revision: doc.Revision, ProjectsJSON: projectsJSON,
-				Model: ws.Model, Role: ws.Role, GuardrailsJSON: guardrailsJSON,
-			}
-			row.CreatedAt = now
-			row.UpdatedAt = now
-			if err := tx.AgentConfigs.Insert(ctx, row); err != nil {
-				return fmt.Errorf("insert agent config %s: %w", id, err)
-			}
-		}
-		return nil
+		return syncPlatformConfigTx(ctx, tx, doc, now)
 	})
+}
+
+func syncPlatformConfigTx(ctx context.Context, tx *AppDB, doc settings.Document, now time.Time) error {
+	existingProjects, err := tx.ProjectConfigs.All(ctx)
+	if err != nil {
+		return fmt.Errorf("list project configs: %w", err)
+	}
+	for _, row := range existingProjects {
+		if err := tx.ProjectConfigs.DeleteByID(ctx, row.ID); err != nil {
+			return fmt.Errorf("clear project config %s: %w", row.ProjectID, err)
+		}
+	}
+	for i := range doc.Projects {
+		p := &doc.Projects[i]
+		id := strings.TrimSpace(p.ID)
+		if id == "" {
+			continue
+		}
+		triggersJSON, err := encodeJSONField(p.Triggers)
+		if err != nil {
+			return fmt.Errorf("encode project %s triggers: %w", id, err)
+		}
+		permissionsJSON, err := encodeJSONField(p.Permissions)
+		if err != nil {
+			return fmt.Errorf("encode project %s permissions: %w", id, err)
+		}
+		publishJSON, err := encodeJSONField(p.Publish)
+		if err != nil {
+			return fmt.Errorf("encode project %s publish: %w", id, err)
+		}
+		guardrailsJSON := ""
+		if p.Guardrails != nil {
+			guardrailsJSON, err = encodeJSONField(p.Guardrails)
+			if err != nil {
+				return fmt.Errorf("encode project %s guardrails: %w", id, err)
+			}
+		}
+		row := &ProjectConfig{
+			ProjectID: id, Revision: doc.Revision, Name: p.Name, Provider: p.Provider,
+			GiteaURL: p.GiteaURL, Repo: p.Repo, BotUsername: p.BotUsername, Agent: p.Agent,
+			Workdir: p.Workdir, ToolProfile: p.ToolProfile, Model: p.Model, Paused: p.Paused,
+			TokenSet: strings.TrimSpace(p.Token) != "", BotTokenSet: strings.TrimSpace(p.BotToken) != "",
+			WebhookSecretSet: strings.TrimSpace(p.WebhookSecret) != "",
+			TriggersJSON:     triggersJSON, PermissionsJSON: permissionsJSON,
+			PublishJSON: publishJSON, GuardrailsJSON: guardrailsJSON,
+		}
+		row.CreatedAt = now
+		row.UpdatedAt = now
+		if err := tx.ProjectConfigs.Insert(ctx, row); err != nil {
+			return fmt.Errorf("insert project config %s: %w", id, err)
+		}
+	}
+
+	existingAgents, err := tx.AgentConfigs.All(ctx)
+	if err != nil {
+		return fmt.Errorf("list agent configs: %w", err)
+	}
+	for _, row := range existingAgents {
+		if err := tx.AgentConfigs.DeleteByID(ctx, row.ID); err != nil {
+			return fmt.Errorf("clear agent config %s: %w", row.WorkerID, err)
+		}
+	}
+	for workerID, ws := range doc.Workers {
+		id := strings.TrimSpace(workerID)
+		if id == "" {
+			continue
+		}
+		projectsJSON, err := encodeJSONField(ws.Projects)
+		if err != nil {
+			return fmt.Errorf("encode agent %s projects: %w", id, err)
+		}
+		guardrailsJSON := ""
+		if ws.Guardrails != nil {
+			guardrailsJSON, err = encodeJSONField(ws.Guardrails)
+			if err != nil {
+				return fmt.Errorf("encode agent %s guardrails: %w", id, err)
+			}
+		}
+		row := &AgentConfig{
+			WorkerID: id, Revision: doc.Revision, ProjectsJSON: projectsJSON,
+			Model: ws.Model, Role: ws.Role, GuardrailsJSON: guardrailsJSON,
+		}
+		row.CreatedAt = now
+		row.UpdatedAt = now
+		if err := tx.AgentConfigs.Insert(ctx, row); err != nil {
+			return fmt.Errorf("insert agent config %s: %w", id, err)
+		}
+	}
+	return nil
 }
 
 // ListProjectConfigs returns normalized project configuration rows sorted by id.

@@ -343,6 +343,51 @@ func TestKVPlatformConfigCASWatchAndSeed(t *testing.T) {
 	}
 }
 
+func TestKVProjectPlatformConfigExactRevisionIdempotent(t *testing.T) {
+	nc, prefix := startTestNATS(t)
+	kv, err := OpenKV(nc, KVOptions{Prefix: prefix})
+	if err != nil {
+		t.Fatalf("OpenKV: %v", err)
+	}
+	doc7 := settings.Document{
+		Revision: 7, UpdatedAt: "2026-12-26T00:00:00Z",
+		Projects: []settings.Project{{ID: "demo", Name: "DB-authored"}},
+	}
+	if err := kv.ProjectPlatformConfig(doc7); err != nil {
+		t.Fatalf("ProjectPlatformConfig create: %v", err)
+	}
+	got, found, err := kv.LoadPlatformConfig()
+	if err != nil || !found || got.Revision != 7 || got.UpdatedAt != doc7.UpdatedAt || got.Projects[0].ID != "demo" {
+		t.Fatalf("projected doc = %+v found=%v err=%v", got, found, err)
+	}
+	// Equal revision is an idempotent no-op.
+	sameRev := doc7
+	sameRev.Projects = []settings.Project{{ID: "ignored"}}
+	if err := kv.ProjectPlatformConfig(sameRev); err != nil {
+		t.Fatalf("ProjectPlatformConfig same revision: %v", err)
+	}
+	got, _, _ = kv.LoadPlatformConfig()
+	if got.Projects[0].ID != "demo" {
+		t.Fatalf("same revision should be a no-op, got %+v", got)
+	}
+	// A different revision (newer or stale) is overwritten with the exact DB
+	// revision; ProjectPlatformConfig never allocates/increments revisions.
+	doc8 := settings.Document{Revision: 8, Projects: []settings.Project{{ID: "next"}}}
+	if err := kv.ProjectPlatformConfig(doc8); err != nil {
+		t.Fatalf("ProjectPlatformConfig update: %v", err)
+	}
+	if got, _, _ := kv.LoadPlatformConfig(); got.Revision != 8 || got.Projects[0].ID != "next" {
+		t.Fatalf("updated projection = %+v", got)
+	}
+	doc6 := settings.Document{Revision: 6, Projects: []settings.Project{{ID: "stale-kv-overwrite"}}}
+	if err := kv.ProjectPlatformConfig(doc6); err != nil {
+		t.Fatalf("ProjectPlatformConfig overwrite: %v", err)
+	}
+	if got, _, _ := kv.LoadPlatformConfig(); got.Revision != 6 || got.Projects[0].ID != "stale-kv-overwrite" {
+		t.Fatalf("overwritten projection = %+v", got)
+	}
+}
+
 func TestKVDeleteProjectState(t *testing.T) {
 	nc, prefix := startTestNATS(t)
 	kv, err := OpenKV(nc, KVOptions{Prefix: prefix})
