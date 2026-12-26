@@ -107,6 +107,15 @@ type PullRequest struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// Repository is the subset of a Gitea repository needed by the worker.
+type Repository struct {
+	ID            int64  `json:"id"`
+	FullName      string `json:"full_name"`
+	DefaultBranch string `json:"default_branch"`
+	HTMLURL       string `json:"html_url"`
+	Private       bool   `json:"private"`
+}
+
 // Comment is a Gitea issue/PR conversation comment.
 type Comment struct {
 	ID        int64     `json:"id"`
@@ -214,6 +223,15 @@ func (c *Client) do(ctx context.Context, method, fullURL string, in, out any) er
 	return nil
 }
 
+// GetRepository fetches repository metadata (default branch etc.).
+func (c *Client) GetRepository(ctx context.Context) (*Repository, error) {
+	var repo Repository
+	if err := c.do(ctx, http.MethodGet, c.apiURL("", nil), nil, &repo); err != nil {
+		return nil, err
+	}
+	return &repo, nil
+}
+
 // GetIssue fetches an issue (works for PR numbers too).
 func (c *Client) GetIssue(ctx context.Context, number int) (*Issue, error) {
 	var issue Issue
@@ -309,6 +327,55 @@ func (c *Client) CreateComment(ctx context.Context, number int, body string) (*C
 		return nil, err
 	}
 	return &created, nil
+}
+
+// FindOpenPullRequest finds an open pull request whose head and base branch
+// match. An empty base matches any base. It returns (nil, nil) when none match.
+func (c *Client) FindOpenPullRequest(ctx context.Context, head, base string) (*PullRequest, error) {
+	const pageSize = 50
+	const maxPages = 10
+	for page := 1; page <= maxPages; page++ {
+		q := url.Values{}
+		q.Set("state", "open")
+		q.Set("sort", "recentupdate")
+		q.Set("order", "desc")
+		q.Set("page", strconv.Itoa(page))
+		q.Set("limit", strconv.Itoa(pageSize))
+		var batch []PullRequest
+		if err := c.do(ctx, http.MethodGet, c.apiURL("/pulls", q), nil, &batch); err != nil {
+			return nil, err
+		}
+		for i := range batch {
+			pr := &batch[i]
+			if pr.Head.Ref != head {
+				continue
+			}
+			if base != "" && pr.Base.Ref != base {
+				continue
+			}
+			return pr, nil
+		}
+		if len(batch) < pageSize {
+			break
+		}
+	}
+	return nil, nil
+}
+
+// CreatePullRequest opens a pull request from head to base.
+func (c *Client) CreatePullRequest(ctx context.Context, title, body, head, base string) (*PullRequest, error) {
+	in := map[string]string{"title": title, "body": body, "head": head, "base": base}
+	var out PullRequest
+	if err := c.do(ctx, http.MethodPost, c.apiURL("/pulls", nil), in, &out); err != nil {
+		return nil, err
+	}
+	if out.Number == 0 {
+		return nil, errors.New("create pull request: response has no number")
+	}
+	if out.HTMLURL == "" {
+		out.HTMLURL = fmt.Sprintf("%s/%s/%s/pulls/%d", c.baseURL, c.owner, c.repo, out.Number)
+	}
+	return &out, nil
 }
 
 // GetPullDiff returns the unified diff of a pull request (may be empty).

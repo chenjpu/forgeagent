@@ -37,6 +37,14 @@ func TestValidateProjectWorkspaceAndPermissions(t *testing.T) {
 			p.ToolProfile = settings.ToolProfileReadOnly
 			p.Permissions = []settings.PermissionRule{{Action: "edit", Resource: "*", Effect: "allow"}}
 		},
+		"publish read_only": func(p *settings.Project) {
+			p.Permissions = nil
+			p.ToolProfile = settings.ToolProfileReadOnly
+			p.Publish = settings.PublishConfig{Enabled: true}
+		},
+		"publish bad prefix": func(p *settings.Project) {
+			p.Publish = settings.PublishConfig{Enabled: true, BranchPrefix: "bad prefix"}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			bad := p
@@ -57,14 +65,21 @@ func TestProjectWorkspaceProtoRoundTrip(t *testing.T) {
 			{Action: "*", Resource: "*", Effect: "deny"},
 			{Action: "read", Resource: "*", Effect: "allow"},
 		},
+		Publish: settings.PublishConfig{Enabled: true, BaseBranch: "main", BranchPrefix: "forgeagent/"},
 	}
 	view := protoProjectView(in)
 	if view.GetWorkdir() != "team/repo" || view.GetToolProfile() != settings.ToolProfileReadWrite || len(view.GetPermissions()) != 2 || view.GetPermissions()[1].GetAction() != "read" {
 		t.Fatalf("proto view = %+v", view)
 	}
+	if !view.GetPublish().GetEnabled() || view.GetPublish().GetBaseBranch() != "main" || view.GetPublish().GetBranchPrefix() != "forgeagent/" {
+		t.Fatalf("proto publish view = %+v", view.GetPublish())
+	}
 	out := settingsProjectFromProto(view)
 	if out.Workdir != in.Workdir || out.ToolProfile != in.ToolProfile || len(out.Permissions) != len(in.Permissions) || out.Permissions[0].Effect != "deny" || out.Permissions[1].Resource != "*" {
 		t.Fatalf("round trip = %+v", out)
+	}
+	if out.Publish != in.Publish {
+		t.Fatalf("publish round trip = %+v, want %+v", out.Publish, in.Publish)
 	}
 	// Secret-bearing fields must stay empty in views.
 	if view.GetToken() != "" || view.GetBotToken() != "" || view.GetWebhookSecret() != "" {

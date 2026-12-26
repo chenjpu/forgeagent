@@ -306,7 +306,7 @@ func (c *Config) Validate() error {
 		if err := resolveWorkerTokens(p); err != nil {
 			return err
 		}
-		if err := normalizeProjectWorkspace(p, c.workspaceRoot); err != nil {
+		if err := normalizeProjectWorkspace(p, c.workspaceRoot, c.OpenCode); err != nil {
 			return err
 		}
 		normalizeTriggers(&p.Triggers)
@@ -314,9 +314,9 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// normalizeProjectWorkspace trims and validates project workdir and tool
-// permission overrides against the worker's workspace root.
-func normalizeProjectWorkspace(p *ProjectConfig, workspaceRoot string) error {
+// normalizeProjectWorkspace trims and validates project workdir, tool policy
+// and publish settings against the worker's workspace root and defaults.
+func normalizeProjectWorkspace(p *ProjectConfig, workspaceRoot string, opencode OpenCodeConfig) error {
 	p.Workdir = strings.TrimSpace(p.Workdir)
 	if err := settings.ValidateWorkdir(p.Workdir); err != nil {
 		return fmt.Errorf("project %q: %w", p.ID, err)
@@ -329,6 +329,25 @@ func normalizeProjectWorkspace(p *ProjectConfig, workspaceRoot string) error {
 		return fmt.Errorf("project %q: tool policy: %w", p.ID, err)
 	}
 	p.ToolProfile, p.Permissions = profile, rules
+	publish, err := settings.NormalizePublishConfig(p.Publish)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	p.Publish = publish
+	if !publish.Enabled {
+		return nil
+	}
+	dir, err := resolveWorkspaceDirectory(p, workspaceRoot)
+	if err != nil {
+		return err
+	}
+	if dir == "" {
+		return fmt.Errorf("project %q: publish.enabled requires workspace_root or an absolute workdir", p.ID)
+	}
+	effProfile, effRules := effectiveToolPolicy(p.ToolProfile, p.Permissions, opencode.ToolProfile, opencode.Permissions)
+	if !permissionsAllow(buildSessionPermissions(effProfile, effRules, dir), "edit", "*") {
+		return fmt.Errorf("project %q: publish.enabled requires tool permissions allowing edit (use tool_profile read_write, or custom with an edit allow rule)", p.ID)
+	}
 	return nil
 }
 

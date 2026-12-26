@@ -19,6 +19,7 @@ type promptInput struct {
 	Fresh        bool
 	BotUsername  string
 	WorkspaceDir string
+	Publish      bool
 	MaxThreadLen int
 	MaxDiffLen   int
 }
@@ -67,6 +68,9 @@ func buildPrompt(in promptInput) string {
 	sb.WriteString("\n")
 	if ws := strings.TrimSpace(in.WorkspaceDir); ws != "" {
 		fmt.Fprintf(&sb, "Repository workspace: a git checkout is available at %s. Use your tools to inspect it when your tool permissions allow.\n", ws)
+		if in.Publish {
+			sb.WriteString("Changes you make to files in this workspace will be committed, pushed to a branch and published as a pull request automatically after your reply. Edit the files directly; do not run git commit/push or open a pull request yourself.\n")
+		}
 	}
 
 	trigger := "wake-up"

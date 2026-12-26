@@ -294,3 +294,54 @@ func TestParseConfigToolProfiles(t *testing.T) {
 		})
 	}
 }
+
+func TestParseConfigPublishSettings(t *testing.T) {
+	valid := `{
+		"workspace_root": "./ws",
+		"opencode": {"url": "http://127.0.0.1:28894", "password": "pw"},
+		"projects": [{
+			"id": "demo", "gitea_url": "https://g", "repo": "o/r", "token": "t",
+			"tool_profile": "read_write",
+			"publish": {"enabled": true, "base_branch": "main", "branch_prefix": "bot/"}
+		}]
+	}`
+	cfg, err := ParseConfig([]byte(valid))
+	if err != nil {
+		t.Fatalf("ParseConfig: %v", err)
+	}
+	p := cfg.Projects[0]
+	if !p.Publish.Enabled || p.Publish.BaseBranch != "main" || p.Publish.BranchPrefix != "bot/" {
+		t.Fatalf("publish config = %+v", p.Publish)
+	}
+	custom := `{
+		"workspace_root": "./ws",
+		"opencode": {"url": "http://127.0.0.1:28894", "password": "pw"},
+		"projects": [{
+			"id": "demo", "gitea_url": "https://g", "repo": "o/r", "token": "t",
+			"permissions": [{"action": "edit", "resource": "*", "effect": "allow"}],
+			"publish": {"enabled": true}
+		}]
+	}`
+	if _, err := ParseConfig([]byte(custom)); err != nil {
+		t.Fatalf("custom edit publish rejected: %v", err)
+	}
+	disabled := `{
+		"opencode": {"url": "http://127.0.0.1:28894", "password": "pw"},
+		"projects": [{"id": "demo", "gitea_url": "https://g", "repo": "o/r", "token": "t"}]
+	}`
+	if _, err := ParseConfig([]byte(disabled)); err != nil {
+		t.Fatalf("disabled publish config rejected: %v", err)
+	}
+	for name, body := range map[string]string{
+		"read_only publish": `{"workspace_root":"./ws","opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t","tool_profile":"read_only","publish":{"enabled":true}}]}`,
+		"no workspace":      `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t","tool_profile":"read_write","publish":{"enabled":true}}]}`,
+		"bad branch prefix": `{"workspace_root":"./ws","opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t","tool_profile":"read_write","publish":{"enabled":true,"branch_prefix":"bad prefix"}}]}`,
+		"read_only global":  `{"workspace_root":"./ws","opencode":{"url":"http://127.0.0.1:1","password":"pw","tool_profile":"read_only"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t","publish":{"enabled":true}}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseConfig([]byte(body)); err == nil {
+				t.Fatal("expected config error")
+			}
+		})
+	}
+}

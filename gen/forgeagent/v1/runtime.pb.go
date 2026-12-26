@@ -566,19 +566,21 @@ func (x *DeleteWorkerResponse) GetDeleted() string {
 }
 
 type Resource struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	Project       string                 `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
-	Domain        string                 `protobuf:"bytes,3,opt,name=domain,proto3" json:"domain,omitempty"`
-	Number        int32                  `protobuf:"varint,4,opt,name=number,proto3" json:"number,omitempty"`
-	SessionId     string                 `protobuf:"bytes,5,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Title         string                 `protobuf:"bytes,6,opt,name=title,proto3" json:"title,omitempty"`
-	Deliveries    int32                  `protobuf:"varint,7,opt,name=deliveries,proto3" json:"deliveries,omitempty"`
-	LastCommentId int64                  `protobuf:"varint,8,opt,name=last_comment_id,json=lastCommentId,proto3" json:"last_comment_id,omitempty"`
-	CreatedAt     string                 `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     string                 `protobuf:"bytes,10,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Key            string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Project        string                 `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
+	Domain         string                 `protobuf:"bytes,3,opt,name=domain,proto3" json:"domain,omitempty"`
+	Number         int32                  `protobuf:"varint,4,opt,name=number,proto3" json:"number,omitempty"`
+	SessionId      string                 `protobuf:"bytes,5,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Title          string                 `protobuf:"bytes,6,opt,name=title,proto3" json:"title,omitempty"`
+	Deliveries     int32                  `protobuf:"varint,7,opt,name=deliveries,proto3" json:"deliveries,omitempty"`
+	LastCommentId  int64                  `protobuf:"varint,8,opt,name=last_comment_id,json=lastCommentId,proto3" json:"last_comment_id,omitempty"`
+	CreatedAt      string                 `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt      string                 `protobuf:"bytes,10,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	Branch         string                 `protobuf:"bytes,11,opt,name=branch,proto3" json:"branch,omitempty"`
+	PullRequestUrl string                 `protobuf:"bytes,12,opt,name=pull_request_url,json=pullRequestUrl,proto3" json:"pull_request_url,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Resource) Reset() {
@@ -677,6 +679,20 @@ func (x *Resource) GetCreatedAt() string {
 func (x *Resource) GetUpdatedAt() string {
 	if x != nil {
 		return x.UpdatedAt
+	}
+	return ""
+}
+
+func (x *Resource) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *Resource) GetPullRequestUrl() string {
+	if x != nil {
+		return x.PullRequestUrl
 	}
 	return ""
 }
@@ -1262,7 +1278,7 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\x13DeleteWorkerRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"0\n" +
 	"\x14DeleteWorkerResponse\x12\x18\n" +
-	"\adeleted\x18\x01 \x01(\tR\adeleted\"\xa1\x02\n" +
+	"\adeleted\x18\x01 \x01(\tR\adeleted\"\xe3\x02\n" +
 	"\bResource\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x16\n" +
@@ -1279,7 +1295,9 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"created_at\x18\t \x01(\tR\tcreatedAt\x12\x1d\n" +
 	"\n" +
 	"updated_at\x18\n" +
-	" \x01(\tR\tupdatedAt\"\xf6\x01\n" +
+	" \x01(\tR\tupdatedAt\x12\x16\n" +
+	"\x06branch\x18\v \x01(\tR\x06branch\x12(\n" +
+	"\x10pull_request_url\x18\f \x01(\tR\x0epullRequestUrl\"\xf6\x01\n" +
 	"\aPending\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x16\n" +

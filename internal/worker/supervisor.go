@@ -128,7 +128,7 @@ func (s *Supervisor) ApplyProjects(projects []settings.Project) error {
 	nextGitea := make(map[string]*gitea.Client, len(projects))
 	for i := range projects {
 		p := projects[i]
-		if err := validateWorkerProject(&p, s.cfg.WorkspaceRootPath()); err != nil {
+		if err := validateWorkerProject(&p, s.cfg.WorkspaceRootPath(), s.cfg.OpenCode); err != nil {
 			return err
 		}
 		if _, dup := nextProjects[p.ID]; dup {
@@ -166,7 +166,7 @@ func (s *Supervisor) ApplyProjects(projects []settings.Project) error {
 	return nil
 }
 
-func validateWorkerProject(p *ProjectConfig, workspaceRoot string) error {
+func validateWorkerProject(p *ProjectConfig, workspaceRoot string, opencode OpenCodeConfig) error {
 	p.ID = strings.TrimSpace(p.ID)
 	p.Name = strings.TrimSpace(p.Name)
 	p.GiteaURL = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
@@ -188,7 +188,7 @@ func validateWorkerProject(p *ProjectConfig, workspaceRoot string) error {
 	if err := resolveWorkerTokens(p); err != nil {
 		return err
 	}
-	if err := normalizeProjectWorkspace(p, workspaceRoot); err != nil {
+	if err := normalizeProjectWorkspace(p, workspaceRoot, opencode); err != nil {
 		return err
 	}
 	settings.NormalizeTriggers(&p.Triggers)
@@ -709,9 +709,9 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 	s.logf("worker: triggered key=%s delivery=%s reasons=%v new_human_comments=%d",
 		b.Key(), b.Delivery, decision.Reasons, len(decision.NewComments))
 
-	wsDir, err := s.workspace.Ensure(ctx, project)
+	wsDir, pubCtx, err := s.prepareSessionWorkspace(ctx, gc, project, b, res)
 	if err != nil {
-		return fmt.Errorf("prepare project workspace: %w", err)
+		return fmt.Errorf("prepare session workspace: %w", err)
 	}
 	title := sessionTitle(project, b, res)
 	agent := project.Agent
@@ -765,7 +765,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 		prompt := buildPrompt(promptInput{
 			Project: project, Event: b, Issue: res.issue, PR: res.pr, Comments: res.comments,
 			Decision: decision, Diff: res.diff, Fresh: fresh, BotUsername: project.BotUsername,
-			WorkspaceDir: wsDir,
+			WorkspaceDir: wsDir, Publish: pubCtx != nil,
 		})
 		text, err := s.promptOpenCode(ctx, sessionID, msgID, prompt)
 		if err == nil {
@@ -787,6 +787,19 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 	}
 	if r := []rune(reply); len(r) > maxReplyRunes {
 		reply = string(r[:maxReplyRunes]) + "\n… (truncated)"
+	}
+	if pubCtx != nil {
+		pub, err := s.publishChanges(ctx, gc, project, b, res, pubCtx, reply)
+		if err != nil {
+			return fmt.Errorf("publish workspace changes: %w", err)
+		}
+		if pub.PullRequestURL != "" {
+			s.logf("worker: published key=%s branch=%s pr=%s committed=%t pushed=%t created=%t",
+				b.Key(), pub.Branch, pub.PullRequestURL, pub.Committed, pub.Pushed, pub.PullRequestCreated)
+			reply += publishReplySuffix(pub)
+			rec.Branch = pub.Branch
+			rec.PullRequestURL = pub.PullRequestURL
+		}
 	}
 	marker := fmt.Sprintf(replyMarkerFmt, b.Delivery, msgID)
 	if hasCommentWithDelivery(res.comments, b.Delivery) {
@@ -847,62 +860,10 @@ func excerpt(s string, limit int) string {
 	return s
 }
 
-// effectiveToolPolicy returns the project's explicit tool policy when it has
-// one, otherwise the worker-level default policy. A project with either a
-// tool_profile or permissions overrides the worker configuration as a unit.
-func (s *Supervisor) effectiveToolPolicy(project *ProjectConfig) (string, []settings.PermissionRule) {
-	if project.ToolProfile != "" || len(project.Permissions) > 0 {
-		return project.ToolProfile, project.Permissions
-	}
-	return s.cfg.OpenCode.ToolProfile, s.cfg.OpenCode.Permissions
-}
-
 // sessionPermissions returns the effective OpenCode tool rules for a session.
-// Every policy starts with an explicit deny-all base (so the runtime's default
-// allow-all policy can never leak through), then the tool profile preset, then
-// explicit project/worker rules in order (last match wins). Without an
-// explicit policy a workspace session defaults to read_only and a non-workspace
-// session stays deny_all. Explicit allowlists are confined to the workspace by
-// appending an external_directory deny unless external_directory rules were
-// configured on purpose.
 func (s *Supervisor) sessionPermissions(project *ProjectConfig, wsDir string) []opencode.PermissionRule {
-	profile, explicit := s.effectiveToolPolicy(project)
-	profile = strings.ToLower(strings.TrimSpace(profile))
-	if profile == "" && len(explicit) == 0 {
-		if wsDir != "" {
-			profile = settings.ToolProfileReadOnly
-		} else {
-			profile = settings.ToolProfileDenyAll
-		}
-	}
-	rules := []opencode.PermissionRule{{Action: "*", Resource: "*", Effect: "deny"}}
-	allowAll := func(action string) {
-		rules = append(rules, opencode.PermissionRule{Action: action, Resource: "*", Effect: "allow"})
-	}
-	switch profile {
-	case settings.ToolProfileReadOnly:
-		allowAll("read")
-		allowAll("glob")
-		allowAll("grep")
-	case settings.ToolProfileReadWrite:
-		allowAll("read")
-		allowAll("glob")
-		allowAll("grep")
-		allowAll("edit")
-	case settings.ToolProfileDenyAll, settings.ToolProfileCustom, "":
-		// deny_all/custom/legacy-raw rely only on the explicit rules below.
-	}
-	hasExternal := false
-	for _, r := range explicit {
-		if strings.EqualFold(r.Action, "external_directory") {
-			hasExternal = true
-		}
-		rules = append(rules, opencode.PermissionRule{Action: r.Action, Resource: r.Resource, Effect: r.Effect})
-	}
-	if wsDir != "" && !hasExternal {
-		rules = append(rules, opencode.PermissionRule{Action: "external_directory", Resource: "*", Effect: "deny"})
-	}
-	return rules
+	profile, explicit := effectiveToolPolicy(project.ToolProfile, project.Permissions, s.cfg.OpenCode.ToolProfile, s.cfg.OpenCode.Permissions)
+	return buildSessionPermissions(profile, explicit, wsDir)
 }
 
 // sessionPolicyFingerprint hashes the session-affecting policy so a change to

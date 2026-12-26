@@ -104,6 +104,7 @@
      - 若 assistant 文本仍包含原始 tool-call 标记（如 DeepSeek DSML `<\uFF5CDSML\uFF5C ...>`、`<invoke name=...>`、`<function_calls>`、`<tool_call>` 等），worker **不会**把它发到 Gitea，而是在同一会话追加一条纯文本修正提示（稳定消息 ID `<msgID>-fix<N>`，最多 2 次）并重新等待；仍泄漏则返回错误进入重试/DLQ。
      - 若 Gitea 中已存在相同 marker 的评论（重复重试场景），则不重复发。
      - 回写成功后写一条 KV reply 审计（delivery、session、excerpt、bytes）。
+     - 发布闭环（仅 `publish.enabled`）：会话使用按资源的独立 git worktree 与确定性分支 `<branch_prefix><domain>-<number>`（Issue 基于仓库默认分支或 `base_branch`，PR 跟进基于 PR head 分支）；Agent 回复后 worker 在 worktree 内 `git add -A`/`commit`（身份为 bot 账号）、非强制 push、按 head+base 查找或创建 open PR（标题 `forgeagent: <title>`、正文含分支/来源/delivery/Agent 摘要/`Refs #N`），并把 `[ForgeAgent] 已推送分支 ...，PR：<url>` 追加到回写评论；资源状态记录 `branch`/`pull_request_url`。无改动且无已发布分支时跳过；重试复用提交/分支/PR，push 失败或 PR 创建失败返回错误进入重试/DLQ 且不发评论、保留 worktree；永不自动合并或强推。
   10. 更新资源状态：`SessionID`、`LastCommentID`（推进到本次看到的最大评论 ID）、`Deliveries`；标记 processed；清理已完成的 pending。
 - **失败语义**：任何一步失败（除已确认 404 丢弃）都返回错误，event 留在 pending outbox 中；本次不标记 processed、不推进游标、不更新会话计数（若已创建的新会话仍可复用）。scheduler 重试耗尽后上报最终错误，worker 通过 JetStream `NakWithDelay` 触发重投；达到 `max_deliver` 后写入 DLQ（`max_deliver_exceeded`）并清理 pending，等待控制面重放；TTL 过期未处理的 event 由 sweeper 进入 DLQ（`ttl_expired`）。
 - **心跳**：worker 按 `heartbeat_interval` 主动 `POST relay_url/api/workers/heartbeat`（worker_id、版本、项目列表、当前 summary：sessions/pending/pending_total/reconcile 统计）；worker 不向 OpenCode 注册任何东西。
@@ -176,4 +177,5 @@
 - 多 worker 场景下同一 durable consumer 由 JetStream 竞争投递，worker 内再按资源 key 串行；KV 的 pending/resources 没有跨 worker 淘汰/抢占语义，跨 worker 严格单飞仍依赖 durable consumer 的 Ack 语义。
 - reconcile 仅扫描 KV 中已有会话的资源与触发评论；从未建立会话/从未产生本地记录的资源不会被扫描。
 - 工作区只做 clone/fetch，不会重置工作区里的本地修改；工作区目录不存在会被创建，单项目失败不影响其他项目。会话策略（工作区目录/agent/权限）变化时旧会话会被丢弃并在下次触发重建。
+- 发布闭环开启后每个资源有独立 worktree（位于 `<workspace_root>/.worktrees/`）与确定性分支；PR 跟进以原 PR head 分支为目标分支，暂不支持 fork PR；不自动合并/强推，push 被分支保护拒绝或 PR 创建失败会进入重试/DLQ 并保留 worktree 供人工处理。
 - 控制面 secret 只读环境变量/literal 引用，不回显明文；配置更新后需确保 relay/worker 进程环境变量可用。

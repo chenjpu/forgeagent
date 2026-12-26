@@ -92,6 +92,66 @@ type Triggers struct {
 	ReplyWithoutMention bool              `json:"reply_without_mention,omitempty"`
 }
 
+// PublishConfig controls the optional code-change publishing workflow: commit
+// workspace modifications on a per-resource branch, push it and open a pull
+// request. Disabled by default; ForgeAgent never merges pull requests.
+type PublishConfig struct {
+	Enabled bool `json:"enabled,omitempty"`
+	// BaseBranch overrides the PR base branch. Empty means: repository default
+	// branch for issues, the PR head branch for pull-request follow-ups.
+	BaseBranch string `json:"base_branch,omitempty"`
+	// BranchPrefix is prepended to the deterministic per-resource branch name
+	// (<prefix><domain>-<number>). Default "forgeagent/".
+	BranchPrefix string `json:"branch_prefix,omitempty"`
+}
+
+// DefaultBranchPrefix is the default prefix for ForgeAgent-created branches.
+const DefaultBranchPrefix = "forgeagent/"
+
+// NormalizePublishConfig trims and validates publish settings and applies the
+// default branch prefix.
+func NormalizePublishConfig(c PublishConfig) (PublishConfig, error) {
+	c.BaseBranch = strings.TrimSpace(c.BaseBranch)
+	if c.BaseBranch != "" {
+		if err := validateGitBranchName(c.BaseBranch); err != nil {
+			return c, fmt.Errorf("publish.base_branch: %w", err)
+		}
+	}
+	c.BranchPrefix = strings.TrimSpace(c.BranchPrefix)
+	if c.BranchPrefix == "" {
+		c.BranchPrefix = DefaultBranchPrefix
+	}
+	if err := validateGitBranchName(c.BranchPrefix + "issue-1"); err != nil {
+		return c, fmt.Errorf("publish.branch_prefix: %w", err)
+	}
+	return c, nil
+}
+
+func validateGitBranchName(name string) error {
+	if name == "" {
+		return errors.New("branch name is empty")
+	}
+	if len(name) > 200 {
+		return fmt.Errorf("branch name %q is too long", name)
+	}
+	if strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasPrefix(name, ".") ||
+		strings.HasPrefix(name, "-") || strings.HasSuffix(name, ".") || strings.HasSuffix(name, ".lock") || strings.Contains(name, "..") ||
+		strings.Contains(name, "//") || strings.Contains(name, "@{") {
+		return fmt.Errorf("invalid git branch name %q", name)
+	}
+	for _, r := range name {
+		if r <= 0x20 || r == 0x7f || strings.ContainsRune("~^:?*[\\", r) {
+			return fmt.Errorf("invalid git branch name %q", name)
+		}
+	}
+	for _, part := range strings.Split(name, "/") {
+		if part == "" || strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return fmt.Errorf("invalid git branch name %q", name)
+		}
+	}
+	return nil
+}
+
 // Project binds one project to one Gitea repository, its credentials and its
 // trigger rules. Secrets in this struct are stored in the internal KV bucket
 // and must never be returned unmasked by the control API.
@@ -120,7 +180,9 @@ type Project struct {
 	// project; they are appended after the profile preset. Empty falls back to
 	// the worker-level opencode.tool_profile / opencode.permissions.
 	Permissions []PermissionRule `json:"permissions,omitempty"`
-	Triggers    Triggers         `json:"triggers"`
+	// Publish enables the optional commit/push/PR workflow for workspace edits.
+	Publish  PublishConfig `json:"publish,omitempty"`
+	Triggers Triggers      `json:"triggers"`
 }
 
 // NormalizePermissions trims and validates ordered permission rules. An empty
