@@ -71,7 +71,7 @@ func TestHeartbeatLoopSendsBearerToken(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		sup.heartbeatLoop(ctx)
+		sup.heartbeatLoop(ctx, cancel)
 	}()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
@@ -109,7 +109,7 @@ func TestHeartbeatLoopRateLimitsFailureLogsAndHidesToken(t *testing.T) {
 	var calls atomic.Int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		http.Error(w, "server error", http.StatusInternalServerError)
 	}))
 	defer ts.Close()
 
@@ -119,7 +119,7 @@ func TestHeartbeatLoopRateLimitsFailureLogsAndHidesToken(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		sup.heartbeatLoop(ctx)
+		sup.heartbeatLoop(ctx, cancel)
 	}()
 	deadline := time.Now().Add(2 * time.Second)
 	for calls.Load() < 3 {
@@ -131,7 +131,7 @@ func TestHeartbeatLoopRateLimitsFailureLogsAndHidesToken(t *testing.T) {
 	cancel()
 	<-done
 
-	if got := logs.String(); strings.Count(got, "heartbeat rejected") != 1 || !strings.Contains(got, "HTTP 401") {
+	if got := logs.String(); strings.Count(got, "heartbeat rejected") != 1 || !strings.Contains(got, "HTTP 500") {
 		t.Fatalf("failure log not rate-limited as expected: %s", got)
 	}
 	if strings.Contains(logs.String(), token) {
@@ -162,7 +162,7 @@ func TestHeartbeatLoopLegacyModeOmitsAuthorization(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		sup.heartbeatLoop(ctx)
+		sup.heartbeatLoop(ctx, cancel)
 	}()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
@@ -183,6 +183,32 @@ func TestHeartbeatLoopLegacyModeOmitsAuthorization(t *testing.T) {
 	defer mu.Unlock()
 	if present {
 		t.Fatal("legacy heartbeat without token must omit Authorization header")
+	}
+}
+
+func TestHeartbeatLoopStopsOnAuthRejection(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	defer ts.Close()
+	logs := &logBuffer{}
+	sup := newHeartbeatTestSupervisor(t, "bad-token", ts.URL, logs.logf)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		sup.heartbeatLoop(ctx, cancel)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("heartbeat loop did not stop on HTTP 401")
+	}
+	if ctx.Err() == nil {
+		t.Fatal("HTTP 401 heartbeat rejection must cancel the worker context")
+	}
+	if got := logs.String(); !strings.Contains(got, "HTTP 401") || !strings.Contains(got, "stopping worker") {
+		t.Fatalf("unexpected logs: %s", got)
 	}
 }
 

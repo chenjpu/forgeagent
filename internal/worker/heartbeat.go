@@ -81,7 +81,7 @@ func splitResourceKey(key string) keyParts {
 	return p
 }
 
-func (s *Supervisor) heartbeatLoop(ctx context.Context) {
+func (s *Supervisor) heartbeatLoop(ctx context.Context, cancel context.CancelFunc) {
 	interval := s.cfg.heartbeatInterval
 	if interval <= 0 {
 		interval = 15 * time.Second
@@ -139,6 +139,13 @@ func (s *Supervisor) heartbeatLoop(ctx context.Context) {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 		_ = resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+				s.logf("worker: heartbeat rejected by %s: HTTP %d (credentials invalid/disabled); stopping worker", endpoint, resp.StatusCode)
+				if cancel != nil {
+					cancel()
+				}
+				return
+			}
 			logFailure("http: "+resp.Status, "worker: heartbeat rejected by %s: HTTP %d", endpoint, resp.StatusCode)
 			return
 		}

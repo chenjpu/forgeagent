@@ -55,6 +55,9 @@ func run(configPath string) error {
 		logger.Printf("worker: WARNING %s", warning)
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	var (
 		store state.Store
 		kv    *state.KVStore
@@ -107,8 +110,15 @@ func run(configPath string) error {
 	if nc != nil {
 		sup.SetNATSConn(nc)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	if kv != nil {
+		lease, err := worker.AcquireInstanceLease(kv, cfg.WorkerID)
+		if err != nil {
+			return fmt.Errorf("worker single-instance lock: %w", err)
+		}
+		defer lease.Release()
+		go lease.RunRenew(ctx, stop, logger.Printf)
+		logger.Printf("worker: single-instance lease acquired worker_id=%s", cfg.WorkerID)
+	}
 	if kv != nil {
 		go kv.RunEventSweeper(ctx, cfg.SweepPeriod(), logger.Printf)
 		if err := kv.WatchPlatformConfig(ctx, func(doc settings.Document) {

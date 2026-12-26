@@ -434,7 +434,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			s.heartbeatLoop(runCtx)
+			s.heartbeatLoop(runCtx, cancel)
 		}()
 	}
 	wg.Add(1)
