@@ -7,7 +7,7 @@ import { AsyncView } from "../components/AsyncView";
 import type { UsageRecord } from "../gen/forgeagent/v1/usage_pb";
 import { usageClient } from "../lib/clients";
 import { POLL_MEDIUM_MS, pollQuery } from "../lib/polling";
-import { formatDateTime } from "../lib/time";
+import { formatDateTime, formatDuration } from "../lib/time";
 
 function toNumber(value: bigint | undefined): number {
   return Number(value ?? 0n);
@@ -115,8 +115,7 @@ export function UsagePage() {
                   <Card size="small">
                     <Statistic
                       title={t("usage.duration")}
-                      value={toNumber(data.totals?.durationMs)}
-                      suffix="ms"
+                      value={formatDuration(toNumber(data.totals?.durationMs))}
                     />
                   </Card>
                 </Col>
@@ -166,7 +165,11 @@ export function UsagePage() {
                       title: t("usage.durationCol"),
                       dataIndex: "durationMs",
                       width: 120,
-                      render: (v: bigint) => v.toString(),
+                      render: (v: bigint) => (
+                        <span className="mono" title={`${v.toString()} ms`}>
+                          {formatDuration(v)}
+                        </span>
+                      ),
                     },
                   ]}
                 />
