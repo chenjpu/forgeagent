@@ -32,7 +32,6 @@ interface ProjectFormValues {
   publish_enabled?: boolean;
   publish_base_branch?: string;
   publish_branch_prefix?: string;
-  token?: string;
   bot_token?: string;
   webhook_secret?: string;
   mention_names?: string;
@@ -197,7 +196,6 @@ export function ProjectsPage() {
       publish_enabled: p?.publish?.enabled ?? false,
       publish_base_branch: p?.publish?.baseBranch ?? "",
       publish_branch_prefix: p?.publish?.branchPrefix ?? "",
-      token: "",
       bot_token: "",
       webhook_secret: "",
       mention_names: (p?.triggers?.mentionNames ?? []).join(", "),
@@ -258,7 +256,6 @@ export function ProjectsPage() {
         baseBranch: (values.publish_base_branch ?? "").trim(),
         branchPrefix: (values.publish_branch_prefix ?? "").trim(),
       }),
-      token: (values.token ?? "").trim(),
       botToken: (values.bot_token ?? "").trim(),
       webhookSecret: (values.webhook_secret ?? "").trim(),
       triggers,
@@ -354,9 +351,6 @@ export function ProjectsPage() {
                   title: t("projects.credentials"),
                   render: (_: unknown, p) => (
                     <Space size={[4, 4]} wrap>
-                      <Tag color={p.tokenSet ? "success" : "error"}>
-                        {p.tokenSet ? t("projects.tokenSet") : t("projects.noToken")}
-                      </Tag>
                       <Tag color={p.botTokenSet ? "success" : "default"}>
                         {p.botTokenSet ? t("projects.botTokenSet") : t("projects.noBotToken")}
                       </Tag>
@@ -497,16 +491,13 @@ export function ProjectsPage() {
             {t("projects.secretsHint")}
           </Typography.Paragraph>
           <Space style={{ width: "100%" }} size={16} align="start">
-            <Form.Item label={t("projects.operatorToken")} name="token" style={{ width: 380 }}>
-              <Input.Password autoComplete="new-password" placeholder={t("projects.operatorTokenPlaceholder")} />
-            </Form.Item>
             <Form.Item label={t("projects.botToken")} name="bot_token" style={{ width: 380 }}>
               <Input.Password autoComplete="new-password" placeholder={t("projects.botTokenPlaceholder")} />
             </Form.Item>
+            <Form.Item label={t("projects.webhookSecret")} name="webhook_secret" style={{ width: 380 }}>
+              <Input.Password autoComplete="new-password" placeholder={t("projects.webhookSecretPlaceholder")} />
+            </Form.Item>
           </Space>
-          <Form.Item label={t("projects.webhookSecret")} name="webhook_secret" style={{ width: 380 }}>
-            <Input.Password autoComplete="new-password" placeholder={t("projects.webhookSecretPlaceholder")} />
-          </Form.Item>
           <Form.Item label={t("projects.mentions")} name="mention_names">
             <Input placeholder={t("projects.mentionsPlaceholder")} />
           </Form.Item>

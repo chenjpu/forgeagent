@@ -550,6 +550,7 @@ func TestControlAuthProjectsAndHotDoc(t *testing.T) {
 }
 
 func TestPutProjectRequiresLiteralCredentials(t *testing.T) {
+	t.Setenv("GITEA_TOKEN", "")
 	mem := newMemBackend()
 	cfg := &Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}
 	srv, err := NewServer(cfg, mem, &fakePublisher{}, nil)
@@ -579,6 +580,36 @@ func TestPutProjectRequiresLiteralCredentials(t *testing.T) {
 	missing.BotToken = ""
 	if resp, _ := doReq(t, "PUT", ts.URL+"/api/projects/missing", missing, true); resp.StatusCode != 400 {
 		t.Fatalf("missing token = %d, want 400", resp.StatusCode)
+	}
+
+	// A deployment-level GITEA_TOKEN in control .env fills the internal token
+	// projection even when the project form leaves it blank, and overrides old
+	// stored values.
+	t.Setenv("GITEA_TOKEN", "env-default-token")
+	fromEnv := p
+	fromEnv.ID = "fromenv"
+	fromEnv.Token = ""
+	fromEnv.BotToken = ""
+	resp, body = doReq(t, "PUT", ts.URL+"/api/projects/fromenv", fromEnv, true)
+	if resp.StatusCode != 200 {
+		t.Fatalf("env default project = %d: %s", resp.StatusCode, body)
+	}
+	if strings.Contains(string(body), "env-default-token") {
+		t.Fatalf("env default response leaked token: %s", body)
+	}
+	updateOld := p
+	updateOld.ID = "demo"
+	updateOld.Token = ""
+	resp, body = doReq(t, "PUT", ts.URL+"/api/projects/demo", updateOld, true)
+	if resp.StatusCode != 200 {
+		t.Fatalf("env override old project = %d: %s", resp.StatusCode, body)
+	}
+	tokens := map[string]string{}
+	for i := range mem.doc.Projects {
+		tokens[mem.doc.Projects[i].ID] = mem.doc.Projects[i].Token
+	}
+	if tokens["fromenv"] != "env-default-token" || tokens["demo"] != "env-default-token" {
+		t.Fatalf("env default token not stored: %+v", tokens)
 	}
 }
 

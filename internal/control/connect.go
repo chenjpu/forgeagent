@@ -357,6 +357,9 @@ func (h *connectService) PutProject(ctx context.Context, req *v1.PutProjectReque
 			in.WebhookSecret = old.WebhookSecret
 		}
 	}
+	if token := defaultGiteaTokenFromEnv(); token != "" {
+		in.Token = token
+	}
 	if err := validateProject(&in); err != nil {
 		return nil, connectErr(connect.CodeInvalidArgument, err.Error())
 	}

@@ -331,6 +331,9 @@ func (s *Server) handlePutProject(w http.ResponseWriter, r *http.Request) {
 			in.WebhookSecret = old.WebhookSecret
 		}
 	}
+	if token := defaultGiteaTokenFromEnv(); token != "" {
+		in.Token = token
+	}
 	if err := validateProject(&in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -422,17 +425,31 @@ func viewHook(h gitea.Hook) hookView {
 	}
 }
 
+// defaultGiteaTokenEnv is the deployment-level default Gitea API token read
+// from the control process environment. It avoids re-entering the same token
+// for every project; a project's online token still takes precedence.
+const defaultGiteaTokenEnv = "GITEA_TOKEN"
+
+func defaultGiteaTokenFromEnv() string {
+	return strings.TrimSpace(os.Getenv(defaultGiteaTokenEnv))
+}
+
 // resolveWebhookGiteaToken picks the Gitea credential for control-plane webhook
-// operations. The operator token (token) is preferred; when it is absent, fall
-// back to the project's bot token just like worker operations do.
+// operations. The deployment-level GITEA_TOKEN is the single console↔Gitea API
+// credential and takes precedence; legacy project tokens/bot tokens remain
+// fallbacks for compatibility. The resolved literal is stored on project save
+// so relay/worker can use it from the shared platform document.
 func resolveWebhookGiteaToken(p settings.Project) (string, error) {
+	if token := defaultGiteaTokenFromEnv(); token != "" {
+		return token, nil
+	}
 	if token := strings.TrimSpace(p.Token); token != "" {
 		return token, nil
 	}
 	if token := strings.TrimSpace(p.BotToken); token != "" {
 		return token, nil
 	}
-	return "", errors.New("gitea token is required (token or bot_token)")
+	return "", fmt.Errorf("gitea token is required (set %s in control .env)", defaultGiteaTokenEnv)
 }
 
 func (s *Server) projectGiteaClient(p settings.Project) (*gitea.Client, string, error) {
@@ -587,6 +604,9 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 func resolveBotCredential(p settings.Project) (token, source string, err error) {
 	if token := strings.TrimSpace(p.BotToken); token != "" {
 		return token, "bot_token", nil
+	}
+	if token := defaultGiteaTokenFromEnv(); token != "" {
+		return token, "operator_token", nil
 	}
 	if token := strings.TrimSpace(p.Token); token != "" {
 		return token, "operator_token", nil

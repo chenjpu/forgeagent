@@ -47,7 +47,7 @@
 - **用户与角色**：owner（用户管理 + 全部操作，含删除项目）、admin（项目/凭据/规则/Webhook + Agent 管理 + 运维操作，不能管用户/删项目）、operator（查看 + CheckBot/重放/DLQ 删除/重置会话/忘记 worker）、viewer（只读）；Agent 注册表、token 与虚拟员工配置（负责项目、默认模型、能力角色 viewer/committer，editor 预留）仅 owner/admin 管理；能力角色必须映射到 `tool_profile`/`permissions`/`publish` 并在保存时校验项目 bot token 的 Gitea 实际权限取交集，同一项目上的 worker 角色必须一致，禁止只做展示标签；至少保留一个启用 owner；禁用/改密/改角色吊销该用户全部会话；所有权限必须在服务端 Connect handler 与旧 REST 校验，前端隐藏只是体验。
 - **proto 契约**：新增字段保持 wire 兼容；破坏性变更必须走 L 级人工评审；请求校验在 handler/服务层完成，错误统一映射到 Connect Code。
 - **前端**：React 19 + TypeScript + Ant Design + TanStack Query + Connect-Web；用户文案统一走 `src/lib/i18n.ts` 的 zh-CN 资源，Connect 错误码经 `src/lib/errors.ts` 映射（不回显服务端原文）；加载/错误/空态使用共享 `PageLoading`/`PageError`/`EmptyState`/`AsyncView`；不要引入 Tailwind 或第二套样式体系。
-- **项目凭据在线配置**：Gitea `token`/`bot_token`/`webhook_secret` 在控制台在线填写并存入内部 KV 平台配置（响应始终脱敏）；进程级密钥（NATS 密码、admin 密码、worker token、OpenCode 密码）仍走环境变量引用；配置文件示例不得写入真实密钥。
+- **项目凭据在线配置**：控制台↔Gitea API 的全局凭证使用进程环境变量 `GITEA_TOKEN`（`.env` 配置一次，项目页面不展示 Operator Token，保存项目时同步投影到平台文档 `token` 供 worker 回退）；项目页面仅在线配置 `bot_token` 与 `webhook_secret`，存入内部 KV 平台配置（响应始终脱敏）；进程级密钥（NATS 密码、admin 密码、worker token、OpenCode 密码）仍走环境变量引用；配置文件示例不得写入真实密钥。
 
 - **身份与本地配置边界**：worker 工作目录即启动命令所在目录（cwd）；显式 `worker_id` 优先，否则在 cwd 生成/复用 `.forgeagent-worker-id`（0600），重启后仍能匹配平台文档 `workers[worker_id]`，不再使用 `主机名-pid`。`worker.json` 只保留进程/机器级 bootstrap 参数与凭据，控制面只改共享平台文档，不回写 `worker.json`。配置 `control_url` + `worker_token_env`（优先）/`worker_token` 为注册模式：启动时调用 `WorkerService.Bootstrap` 获取共享连接参数；负责项目、默认模型与能力角色统一在 Agent 创建/编辑处维护，由平台文档 `workers` 投影热下发，worker 本地不再配置这些字段；无 `control_url` 的旧手写配置保留本地兼容模式并输出警告。
 

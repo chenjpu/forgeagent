@@ -89,6 +89,9 @@ func SeedIfEmpty(backend Backend, path string) (bool, error) {
 			return false, fmt.Errorf("seed file has duplicate project id %q", p.ID)
 		}
 		seen[p.ID] = true
+		if token := defaultGiteaTokenFromEnv(); token != "" {
+			p.Token = token
+		}
 		if err := validateProject(p); err != nil {
 			return false, err
 		}
@@ -144,7 +147,7 @@ func validateProject(p *settings.Project) error {
 		return fmt.Errorf("project %q has invalid gitea_url", p.ID)
 	}
 	if p.Token == "" {
-		return fmt.Errorf("project %q: token is required", p.ID)
+		return fmt.Errorf("project %q: token is required (or set %s in control .env)", p.ID, defaultGiteaTokenEnv)
 	}
 	if p.WebhookSecret == "" {
 		return fmt.Errorf("project %q: webhook_secret is required", p.ID)
