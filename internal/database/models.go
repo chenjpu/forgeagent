@@ -179,34 +179,45 @@ func (ProjectGuardDelivery) Configure(b *ant.ModelBuilder[ProjectGuardDelivery])
 	b.Index(&ProjectGuardDeliveries.ProjectID).And(&ProjectGuardDeliveries.Delivery).Unique()
 }
 
+// PlatformProjectionState tracks the newest DB-authored platform config
+// revision that must be projected into the NATS KV runtime cache. It is a
+// single-row cursor updated in the same transaction as the platform snapshot.
+type PlatformProjectionState struct {
+	ant.Base
+	Name            string `ant:"unique"`
+	DesiredRevision int64
+}
+
 // AppDB is the ant database context holding all relational tables.
 type AppDB struct {
 	ant.Context
-	Users                  ant.Table[UserRecord]
-	Agents                 ant.Table[AgentRecord]
-	Sessions               ant.Table[Session]
-	PlatformRevisions      ant.Table[PlatformRevision]
-	ProjectConfigs         ant.Table[ProjectConfig]
-	AgentConfigs           ant.Table[AgentConfig]
-	AuditRecords           ant.Table[AuditRecord]
-	UsageRecords           ant.Table[UsageRecord]
-	ProjectGuardStates     ant.Table[ProjectGuardState]
-	ProjectGuardSlots      ant.Table[ProjectGuardSlot]
-	ProjectGuardResources  ant.Table[ProjectGuardResource]
-	ProjectGuardDeliveries ant.Table[ProjectGuardDelivery]
+	Users                    ant.Table[UserRecord]
+	Agents                   ant.Table[AgentRecord]
+	Sessions                 ant.Table[Session]
+	PlatformRevisions        ant.Table[PlatformRevision]
+	PlatformProjectionStates ant.Table[PlatformProjectionState]
+	ProjectConfigs           ant.Table[ProjectConfig]
+	AgentConfigs             ant.Table[AgentConfig]
+	AuditRecords             ant.Table[AuditRecord]
+	UsageRecords             ant.Table[UsageRecord]
+	ProjectGuardStates       ant.Table[ProjectGuardState]
+	ProjectGuardSlots        ant.Table[ProjectGuardSlot]
+	ProjectGuardResources    ant.Table[ProjectGuardResource]
+	ProjectGuardDeliveries   ant.Table[ProjectGuardDelivery]
 }
 
 var (
-	Users                  = ant.Fields[UserRecord]()
-	Agents                 = ant.Fields[AgentRecord]()
-	Sessions               = ant.Fields[Session]()
-	PlatformRevisions      = ant.Fields[PlatformRevision]()
-	ProjectConfigs         = ant.Fields[ProjectConfig]()
-	AgentConfigs           = ant.Fields[AgentConfig]()
-	AuditRecords           = ant.Fields[AuditRecord]()
-	UsageRecords           = ant.Fields[UsageRecord]()
-	ProjectGuardStates     = ant.Fields[ProjectGuardState]()
-	ProjectGuardSlots      = ant.Fields[ProjectGuardSlot]()
-	ProjectGuardResources  = ant.Fields[ProjectGuardResource]()
-	ProjectGuardDeliveries = ant.Fields[ProjectGuardDelivery]()
+	Users                    = ant.Fields[UserRecord]()
+	Agents                   = ant.Fields[AgentRecord]()
+	Sessions                 = ant.Fields[Session]()
+	PlatformRevisions        = ant.Fields[PlatformRevision]()
+	PlatformProjectionStates = ant.Fields[PlatformProjectionState]()
+	ProjectConfigs           = ant.Fields[ProjectConfig]()
+	AgentConfigs             = ant.Fields[AgentConfig]()
+	AuditRecords             = ant.Fields[AuditRecord]()
+	UsageRecords             = ant.Fields[UsageRecord]()
+	ProjectGuardStates       = ant.Fields[ProjectGuardState]()
+	ProjectGuardSlots        = ant.Fields[ProjectGuardSlot]()
+	ProjectGuardResources    = ant.Fields[ProjectGuardResource]()
+	ProjectGuardDeliveries   = ant.Fields[ProjectGuardDelivery]()
 )

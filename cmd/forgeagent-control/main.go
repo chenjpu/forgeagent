@@ -86,6 +86,10 @@ func run(configPath string) error {
 		if err := dbBackend.MigrateFromKV(); err != nil {
 			return fmt.Errorf("migrate control data to database: %w", err)
 		}
+		if err := dbBackend.SyncPlatformProjection(); err != nil {
+			logger.Printf("control: initial platform config projection failed: %v", err)
+		}
+		go dbBackend.RunPlatformProjector(ctx, time.Second)
 		if n, err := dbStore.DeleteExpiredSessions(time.Now().UTC()); err != nil {
 			return fmt.Errorf("cleanup expired sessions: %w", err)
 		} else if n > 0 {

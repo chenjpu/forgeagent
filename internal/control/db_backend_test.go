@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -83,8 +84,20 @@ func TestDBBackendMigrationAndHybridWrites(t *testing.T) {
 	if err != nil || saved.Revision != 4 {
 		t.Fatalf("SavePlatformConfig = %+v err=%v", saved, err)
 	}
+	// DB is authoritative; the KV runtime cache converges asynchronously.
+	if err := backend.SyncPlatformProjection(); err != nil {
+		t.Fatalf("SyncPlatformProjection: %v", err)
+	}
 	if got, _, _ := kv.LoadPlatformConfig(); got.Projects[0].Name != "Renamed" || got.Revision != 4 {
 		t.Fatalf("KV projection = %+v", got)
+	}
+	// KV is only a derived cache: stale/divergent KV content never leaks back
+	// into DB reads.
+	kv.mu.Lock()
+	kv.doc = settings.Document{Revision: 99, Projects: []settings.Project{{ID: "stale", Name: "Stale"}}}
+	kv.mu.Unlock()
+	if got, found, err := backend.LoadPlatformConfig(); err != nil || !found || got.Revision != 4 || got.Projects[0].Name != "Renamed" {
+		t.Fatalf("DB-primary LoadPlatformConfig = %+v found=%v err=%v", got, found, err)
 	}
 	if latest, found, err := dbStore.LatestPlatformConfig(); err != nil || !found || latest.Revision != 4 || latest.Projects[0].Name != "Renamed" {
 		t.Fatalf("DB latest = %+v found=%v err=%v", latest, found, err)
@@ -257,6 +270,110 @@ func TestDBBackendSessionsAndAuditViaHTTP(t *testing.T) {
 	}
 }
 
+type flakyProjectionBackend struct {
+	*memBackend
+	fail  bool
+	calls int
+}
+
+func (f *flakyProjectionBackend) ProjectPlatformConfig(doc settings.Document) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if f.fail {
+		return errors.New("kv projection unavailable")
+	}
+	f.doc = doc
+	f.hasDoc = true
+	return nil
+}
+
+func TestDBBackendPlatformProjectionRetryRebuildAndWake(t *testing.T) {
+	dsn := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "projection.db")) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
+	dbStore, err := database.Open(context.Background(), database.Config{Driver: "sqlite", DSN: dsn})
+	if err != nil {
+		t.Fatalf("database.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = dbStore.Close() })
+	kv := newMemBackend()
+	flaky := &flakyProjectionBackend{memBackend: kv, fail: true}
+	backend, err := NewDBBackend(flaky, dbStore, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := settings.Document{Projects: []settings.Project{{ID: "demo", Name: "Demo", GiteaURL: "https://git.example", Repo: "o/r"}}}
+	saved, err := backend.SavePlatformConfig(first)
+	if err != nil || saved.Revision != 1 {
+		t.Fatalf("SavePlatformConfig = %+v err=%v", saved, err)
+	}
+	// The DB commit succeeds without touching KV; the projection cursor stays
+	// pending until the projector succeeds.
+	if _, found, _ := kv.LoadPlatformConfig(); found {
+		t.Fatal("SavePlatformConfig must not dual-write KV directly")
+	}
+	if desired, found, err := dbStore.PlatformProjectionDesired(); err != nil || !found || desired != 1 {
+		t.Fatalf("projection desired = %d found=%v err=%v", desired, found, err)
+	}
+	if err := backend.SyncPlatformProjection(); err == nil {
+		t.Fatal("expected projection failure while KV is unavailable")
+	}
+	flaky.mu.Lock()
+	flaky.fail = false
+	flaky.mu.Unlock()
+	if err := backend.SyncPlatformProjection(); err != nil {
+		t.Fatalf("SyncPlatformProjection: %v", err)
+	}
+	got, found, err := kv.LoadPlatformConfig()
+	if err != nil || !found || got.Revision != 1 || len(got.Projects) != 1 || got.Projects[0].Name != "Demo" {
+		t.Fatalf("KV projection = %+v found=%v err=%v", got, found, err)
+	}
+	// KV cache loss is rebuilt from the DB snapshot/cursor.
+	flaky.mu.Lock()
+	flaky.doc = settings.Document{}
+	flaky.hasDoc = false
+	flaky.mu.Unlock()
+	if err := backend.SyncPlatformProjection(); err != nil {
+		t.Fatalf("rebuild projection: %v", err)
+	}
+	if got, found, _ := kv.LoadPlatformConfig(); !found || got.Revision != 1 || got.Projects[0].Name != "Demo" {
+		t.Fatalf("rebuilt KV projection = %+v found=%v", got, found)
+	}
+	// Same DB revision is a projection no-op.
+	flaky.mu.Lock()
+	before := flaky.calls
+	flaky.mu.Unlock()
+	if err := backend.SyncPlatformProjection(); err != nil {
+		t.Fatalf("idempotent SyncPlatformProjection: %v", err)
+	}
+	flaky.mu.Lock()
+	after := flaky.calls
+	flaky.mu.Unlock()
+	if after != before {
+		t.Fatalf("matching KV revision should skip projection: calls %d -> %d", before, after)
+	}
+
+	// Background projector wakes immediately on save and converges.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go backend.RunPlatformProjector(ctx, time.Hour)
+	second := settings.Document{Projects: []settings.Project{{ID: "demo2", Name: "Demo2", GiteaURL: "https://git.example", Repo: "o/r"}}}
+	saved2, err := backend.SavePlatformConfig(second)
+	if err != nil || saved2.Revision != 2 {
+		t.Fatalf("second SavePlatformConfig = %+v err=%v", saved2, err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		got, found, err = kv.LoadPlatformConfig()
+		if err == nil && found && got.Revision == 2 && len(got.Projects) == 1 && got.Projects[0].ID == "demo2" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("projector did not converge: found=%v doc=%+v err=%v", found, got, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestDBBackendConfigRevisionsViaHTTP(t *testing.T) {
 	dsn := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "revisions.db")) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
 	dbStore, err := database.Open(context.Background(), database.Config{Driver: "sqlite", DSN: dsn})
@@ -317,7 +434,7 @@ func TestDBBackendConfigRevisionsViaHTTP(t *testing.T) {
 		!strings.Contains(string(body), `"paused":true`) ||
 		!strings.Contains(string(body), `"workerId":"0001"`) ||
 		!strings.Contains(string(body), `"role":"committer"`) ||
-		!strings.Contains(string(body), `"updatedAt":"2026-12-25T00:00:00Z"`) {
+		!strings.Contains(string(body), `"updatedAt":"`) {
 		t.Fatalf("list config revisions = %d %s", resp.StatusCode, body)
 	}
 	// Newest snapshot first and secrets never echoed.

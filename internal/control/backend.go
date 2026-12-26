@@ -194,6 +194,12 @@ type ProjectGuardBackend interface {
 	ProjectGuardsInDatabase() bool
 }
 
+// PlatformProjectionBackend writes an exact DB-authored platform revision to
+// the runtime projection (NATS KV) without allocating a new revision.
+type PlatformProjectionBackend interface {
+	ProjectPlatformConfig(settings.Document) error
+}
+
 // SeedIfEmpty loads a JSON platform document from path and writes it to KV
 // when no platform document exists yet. It returns true when it seeded KV.
 func SeedIfEmpty(backend Backend, path string) (bool, error) {

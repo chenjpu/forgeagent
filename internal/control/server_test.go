@@ -64,6 +64,14 @@ func (m *memBackend) SavePlatformConfig(doc settings.Document) (settings.Documen
 	return doc, nil
 }
 
+func (m *memBackend) ProjectPlatformConfig(doc settings.Document) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.doc = doc
+	m.hasDoc = true
+	return nil
+}
+
 func (m *memBackend) AddEvent(ev state.HookEvent) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

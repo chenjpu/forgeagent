@@ -74,3 +74,4 @@ tests: [path/to/test]
 | [26](026-audit-query-api-and-console-page.md) | 审计日志查询 API 与控制台审计页 | active | storage |
 | [27](027-config-revisions-api-and-console-page.md) | 平台配置历史查询 API 与控制台配置历史页 | active | storage |
 | [28](028-db-project-guardrails.md) | DB 级共享项目风控计数与 worker RPC 准入 | active | security |
+| [29](029-db-primary-config-projection.md) | DB 为主配置读写与 KV 投影器 | active | storage |
