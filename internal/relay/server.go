@@ -93,16 +93,20 @@ func (s *Server) projectCount() int {
 }
 
 // ApplyProjects atomically replaces the active project map. It is used at
-// startup and by the KV config watcher for hot reloads.
+// startup and by the KV config watcher for hot reloads. Invalid projects are
+// skipped (and logged) instead of rejecting the whole set, so one incomplete
+// project cannot take webhook ingress offline for every other project.
 func (s *Server) ApplyProjects(projects []ProjectConfig) error {
 	next := make(map[string]*ProjectConfig, len(projects))
 	for i := range projects {
 		p := projects[i]
 		if err := validateProject(&p); err != nil {
-			return err
+			s.logf("relay: skipping invalid project %q: %v", p.ID, err)
+			continue
 		}
 		if _, dup := next[p.ID]; dup {
-			return fmt.Errorf("duplicate project id %q", p.ID)
+			s.logf("relay: skipping duplicate project %q", p.ID)
+			continue
 		}
 		cp := p
 		next[p.ID] = &cp

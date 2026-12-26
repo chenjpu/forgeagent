@@ -88,6 +88,26 @@ func doHook(s *Server, project, delivery, event, secret, payload string) *httpte
 	return rr
 }
 
+func TestApplyProjectsSkipsInvalidProject(t *testing.T) {
+	s := newTestServer(t, &fakePublisher{})
+	err := s.ApplyProjects([]ProjectConfig{
+		{ID: "valid", GiteaURL: "https://git.example", Repo: "o/r", WebhookSecret: "secret"},
+		{ID: "broken", GiteaURL: "https://git.example", Repo: "o/r2"},
+	})
+	if err != nil {
+		t.Fatalf("ApplyProjects: %v", err)
+	}
+	if s.ProjectCount() != 1 {
+		t.Fatalf("project count = %d, want 1", s.ProjectCount())
+	}
+	if _, ok := s.project("valid"); !ok {
+		t.Fatal("valid project should remain active")
+	}
+	if _, ok := s.project("broken"); ok {
+		t.Fatal("invalid project should be skipped")
+	}
+}
+
 func TestHookAcceptedPublishesEventAndDedupes(t *testing.T) {
 	pub := &fakePublisher{}
 	s := newTestServer(t, pub)
