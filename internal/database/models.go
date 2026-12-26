@@ -63,6 +63,7 @@ type UsageRecord struct {
 	WorkerID     string
 	Delivery     string
 	SessionID    string
+	Model        string
 	InputTokens  int64
 	OutputTokens int64
 	DurationMS   int64

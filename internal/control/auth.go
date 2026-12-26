@@ -94,7 +94,8 @@ func isPublicConnectPath(path string) bool {
 	switch path {
 	case "/forgeagent.v1.AuthService/Login",
 		"/forgeagent.v1.SystemService/Health",
-		"/forgeagent.v1.WorkerService/Bootstrap":
+		"/forgeagent.v1.WorkerService/Bootstrap",
+		"/forgeagent.v1.WorkerService/ReportUsage":
 		return true
 	default:
 		return false

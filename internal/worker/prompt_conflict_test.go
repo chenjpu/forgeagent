@@ -36,7 +36,7 @@ func TestPromptOpenCodeTreatsDurableConflictAsAlreadySent(t *testing.T) {
 			logs = append(logs, format)
 		},
 	}
-	got, err := sup.promptOpenCode(context.Background(), "ses_1", "msg_1", "hello")
+	got, _, err := sup.promptOpenCode(context.Background(), "ses_1", "msg_1", "hello")
 	if err != nil {
 		t.Fatalf("promptOpenCode: %v", err)
 	}

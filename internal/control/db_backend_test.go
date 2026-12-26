@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chenjpu/forgeagent/internal/auth"
 	"github.com/chenjpu/forgeagent/internal/database"
 	"github.com/chenjpu/forgeagent/internal/settings"
 	"github.com/chenjpu/forgeagent/internal/state"
@@ -210,5 +211,89 @@ func TestDBBackendSessionsAndAuditViaHTTP(t *testing.T) {
 	}
 	if row, ok := got["user.create"]; !ok || row.Resource != "user:alice" || row.Detail != "role=viewer" {
 		t.Fatalf("user.create audit = %+v", got["user.create"])
+	}
+}
+
+func TestDBBackendReportUsageHTTP(t *testing.T) {
+	dsn := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "usage.db")) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
+	dbStore, err := database.Open(context.Background(), database.Config{Driver: "sqlite", DSN: dsn})
+	if err != nil {
+		t.Fatalf("database.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = dbStore.Close() })
+	const workerToken = "worker-usage-token"
+	if err := dbStore.PutAgent(state.AgentRecord{
+		WorkerID: "0001", Name: "Agent", TokenHash: auth.HashSessionToken(workerToken),
+	}); err != nil {
+		t.Fatalf("PutAgent: %v", err)
+	}
+	kv := newMemBackend()
+	backend, err := NewDBBackend(kv, dbStore, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}
+	srv, err := NewServer(cfg, backend, &fakePublisher{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	call := func(token string, body any) (*http.Response, []byte) {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequest(http.MethodPost, ts.URL+"/forgeagent.v1.WorkerService/ReportUsage", strings.NewReader(string(raw)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return resp, data
+	}
+	report := map[string]any{
+		"workerId": "0001", "project": "demo", "delivery": "d-1", "sessionId": "s-1",
+		"model": "agnes/agnes-2.0-flash", "inputTokens": 120, "outputTokens": 34, "durationMs": 1500,
+	}
+	resp, body := call(workerToken, report)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"recorded":true`) {
+		t.Fatalf("report usage = %d %s", resp.StatusCode, body)
+	}
+	// Retry with the same delivery updates in place.
+	report["inputTokens"] = 130
+	report["outputTokens"] = 40
+	resp, body = call(workerToken, report)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("retry report usage = %d %s", resp.StatusCode, body)
+	}
+	rows, err := dbStore.ListUsage(10)
+	if err != nil {
+		t.Fatalf("ListUsage: %v", err)
+	}
+	if len(rows) != 1 || rows[0].WorkerID != "0001" || rows[0].Project != "demo" || rows[0].Delivery != "d-1" ||
+		rows[0].SessionID != "s-1" || rows[0].Model != "agnes/agnes-2.0-flash" ||
+		rows[0].InputTokens != 130 || rows[0].OutputTokens != 40 || rows[0].DurationMS != 1500 {
+		t.Fatalf("usage rows = %+v", rows)
+	}
+	// Worker ID must match the token binding.
+	mismatch := map[string]any{"workerId": "0002", "project": "demo"}
+	if resp, body := call(workerToken, mismatch); resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), `"permission_denied"`) {
+		t.Fatalf("mismatch worker_id = %d %s", resp.StatusCode, body)
+	}
+	if resp, body := call("wrong-token", report); resp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), `"unauthenticated"`) {
+		t.Fatalf("bad token = %d %s", resp.StatusCode, body)
+	}
+	if resp, body := call(workerToken, map[string]any{"workerId": "0001"}); resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), `"invalid_argument"`) {
+		t.Fatalf("missing project = %d %s", resp.StatusCode, body)
 	}
 }

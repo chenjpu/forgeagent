@@ -39,6 +39,8 @@ const (
 	WorkerServiceUpdateWorkerSettingsProcedure = "/forgeagent.v1.WorkerService/UpdateWorkerSettings"
 	// WorkerServiceBootstrapProcedure is the procedure name of the WorkerService's Bootstrap RPC.
 	WorkerServiceBootstrapProcedure = "/forgeagent.v1.WorkerService/Bootstrap"
+	// WorkerServiceReportUsageProcedure is the procedure name of the WorkerService's ReportUsage RPC.
+	WorkerServiceReportUsageProcedure = "/forgeagent.v1.WorkerService/ReportUsage"
 	// AgentServiceListAgentsProcedure is the procedure name of the AgentService's ListAgents RPC.
 	AgentServiceListAgentsProcedure = "/forgeagent.v1.AgentService/ListAgents"
 	// AgentServiceCreateAgentProcedure is the procedure name of the AgentService's CreateAgent RPC.
@@ -90,6 +92,13 @@ var (
 			Procedure:  WorkerServiceBootstrapProcedure,
 		}
 	})
+	workerServiceReportUsageSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("WorkerService").Methods().ByName("ReportUsage"),
+			Procedure:  WorkerServiceReportUsageProcedure,
+		}
+	})
 )
 
 // WorkerServiceClient is a client for the forgeagent.v1.WorkerService service.
@@ -100,6 +109,9 @@ type WorkerServiceClient interface {
 	// Bootstrap exchanges a worker bearer token for the shared connection
 	// settings. It is publicly reachable and validates the token itself.
 	Bootstrap(context.Context, *v1.BootstrapRequest) (*v1.BootstrapResponse, error)
+	// ReportUsage records one completed model turn for usage/statistics. It is
+	// publicly reachable and validates the worker bearer token itself.
+	ReportUsage(context.Context, *v1.ReportUsageRequest) (*v1.ReportUsageResponse, error)
 }
 
 // NewWorkerServiceClient constructs a client for the forgeagent.v1.WorkerService service. Multiple
@@ -116,6 +128,9 @@ type WorkerServiceHandler interface {
 	// Bootstrap exchanges a worker bearer token for the shared connection
 	// settings. It is publicly reachable and validates the token itself.
 	Bootstrap(context.Context, *v1.BootstrapRequest) (*v1.BootstrapResponse, error)
+	// ReportUsage records one completed model turn for usage/statistics. It is
+	// publicly reachable and validates the worker bearer token itself.
+	ReportUsage(context.Context, *v1.ReportUsageRequest) (*v1.ReportUsageResponse, error)
 }
 
 // RegisterWorkerServiceHandler registers svc as the forgeagent.v1.WorkerService implementation on
@@ -127,6 +142,7 @@ func RegisterWorkerServiceHandler(server *connect.Server, svc WorkerServiceHandl
 		connect.Method{Spec: workerServiceDeleteWorkerSpec(), Handler: adapter.deleteWorker},
 		connect.Method{Spec: workerServiceUpdateWorkerSettingsSpec(), Handler: adapter.updateWorkerSettings},
 		connect.Method{Spec: workerServiceBootstrapSpec(), Handler: adapter.bootstrap},
+		connect.Method{Spec: workerServiceReportUsageSpec(), Handler: adapter.reportUsage},
 	)
 }
 
@@ -147,6 +163,10 @@ func (UnimplementedWorkerServiceHandler) UpdateWorkerSettings(context.Context, *
 
 func (UnimplementedWorkerServiceHandler) Bootstrap(context.Context, *v1.BootstrapRequest) (*v1.BootstrapResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.WorkerService.Bootstrap is not implemented")
+}
+
+func (UnimplementedWorkerServiceHandler) ReportUsage(context.Context, *v1.ReportUsageRequest) (*v1.ReportUsageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.WorkerService.ReportUsage is not implemented")
 }
 
 type workerServiceClient struct {
@@ -180,6 +200,14 @@ func (c *workerServiceClient) UpdateWorkerSettings(ctx context.Context, req *v1.
 func (c *workerServiceClient) Bootstrap(ctx context.Context, req *v1.BootstrapRequest) (*v1.BootstrapResponse, error) {
 	var res v1.BootstrapResponse
 	if err := c.client.CallUnary(ctx, workerServiceBootstrapSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workerServiceClient) ReportUsage(ctx context.Context, req *v1.ReportUsageRequest) (*v1.ReportUsageResponse, error) {
+	var res v1.ReportUsageResponse
+	if err := c.client.CallUnary(ctx, workerServiceReportUsageSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -229,6 +257,18 @@ func (h workerServiceHandler) bootstrap(ctx context.Context, _ connect.Spec, str
 		return err
 	}
 	res, err := h.svc.Bootstrap(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workerServiceHandler) reportUsage(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReportUsageRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReportUsage(ctx, &req)
 	if err != nil {
 		return err
 	}

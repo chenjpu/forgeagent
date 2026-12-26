@@ -233,6 +233,15 @@ func (b *DBBackend) AddAudit(actor, action, resource, detail string) error {
 	})
 }
 
+// RecordUsage persists a worker-reported per-turn usage record.
+func (b *DBBackend) RecordUsage(entry UsageEntry) error {
+	return b.db.AddUsage(database.UsageRecord{
+		Project: entry.Project, WorkerID: entry.WorkerID, Delivery: entry.Delivery,
+		SessionID: entry.SessionID, Model: entry.Model,
+		InputTokens: entry.InputTokens, OutputTokens: entry.OutputTokens, DurationMS: entry.DurationMS,
+	})
+}
+
 // DLQBackend delegation.
 func (b *DBBackend) ListDLQ(limit int) ([]state.DLQRecord, error) {
 	if d, ok := b.kv.(DLQBackend); ok {

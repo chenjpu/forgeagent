@@ -522,10 +522,38 @@ func (s *Store) ListAudit(limit int) ([]AuditRecord, error) {
 	return out, nil
 }
 
+// AddUsage persists one per-turn usage record. Reports are idempotent per
+// (worker_id, delivery): a retry updates the existing row instead of creating
+// a duplicate.
 func (s *Store) AddUsage(u UsageRecord) error {
+	ctx := context.Background()
+	if strings.TrimSpace(u.WorkerID) != "" && strings.TrimSpace(u.Delivery) != "" {
+		row, err := s.db.UsageRecords.Where(
+			ant.Eq(&UsageRecords.WorkerID, u.WorkerID),
+			ant.Eq(&UsageRecords.Delivery, u.Delivery),
+		).First(ctx)
+		if err == nil {
+			_, err = s.db.UsageRecords.Where(ant.Eq(&UsageRecords.ID, row.ID)).Update(ctx,
+				ant.Set(&UsageRecords.Project, u.Project),
+				ant.Set(&UsageRecords.SessionID, u.SessionID),
+				ant.Set(&UsageRecords.Model, u.Model),
+				ant.Set(&UsageRecords.InputTokens, u.InputTokens),
+				ant.Set(&UsageRecords.OutputTokens, u.OutputTokens),
+				ant.Set(&UsageRecords.DurationMS, u.DurationMS),
+				ant.Set(&UsageRecords.UpdatedAt, s.now()),
+			)
+			if err != nil {
+				return fmt.Errorf("update usage record: %w", err)
+			}
+			return nil
+		}
+		if !errors.Is(err, ant.ErrNotFound) {
+			return fmt.Errorf("lookup usage record: %w", err)
+		}
+	}
 	u.CreatedAt = s.now()
 	u.UpdatedAt = u.CreatedAt
-	if err := s.db.UsageRecords.Insert(context.Background(), &u); err != nil {
+	if err := s.db.UsageRecords.Insert(ctx, &u); err != nil {
 		return fmt.Errorf("insert usage record: %w", err)
 	}
 	return nil

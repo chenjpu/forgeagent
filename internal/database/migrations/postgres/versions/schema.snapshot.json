@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dialect": "postgres",
-  "latest": "0002_add_sessions",
+  "latest": "0003_add_usage_model",
   "tables": [
     {
       "name": "agent_records",
@@ -220,6 +220,10 @@
         },
         {
           "name": "session_id",
+          "type": "text"
+        },
+        {
+          "name": "model",
           "type": "text"
         },
         {

@@ -13,6 +13,9 @@ service WorkerService {
   // Bootstrap exchanges a worker bearer token for the shared connection
   // settings. It is publicly reachable and validates the token itself.
   rpc Bootstrap(BootstrapRequest) returns (BootstrapResponse);
+  // ReportUsage records one completed model turn for usage/statistics. It is
+  // publicly reachable and validates the worker bearer token itself.
+  rpc ReportUsage(ReportUsageRequest) returns (ReportUsageResponse);
 }
 
 // AgentService manages the worker registration registry and one-time worker
@@ -156,6 +159,25 @@ message BootstrapResponse {
   // nats_username is non-secret; NATS passwords must be supplied locally via
   // config/env and are never returned by Bootstrap.
   string nats_username = 11;
+}
+
+// ReportUsageRequest carries per-turn usage metrics reported by a registered
+// worker. The worker_id must match the bearer token's registered agent.
+message ReportUsageRequest {
+  string worker_id = 1;
+  string project = 2;
+  string delivery = 3;
+  string session_id = 4;
+  int64 input_tokens = 5;
+  int64 output_tokens = 6;
+  int64 duration_ms = 7;
+  string model = 8;
+}
+
+message ReportUsageResponse {
+  // recorded is true when a relational backend persisted the usage row;
+  // NATS-only deployments accept the report as a no-op with recorded=false.
+  bool recorded = 1;
 }
 
 // Agent is a registered worker identity and the single place where digital
