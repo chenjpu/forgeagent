@@ -1,0 +1,21 @@
+{
+  "control_url": "http://127.0.0.1:18788",
+  "worker_token_env": "FORGEAGENT_WORKER_TOKEN",
+  "worker_id": "worker-1",
+  "heartbeat_interval": "15s",
+  "state_store": "jetstream",
+  "reconcile_interval": "5m",
+  "reconcile_lookback": "24h",
+  "reconcile_on_start": false,
+  "workspace_root": "./var/workspaces",
+  "opencode": {
+    "url": "http://127.0.0.1:28894",
+    "agent": "general",
+    "wait_timeout": "10m"
+  },
+  "retry": {
+    "max_attempts": 3,
+    "backoff": "2s"
+  },
+  "projects": []
+}

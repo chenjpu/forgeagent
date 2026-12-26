@@ -24,7 +24,13 @@ import (
 
 // Config is the worker JSON configuration.
 type Config struct {
+	ControlURL        string          `json:"control_url,omitempty"`
+	WorkerToken       string          `json:"worker_token,omitempty"`
+	WorkerTokenEnv    string          `json:"worker_token_env,omitempty"`
 	NATSURL           string          `json:"nats_url"`
+	NATSUsername      string          `json:"nats_username,omitempty"`
+	NATSPassword      string          `json:"nats_password,omitempty"`
+	NATSPasswordEnv   string          `json:"nats_password_env,omitempty"`
 	KVPrefix          string          `json:"kv_prefix,omitempty"`
 	RelayURL          string          `json:"relay_url,omitempty"`
 	WorkerID          string          `json:"worker_id,omitempty"`
@@ -55,8 +61,40 @@ type Config struct {
 	maxDeliver        int
 	dlqTTL            time.Duration
 	sweepInterval     time.Duration
+	inflightTTL       time.Duration
 	stateStoreKind    string
 	workspaceRoot     string
+	workerToken       string
+	natsPassword      string
+}
+
+// WorkerTokenValue returns the resolved agent token. Callers must never log it.
+func (c *Config) WorkerTokenValue() string { return c.workerToken }
+
+// NATSUsernameValue returns the configured NATS username.
+func (c *Config) NATSUsernameValue() string { return strings.TrimSpace(c.NATSUsername) }
+
+// NATSPasswordValue returns the resolved NATS password. Never log it.
+func (c *Config) NATSPasswordValue() string { return c.natsPassword }
+
+// NATSURLDisplay returns the server list without userinfo for logs.
+func (c *Config) NATSURLDisplay() string { return settings.RedactNATSURL(c.NATSURL) }
+
+// IsRegistrationMode reports whether the worker bootstraps shared connection
+// settings from the control plane via control_url instead of a hand-written
+// local worker.json.
+func (c *Config) IsRegistrationMode() bool { return strings.TrimSpace(c.ControlURL) != "" }
+
+// LegacyCompatWarning returns a non-empty migration warning for hand-written
+// local configs that do not use the registered agent flow.
+func (c *Config) LegacyCompatWarning() string {
+	if c.IsRegistrationMode() {
+		return ""
+	}
+	if c.workerToken == "" {
+		return "legacy local worker.json mode (no control_url): heartbeats carry no worker token and will be rejected by relay; create an agent and use the exported registration config"
+	}
+	return "legacy local worker.json mode (no control_url): shared connection settings are local; create an agent and use the exported registration config"
 }
 
 // OpenCodeConfig configures the local/remote OpenCode v2 endpoint.
@@ -113,8 +151,14 @@ func (c *Config) EventStreamConfig() eventstream.Config {
 }
 
 // InflightTTL bounds the KV inflight journal (stream TTL plus one day of sweep
-// headroom so an expired event can still be moved into the DLQ).
-func (c *Config) InflightTTL() time.Duration { return c.eventTTL + 24*time.Hour }
+// headroom so an expired event can still be moved into the DLQ). A bootstrap
+// response from the control plane may override the computed default.
+func (c *Config) InflightTTL() time.Duration {
+	if c.inflightTTL > 0 {
+		return c.inflightTTL
+	}
+	return c.eventTTL + 24*time.Hour
+}
 
 // DLQRetention returns the KV TTL for dead-letter records.
 func (c *Config) DLQRetention() time.Duration { return c.dlqTTL }
@@ -259,6 +303,20 @@ func (c *Config) Validate() error {
 		c.NATSURL = "nats://127.0.0.1:4222"
 	}
 	c.NATSURL = strings.TrimSpace(c.NATSURL)
+	c.NATSUsername = strings.TrimSpace(c.NATSUsername)
+	c.NATSPasswordEnv = strings.TrimSpace(c.NATSPasswordEnv)
+	c.natsPassword = strings.TrimSpace(c.NATSPassword)
+	if c.NATSPasswordEnv != "" {
+		pw := os.Getenv(c.NATSPasswordEnv)
+		if pw == "" {
+			return fmt.Errorf("worker: env %s is empty", c.NATSPasswordEnv)
+		}
+		c.natsPassword = pw
+	} else if c.natsPassword == "" {
+		// Convention for exported worker packages: NATS auth password comes from
+		// FORGEAGENT_NATS_PASSWORD; absent on unauthenticated NATS clusters.
+		c.natsPassword = strings.TrimSpace(os.Getenv("FORGEAGENT_NATS_PASSWORD"))
+	}
 	c.KVPrefix = strings.TrimSpace(c.KVPrefix)
 	if c.KVPrefix == "" {
 		c.KVPrefix = "forgeagent"
@@ -272,6 +330,22 @@ func (c *Config) Validate() error {
 	}
 	if c.stateStoreKind != "jetstream" && c.stateStoreKind != "file" {
 		return fmt.Errorf("invalid state_store %q (want jetstream or file)", c.StateStore)
+	}
+	c.ControlURL = strings.TrimRight(strings.TrimSpace(c.ControlURL), "/")
+	if c.ControlURL != "" {
+		u, err := url.ParseRequestURI(c.ControlURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			return fmt.Errorf("invalid control_url %q", c.ControlURL)
+		}
+		if c.stateStoreKind == "file" {
+			return errors.New("state_store \"file\" is not supported with control_url (registration mode requires JetStream KV)")
+		}
+	}
+	if err := c.resolveWorkerToken(); err != nil {
+		return err
+	}
+	if c.IsRegistrationMode() && c.workerToken == "" {
+		return errors.New("control_url requires worker_token or worker_token_env")
 	}
 	if c.stateStoreKind == "file" && strings.TrimSpace(c.StateFile) == "" {
 		c.StateFile = "./var/worker-state.json"
@@ -379,7 +453,7 @@ func (c *Config) Validate() error {
 		c.retryBackoff = d
 	}
 
-	if len(c.Projects) == 0 {
+	if len(c.Projects) == 0 && !c.IsRegistrationMode() {
 		return errors.New("worker config needs at least one project")
 	}
 	seen := map[string]bool{}
@@ -387,6 +461,11 @@ func (c *Config) Validate() error {
 		p := &c.Projects[i]
 		p.ID = strings.TrimSpace(p.ID)
 		p.Repo = strings.TrimSpace(p.Repo)
+		provider, err := settings.NormalizeProvider(p.Provider)
+		if err != nil {
+			return fmt.Errorf("project %q: %w", p.ID, err)
+		}
+		p.Provider = provider
 		p.GiteaURL = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
 		p.BotUsername = strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
 		p.Agent = strings.TrimSpace(p.Agent)
@@ -459,35 +538,38 @@ func normalizeProjectWorkspace(p *ProjectConfig, workspaceRoot string, opencode 
 	return nil
 }
 
+// resolveWorkerToken resolves the worker agent token from worker_token_env
+// (preferred) or the literal worker_token. The token is never logged.
+func (c *Config) resolveWorkerToken() error {
+	c.WorkerToken = strings.TrimSpace(c.WorkerToken)
+	c.WorkerTokenEnv = strings.TrimSpace(c.WorkerTokenEnv)
+	c.workerToken = ""
+	if c.WorkerTokenEnv != "" {
+		token := strings.TrimSpace(os.Getenv(c.WorkerTokenEnv))
+		if token == "" {
+			return fmt.Errorf("worker_token_env: env %s is empty", c.WorkerTokenEnv)
+		}
+		c.workerToken = token
+		return nil
+	}
+	if c.WorkerToken != "" {
+		c.workerToken = c.WorkerToken
+	}
+	return nil
+}
+
 // resolveWorkerTokens resolves the Gitea credentials used by a worker. The
-// dedicated bot account credential (bot_token / bot_token_env) is preferred for
-// backend operations; legacy configs that only set token / token_env keep
-// working by falling back to the operator token.
+// dedicated bot account credential (bot_token) is preferred for backend
+// operations; legacy configs that only set token keep working by falling back
+// to the operator token.
 func resolveWorkerTokens(p *ProjectConfig) error {
 	p.Token = strings.TrimSpace(p.Token)
-	p.TokenEnv = strings.TrimSpace(p.TokenEnv)
 	p.BotToken = strings.TrimSpace(p.BotToken)
-	p.BotTokenEnv = strings.TrimSpace(p.BotTokenEnv)
-	hasBot := p.BotToken != "" || p.BotTokenEnv != ""
-	if p.BotTokenEnv != "" {
-		token := strings.TrimSpace(os.Getenv(p.BotTokenEnv))
-		if token == "" {
-			return fmt.Errorf("project %q: env %s is empty", p.ID, p.BotTokenEnv)
-		}
-		p.BotToken = token
-	}
-	if p.TokenEnv != "" {
-		token := strings.TrimSpace(os.Getenv(p.TokenEnv))
-		if token == "" && !hasBot {
-			return fmt.Errorf("project %q: env %s is empty", p.ID, p.TokenEnv)
-		}
-		p.Token = token
-	}
 	if p.BotToken == "" {
 		p.BotToken = p.Token
 	}
 	if p.BotToken == "" {
-		return fmt.Errorf("project %q: Gitea bot token is required (bot_token, bot_token_env, token or token_env)", p.ID)
+		return fmt.Errorf("project %q: Gitea bot token is required (bot_token or token)", p.ID)
 	}
 	return nil
 }

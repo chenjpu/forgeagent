@@ -39,6 +39,25 @@ func run(configPath string) error {
 	}
 	logger.Printf("worker: config=%s worker_id=%s identity_source=%s", configPath, cfg.WorkerID, identitySource)
 
+	if cfg.IsRegistrationMode() {
+		bootCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		info, err := worker.Bootstrap(bootCtx, cfg.ControlURL, cfg.WorkerID, cfg.WorkerTokenValue(), nil)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("worker bootstrap: %w", err)
+		}
+		if err := cfg.ApplyBootstrap(info); err != nil {
+			return fmt.Errorf("apply bootstrap settings: %w", err)
+		}
+		logger.Printf("worker: bootstrap control=%s nats_url=%s kv_prefix=%s relay_url=%s",
+			cfg.ControlURL, cfg.NATSURLDisplay(), cfg.KVPrefix, cfg.RelayURL)
+	} else if warning := cfg.LegacyCompatWarning(); warning != "" {
+		logger.Printf("worker: WARNING %s", warning)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	var (
 		store state.Store
 		kv    *state.KVStore
@@ -51,8 +70,8 @@ func run(configPath string) error {
 		}
 		store = state.NewFileStore(fs)
 	} else {
-		nc, err = nats.Connect(cfg.NATSURL,
-			nats.Name("forgeagent-worker-"+cfg.WorkerID),
+		natsOpts := []nats.Option{
+			nats.Name("forgeagent-worker-" + cfg.WorkerID),
 			nats.MaxReconnects(-1),
 			nats.ReconnectWait(time.Second),
 			nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
@@ -61,11 +80,15 @@ func run(configPath string) error {
 				}
 			}),
 			nats.ReconnectHandler(func(c *nats.Conn) {
-				logger.Printf("worker: nats reconnected: %s", c.ConnectedUrl())
+				logger.Printf("worker: nats reconnected: %s", settings.RedactNATSURL(c.ConnectedUrl()))
 			}),
-		)
+		}
+		if cfg.NATSUsernameValue() != "" {
+			natsOpts = append(natsOpts, nats.UserInfo(cfg.NATSUsernameValue(), cfg.NATSPasswordValue()))
+		}
+		nc, err = nats.Connect(cfg.NATSURL, natsOpts...)
 		if err != nil {
-			return fmt.Errorf("connect NATS %s: %w", cfg.NATSURL, err)
+			return fmt.Errorf("connect NATS %s: %w", cfg.NATSURLDisplay(), err)
 		}
 		defer nc.Close()
 		kv, err = state.OpenKV(nc, state.KVOptions{
@@ -87,8 +110,15 @@ func run(configPath string) error {
 	if nc != nil {
 		sup.SetNATSConn(nc)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	if kv != nil {
+		lease, err := worker.AcquireInstanceLease(kv, cfg.WorkerID)
+		if err != nil {
+			return fmt.Errorf("worker single-instance lock: %w", err)
+		}
+		defer lease.Release()
+		go lease.RunRenew(ctx, stop, logger.Printf)
+		logger.Printf("worker: single-instance lease acquired worker_id=%s", cfg.WorkerID)
+	}
 	if kv != nil {
 		go kv.RunEventSweeper(ctx, cfg.SweepPeriod(), logger.Printf)
 		if err := kv.WatchPlatformConfig(ctx, func(doc settings.Document) {

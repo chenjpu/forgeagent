@@ -92,7 +92,9 @@ func (s *Server) authenticate(r *http.Request) (auth.Principal, bool) {
 
 func isPublicConnectPath(path string) bool {
 	switch path {
-	case "/forgeagent.v1.AuthService/Login", "/forgeagent.v1.SystemService/Health":
+	case "/forgeagent.v1.AuthService/Login",
+		"/forgeagent.v1.SystemService/Health",
+		"/forgeagent.v1.WorkerService/Bootstrap":
 		return true
 	default:
 		return false

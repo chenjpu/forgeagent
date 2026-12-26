@@ -79,8 +79,11 @@ func TestNamingAndDefaults(t *testing.T) {
 	if got := StreamSubjectFilter("demo"); got != "evt.demo.>" {
 		t.Fatalf("StreamSubjectFilter = %q", got)
 	}
-	if got := EventSubjectFilter("demo", "proj", event.DomainPR); got != "evt.demo.gitea.proj.pr.>" {
+	if got := EventSubjectFilter("demo", event.ProviderGitea, "proj", event.DomainPR); got != "evt.demo.gitea.proj.pr.>" {
 		t.Fatalf("EventSubjectFilter = %q", got)
+	}
+	if got := EventSubjectFilter("demo", "", "proj", event.DomainPR); got != "evt.demo.gitea.proj.pr.>" {
+		t.Fatalf("EventSubjectFilter default provider = %q", got)
 	}
 	if got := ConsumerName("demo", "proj", event.DomainIssue); got != "event_demo_proj_issue" {
 		t.Fatalf("ConsumerName = %q", got)
@@ -156,15 +159,15 @@ func TestEnsureStreamAndConsumer(t *testing.T) {
 		t.Fatalf("stream short TTL = %s/%s", info.Config.MaxAge, info.Config.Duplicates)
 	}
 
-	name, filter, err := EnsureConsumer(js, cfg, "proj", event.DomainIssue)
+	name, filter, err := EnsureConsumer(js, cfg, event.ProviderGitea, "proj", event.DomainIssue)
 	if err != nil {
 		t.Fatalf("EnsureConsumer create: %v", err)
 	}
 	if name != ConsumerName(prefix, "proj", event.DomainIssue) ||
-		filter != EventSubjectFilter(prefix, "proj", event.DomainIssue) {
+		filter != EventSubjectFilter(prefix, event.ProviderGitea, "proj", event.DomainIssue) {
 		t.Fatalf("EnsureConsumer returned %q %q", name, filter)
 	}
-	if again, _, err := EnsureConsumer(js, cfg, "proj", event.DomainIssue); err != nil || again != name {
+	if again, _, err := EnsureConsumer(js, cfg, event.ProviderGitea, "proj", event.DomainIssue); err != nil || again != name {
 		t.Fatalf("EnsureConsumer idempotent = %q, %v", again, err)
 	}
 	cinfo, err := js.ConsumerInfo(stream, name)
@@ -180,7 +183,7 @@ func TestEnsureStreamAndConsumer(t *testing.T) {
 	// Updating retry settings updates the existing durable consumer.
 	cfg.AckWait = 750 * time.Millisecond
 	cfg.MaxDeliver = 7
-	if _, _, err := EnsureConsumer(js, cfg, "proj", event.DomainIssue); err != nil {
+	if _, _, err := EnsureConsumer(js, cfg, event.ProviderGitea, "proj", event.DomainIssue); err != nil {
 		t.Fatalf("EnsureConsumer update: %v", err)
 	}
 	cinfo, _ = js.ConsumerInfo(stream, name)
@@ -188,7 +191,7 @@ func TestEnsureStreamAndConsumer(t *testing.T) {
 		t.Fatalf("consumer after update = %+v", cinfo.Config)
 	}
 	// A second project gets its own consumer without touching the first.
-	prName, _, err := EnsureConsumer(js, cfg, "proj", event.DomainPR)
+	prName, _, err := EnsureConsumer(js, cfg, event.ProviderGitea, "proj", event.DomainPR)
 	if err != nil || prName == name {
 		t.Fatalf("second consumer = %q, %v", prName, err)
 	}
@@ -196,7 +199,7 @@ func TestEnsureStreamAndConsumer(t *testing.T) {
 	if err := EnsureStream(nil, cfg); err == nil {
 		t.Fatal("EnsureStream nil context should fail")
 	}
-	if _, _, err := EnsureConsumer(nil, cfg, "proj", event.DomainIssue); err == nil {
+	if _, _, err := EnsureConsumer(nil, cfg, event.ProviderGitea, "proj", event.DomainIssue); err == nil {
 		t.Fatal("EnsureConsumer nil context should fail")
 	}
 }

@@ -45,7 +45,7 @@ forgeagent-control
 | 契约生成 | `buf` + `protoc-gen-go` + `protoc-gen-connect-go` + `@bufbuild/protoc-gen-es` | `buf.yaml` / `buf.gen.yaml`；生成物提交 `gen/`、`web/src/gen/` |
 | 平台集成 | `internal/gitea` REST v1 客户端 | HMAC 验签、webhook 归一化、Issue/评论/diff、hook 管理、`CurrentUser` |
 | Agent 运行时 | OpenCode v2 HTTP 客户端 | 当前内置；可扩展 Codex/CLI/HTTP runtime（规划） |
-| 控制面认证 | 会话 token（KV sessions，7d）+ HTTP Basic Auth 兼容 | 首次启动从 `admin_user`/`admin_password(_env)` 创建默认 owner；`AuthService` Login/Logout/Me/ChangePassword；除 `/healthz`、登录与静态 SPA 外全部接口认证；未认证 Connect 返回 `unauthenticated` |
+| 控制面认证 | 会话 token（KV sessions，7d）+ HTTP Basic Auth 兼容 | 首次启动从 `admin_user`/`admin_password(_env)` 创建默认 owner；`AuthService` Login/Logout/Me/ChangePassword；除 `/healthz`、登录、`SystemService.Health`、`WorkerService.Bootstrap`（handler 内校验 worker bearer token）与静态 SPA 外全部接口认证；未认证 Connect 返回 `unauthenticated` |
 | 控制台 RBAC | owner / admin / operator / viewer | 用户存 `<prefix>_users`（bcrypt 哈希）；`UserService` 仅 owner 可管理；最后一个启用 owner 受保护；变更/禁用/改密吊销会话；旧 REST 同步校验角色 |
 | 日志 | `log` 标准库 | 内容脱敏，不输出 token/secret；后续可迁移 slog JSON |
 | 测试 | Go `testing` + 临时 `nats-server -js` 集成测试 | 无 `nats-server` 时相关测试显式 `t.Skip` |
@@ -53,11 +53,12 @@ forgeagent-control
 ### 2.1 控制面 API 约定
 
 - proto 包名 `forgeagent.v1`，按领域拆分：`system.proto`、`project.proto`、`delivery.proto`、`runtime.proto`。
-- 服务划分：`SystemService`（Health/Overview）、`ProjectService`（项目/规则/凭据/CheckBot）、`WebhookService`、`EventService`、`DLQService`、`WorkerService`、`StateService`、`ReplyService`。
+- 服务划分：`SystemService`（Health/Overview）、`ProjectService`（项目/规则/凭据/CheckBot）、`WebhookService`、`EventService`、`DLQService`、`WorkerService`（含公开 `Bootstrap`）、`AgentService`（owner/admin 管理 Agent 注册表与一次性 token）、`StateService`、`ReplyService`。
 - 错误统一映射为 Connect Code：`unauthenticated`、`invalid_argument`、`not_found`、`unavailable`、`deadline_exceeded`、`unimplemented`、`internal`；不向客户端返回驱动/上游原始错误或 secret。
 - 列表接口统一 `limit` 上限；后续数据量大时演进为 cursor/filter。
 - 新功能先改 proto 再实现 Go handler 与前端生成客户端；`buf breaking` 守住兼容性。业务 REST 不再新增；`/api/*` 旧路由保留兼容并逐步下线。
-- 凭据字段只写不读：proto 响应中 `token`/`bot_token`/`webhook_secret` 为空，只返回 `*_set` 与 env 名。
+- 上游平台：`Project.provider` 预留 Git 平台类型（默认 `gitea`，Forgejo 映射兼容），当前仅启用 Gitea 兼容实现；事件与 consumer filter 使用项目 provider，避免未来扩展时迁移数据。
+- 凭据字段只写不读：proto 响应中 `token`/`bot_token`/`webhook_secret` 为空，只返回 `*_set`；项目级 Gitea 凭据在线配置（`*_env` 已移除，proto 仅留 deprecated wire 占位且服务端忽略）；Agent 明文 token 仅供 worker `Bootstrap`/心跳，仅 `CreateAgent`/`RotateAgentToken` 响应一次性返回，列表只返回 `token_set` 与建议的 `worker_token_env`。
 
 ### 2.2 代码分层
 
@@ -72,10 +73,10 @@ internal/event/                事件模型、subject、校验
 internal/eventstream/          JetStream stream/consumer/Publisher/journal
 internal/gitea/                webhook 归一化、验签、REST client
 internal/opencode/             OpenCode runtime adapter 客户端
-internal/settings/             平台配置类型与触发规则归一化
+internal/settings/             共享平台配置类型（Project/Triggers/AgentSettings/Role）与归一化、角色→工具策略映射
 internal/relay/                webhook server、去重、KV 协调数据
 internal/worker/               supervisor、触发、prompt、心跳、reconcile、JS 消费
-internal/state/                Store、KV 11 桶、journal/DLQ/sweeper、用户/会话、平台配置/watch、文件 fallback
+internal/state/                Store、KV 12 桶、journal/DLQ/sweeper、用户/会话/Agent、平台配置/watch、文件 fallback
 internal/control/              控制面 Server、Connect handlers、兼容 REST、webhook/bot/重放/DLQ
 internal/scheduler/            单 key 串行调度 + 重试退避
 web/                           React 静态 SPA 控制台
@@ -86,7 +87,7 @@ docs/                          架构、流程、决策
 ## 3. 存储与 TTL 约定
 
 - 事件流 `FORGEAGENT_<prefix>_EVENTS`：`WorkQueuePolicy`、`MaxAge=event_ttl`（默认 24h）、`Duplicates=min(2m,event_ttl)`；Ack 后消息移除。
-- KV 11 桶（默认前缀 `forgeagent`）：`resources`/`pending`（无 TTL，必须显式清理/归档）、`deliveries`（默认 7d）、`workers`（7d）、`events`（默认 24h 观测缓存）、`replies`（默认 24h）、`config`（单 key）、`inflight`（`event_ttl + 24h`）、`dlq`（`dlq_ttl` 默认 7d）、`users`（无 TTL，bcrypt 哈希）、`sessions`（默认 7d，token SHA-256）。
+- KV 12 桶（默认前缀 `forgeagent`）：`resources`/`pending`（无 TTL，必须显式清理/归档）、`deliveries`（默认 7d）、`workers`（7d）、`events`（默认 24h 观测缓存）、`replies`（默认 24h）、`config`（单 key）、`inflight`（`event_ttl + 24h`）、`dlq`（`dlq_ttl` 默认 7d）、`users`（无 TTL，bcrypt 哈希）、`sessions`（默认 7d，token SHA-256）、`agents`（无 TTL，Agent 注册表，token 仅存 SHA-256 哈希，必须显式禁用/删除）。
 - Gitea 历史不复制进中间层；`events`/`replies` 不是权威记录，应作为可选短期观测缓存，容量敏感场景缩短 TTL 或外接日志/分析存储。
 - 变更 TTL/清理策略属于 L 级决策，需新增 decision 并补测试。
 
@@ -96,7 +97,7 @@ docs/                          架构、流程、决策
 |---|---|---|
 | 构建 | Vite 8 | `web/dist` 纯静态；开发端口 3000，预览 4173；代理 `/forgeagent.v1.*`、`/healthz` 到控制面 18788 |
 | UI | React 19 + TypeScript（strict）+ Ant Design 6 + `@ant-design/icons` | 组件与页面使用函数组件/hooks |
-| 路由 | React Router 8 | `/login`、`/`、`/projects`、`/deliveries`、`/sessions`、`/replies`、`/dlq`；页面 lazy/code-split |
+| 路由 | React Router 8 | `/login`、`/`、`/projects`、`/deliveries`、`/sessions`、`/replies`、`/dlq`、`/agents`、`/users`；页面 lazy/code-split |
 | 数据层 | TanStack Query 5 | 查询缓存/失效/刷新；不在组件间复制服务端状态 |
 | RPC | `@connectrpc/connect` + `@connectrpc/connect-web` + `@bufbuild/protobuf` | 使用 `src/gen/` 生成客户端；Basic Auth header 由 transport 统一注入 |
 | 文案/错误 | i18next + React i18next；`src/lib/errors.ts` | 全部用户文案在 `src/lib/i18n.ts`（zh-CN）；Connect 错误码集中映射，不回显服务端原文 |
@@ -104,15 +105,18 @@ docs/                          架构、流程、决策
 | 状态组件 | `PageLoading` / `PageError` / `EmptyState` / `AsyncView` | 页面统一使用，不复制加载/错误/空态 |
 
 - 认证与角色（决策 7）：启动时若用户桶为空，用配置 `admin_user` + `admin_password`/`admin_password_env` 创建默认 owner；已有用户时不重复创建。`AuthService.Login` 返回 bearer 会话 token（KV sessions 只存 SHA-256，TTL 7 天），`Logout`/`ChangePassword` 吊销会话；HTTP Basic Auth 对同一用户储兼容脚本调用。`UserService`（仅 owner）提供 List/Create/Update/Delete，密码 bcrypt 哈希且永不返回；禁用/改密/改角色吊销该用户全部会话；最后一个启用 owner 不能删除、禁用或降级。
+- Agent 注册与心跳鉴权（决策 12）：`AgentService` 仅 owner/admin 可管理；`<prefix>_agents` 无 TTL，token 仅存 SHA-256 哈希，明文仅在创建/轮换响应返回一次。`WorkerService.Bootstrap` 公开可达但自行校验 `Authorization: Bearer <token>` 与 `worker_id` 绑定，返回共享 NATS/KV/relay/事件流参数；relay 心跳同样强制校验 token（缺失/无效 401，禁用/worker_id 不匹配 403，轮换/删除后旧 token 立即失效，并清理 worker 心跳快照）。worker 配置 `control_url` + `worker_token_env`（优先）或 `worker_token` 进入注册模式，本地 `projects` 可为空；无 `control_url` 的旧手写配置保留本地兼容并输出警告。
+- Agent 集中配置与能力角色（决策 13）：负责项目、默认模型与能力角色（`viewer`/`committer`，`editor` 预留）统一在 Agent 创建/编辑（`AgentService.CreateAgent`/`UpdateAgent`）维护并投影到平台文档 `workers[worker_id]`，worker 本地不再配置这些字段，总览页只读展示。`viewer` 映射为 `read_only` 且关闭 publish；`committer` 映射为 `read_write` 且开启 publish（分支/PR，不自动合并）。保存/启用 Agent 时校验每个负责项目的 Gitea bot token 实际 `permissions`（viewer 需 pull，committer 需 push+pull，取交集）以及同项目启用 worker 角色一致性，失败返回 `failed_precondition`；删除 Agent 同步清理平台投影。`WorkerService.UpdateWorkerSettings` 仅保留兼容。
+- Worker 单实例保护（决策 14）：同一 `worker_id` 通过 `<prefix>_config` 桶 `lease.<worker_id>` key 抢占 30s TTL 租约（CAS，10s 续约），重复启动直接失败并提示持有主机/实例；续约丢失时取消 supervisor context。心跳收到 401/403 时 worker 自动优雅退出，避免禁用/轮换/删除后的旧实例继续消费事件；`state_store=file` 本地兼容模式无跨进程租约。
 - 目录：`src/pages`（路由页面）、`src/features`（业务 hooks/守卫）、`src/components`（通用组件）、`src/lib`（Auth/transport/clients/errors/i18n/viewState/redirect/queryClient）、`src/gen`（生成物，不手改）。
 - 不引入 Tailwind；样式集中 `src/styles.css` 与 Ant Design token。
 
 ## 5. 部署与配置
 
-- 配置：`relay.json` / `worker.json` / `control.json`；密钥只通过 env 引用（`*_env`）或外部注入，不入库。`control.json` 可选 `web_dir` 指向 `web/dist` 由控制面直接托管 React SPA；生产推荐 Nginx/对象存储托管静态文件并同源反代 `/forgeagent.v1.*` 与 `/healthz`。
+- 配置：`relay.json` / `worker.json` / `control.json`；项目级 Gitea 凭据只在线配置（`token`/`bot_token`/`webhook_secret`，存入内部 KV 平台配置，项目级 `*_env` 已移除）；进程级密钥（NATS 密码、admin 密码、worker token、OpenCode 密码）继续通过 env 引用注入。`control.json` 可选 `web_dir` 指向 `web/dist` 由控制面直接托管 React SPA；生产推荐 Nginx/对象存储托管静态文件并同源反代 `/forgeagent.v1.*` 与 `/healthz`。
 - 默认端口：relay `18787`，control `18788`，worker 无入站监听；NATS 默认 `nats://127.0.0.1:4222`。
-- 健康检查：`GET /healthz` 公开；其余控制面路径 Basic Auth；relay `/healthz` 返回 projects 数量与版本。
-- 凭据：控制面 `token`/`token_env` 管理 webhook；worker `bot_token`/`bot_token_env` 执行 Gitea 后端操作（缺省回退 operator token）；`bot_username` 用于防循环、分配/review 触发、prompt 身份，并自动作为 `@<bot_username>` 提及触发词。
+- 健康检查：`GET /healthz` 公开；控制面其余路径需要认证（静态 SPA、`AuthService.Login`、`SystemService.Health` 与 `WorkerService.Bootstrap` 除外；Bootstrap 自行校验 worker token）；relay `/healthz` 返回 projects 数量与版本。
+- 凭据：控制台↔Gitea API 的全局凭证来自进程环境变量 `GITEA_TOKEN`（项目页面不展示 Operator Token；保存项目时投影到内部 `token` 字段供 worker 回退）；项目页面只在线配置 `bot_token`（worker Gitea 后端操作，缺省回退 `token`）与 `webhook_secret`（webhook 签名校验）；Agent 注册 token 仅供 worker `Bootstrap` 与心跳鉴权，推荐通过 `worker_token_env` 引用，不入库/不走平台配置文档；`bot_username` 用于防循环、分配/review 触发、prompt 身份，并自动作为 `@<bot_username>` 提及触发词。
 - 工作区与工具权限（决策 8、9）：worker 配置 `workspace_root` 后按项目准备 git 工作区（`<workspace_root>/<workdir 或 project id>`，项目可配 `workdir` 覆盖；缺失 clone、存在 fetch；凭据经 git `GIT_CONFIG_*` 环境变量注入，不入 remote URL/日志），OpenCode 会话通过 `location.directory` 固定在项目工作区。每次会话权限以显式 `* * deny` 为底，再叠加 `tool_profile`（`deny_all`/`read_only`/`read_write`/`custom`）与显式 `permissions`（项目配置存在时整体覆盖 worker `opencode` 策略；否则继承 worker，再否则有工作区默认 `read_only`、无工作区 `deny_all`）。`read_only` 仅允许 `read`/`glob`/`grep` 并拒绝显式 allow `edit`/`shell`/`subagent` 等；`read_write` 额外开放 `edit`，`shell` 需显式命令白名单。仅支持 `allow`/`deny`（`ask` 对无人值守 worker 不可用），启用工作区且未显式配置 `external_directory` 时自动追加 `external_directory: * deny`。策略变化通过资源状态里的 `session_policy` 指纹触发下次触发时重建会话；git token 不进入会话 prompt/metadata。
 - 在线模型与 Worker 归属（决策 11）：平台配置 `Document.Workers[worker_id] = {projects, model}`（同一 KV 文档 CAS/watch）由控制台总览页 Worker 表格「编辑配置」经 `WorkerService.UpdateWorkerSettings`（admin）在线维护，`ListWorkersResponse.settings` 返回只读配置；`projects` 为空表示管理全部项目，否则 worker 只校验/订阅/准备列出的项目（`ApplyPlatform` 原子应用，热加载生效；relay/control 忽略该配置始终看到全部项目）。模型优先级 项目 `model`（proto `model=21`）> worker 在线 `model` > `opencode.model` > OpenCode agent 默认；由 `settings.NormalizeModel` 校验并经 `POST /api/session` 的 `model` 字段传入，纳入 `session_policy` 指纹触发会话重建。
 - 发布闭环（决策 10）：项目 `publish.enabled` 默认 `false`，显式开启且有效权限允许 `edit`（`read_write`/`custom`）时，每个资源使用 `<workspace_root>/.worktrees/<project>/<branch>` 的独立 git worktree 和确定性分支 `<branch_prefix><domain>-<number>`；Agent 回复后 worker 自动 commit、非强制 push、查找或创建 open PR（`FindOpenPullRequest`/`CreatePullRequest`），把 PR 链接追加到评论并记录 `Resource.branch`/`pull_request_url`。重试幂等（复用提交/分支/PR，不重复评论）；push/PR 失败返回错误进入重试/DLQ 且保留 worktree；永不自动合并或强推；token 仍只经 git 子进程环境注入。

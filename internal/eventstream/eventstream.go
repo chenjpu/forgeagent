@@ -74,9 +74,13 @@ func StreamSubjectFilter(prefix string) string {
 	return "evt." + NormalizePrefix(prefix) + ".>"
 }
 
-// EventSubjectFilter returns the wildcard subject for one project/domain.
-func EventSubjectFilter(prefix, project, domain string) string {
-	return fmt.Sprintf("evt.%s.%s.%s.%s.>", NormalizePrefix(prefix), event.ProviderGitea, project, domain)
+// EventSubjectFilter returns the wildcard subject for one provider/project/domain.
+func EventSubjectFilter(prefix, provider, project, domain string) string {
+	provider = strings.ToLower(strings.TrimSpace(provider))
+	if provider == "" {
+		provider = event.ProviderGitea
+	}
+	return fmt.Sprintf("evt.%s.%s.%s.%s.>", NormalizePrefix(prefix), provider, project, domain)
 }
 
 // ConsumerName returns the deterministic durable pull-consumer name for a
@@ -165,14 +169,14 @@ func duplicateWindow(eventTTL time.Duration) time.Duration {
 // EnsureConsumer creates the durable pull consumer for one project/domain when
 // missing, updates retry/ack settings when they differ, and returns its
 // durable name and filter subject.
-func EnsureConsumer(js nats.JetStreamContext, cfg Config, project, domain string) (name, filter string, err error) {
+func EnsureConsumer(js nats.JetStreamContext, cfg Config, provider, project, domain string) (name, filter string, err error) {
 	if js == nil {
 		return "", "", errors.New("jetstream context is nil")
 	}
 	cfg = cfg.normalized()
 	stream := StreamName(cfg.Prefix)
 	name = ConsumerName(cfg.Prefix, project, domain)
-	filter = EventSubjectFilter(cfg.Prefix, project, domain)
+	filter = EventSubjectFilter(cfg.Prefix, provider, project, domain)
 	if info, infoErr := js.ConsumerInfo(stream, name); infoErr == nil {
 		cur := info.Config
 		if cur.FilterSubject != filter || cur.AckWait != cfg.AckWait || cur.MaxDeliver != cfg.MaxDeliver {

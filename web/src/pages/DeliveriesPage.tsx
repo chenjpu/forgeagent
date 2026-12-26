@@ -1,4 +1,4 @@
-import { PlayCircleOutlined, ReloadOutlined } from "@ant-design/icons";
+import { PlayCircleOutlined } from "@ant-design/icons";
 import { App, Button, Card, Table, Tag } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,7 @@ import { AsyncView } from "../components/AsyncView";
 import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { eventClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
+import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import type { HookEvent } from "../gen/forgeagent/v1/delivery_pb";
 
 function statusColor(status: string): string {
@@ -25,6 +26,7 @@ export function DeliveriesPage() {
   const events = useQuery({
     queryKey: ["events"],
     queryFn: () => eventClient.listEvents({ limit: 200 }),
+    ...pollQuery(POLL_FAST_MS),
   });
   const replay = useMutation({
     mutationFn: (ev: HookEvent) =>
@@ -52,13 +54,6 @@ export function DeliveriesPage() {
           <h2>{t("deliveries.title")}</h2>
           <p className="page-subtitle">{t("deliveries.subtitle")}</p>
         </div>
-        <Button
-          icon={<ReloadOutlined />}
-          loading={events.isFetching}
-          onClick={() => void events.refetch()}
-        >
-          {t("common.refresh")}
-        </Button>
       </div>
       <Card>
         <AsyncView

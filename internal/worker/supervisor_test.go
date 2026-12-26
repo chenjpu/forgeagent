@@ -516,6 +516,7 @@ func newFixtureWithTokens(t *testing.T, operatorToken, botToken string) *fixture
 	o := newFakeOpenCode(t, "oc-password")
 	statePath := filepath.Join(t.TempDir(), "state", "worker-state.json")
 	raw := fmt.Sprintf(`{
+		"worker_id": "worker-1",
 		"nats_url": "nats://127.0.0.1:4222",
 		"state_file": %q,
 		"opencode": {"url": %q, "password": "oc-password", "agent": "general", "wait_timeout": "5s"},
@@ -629,9 +630,12 @@ func TestSupervisorIssueFlow(t *testing.T) {
 	if reply.User.Login != "botuser" || !strings.Contains(reply.Body, "assistant reply #1") {
 		t.Fatalf("unexpected reply: %+v", reply)
 	}
-	msgID := opencode.StableMessageID("gitea/demo/issue/7", "d-1")
-	if !strings.Contains(reply.Body, "<!-- forgeagent:v1 delivery=d-1 msg="+msgID+" -->") {
+	msgID := opencode.MessageIDForSession("gitea/demo/issue/7", "d-1", "ses_1")
+	if !strings.Contains(reply.Body, "<!-- forgeagent:v1 delivery=d-1 msg="+msgID+" worker_id=worker-1 -->") {
 		t.Fatalf("reply missing hidden marker: %q", reply.Body)
+	}
+	if !strings.HasPrefix(reply.Body, "> 🤖 虚拟员工：`worker-1`\n\n") {
+		t.Fatalf("reply missing virtual employee attribution: %q", reply.Body)
 	}
 
 	// 2. New human comment without mention: not triggered, nothing posted,
@@ -870,7 +874,7 @@ func TestSupervisorRetryAfterPostFailure(t *testing.T) {
 		t.Fatalf("sessions = %d, want 1", f.o.sessionCount())
 	}
 	ids := f.o.promptIDs("ses_1")
-	if len(ids) != 2 || ids[0] != ids[1] || ids[0] != opencode.StableMessageID("gitea/demo/issue/9", "r-1") {
+	if len(ids) != 2 || ids[0] != ids[1] || ids[0] != opencode.MessageIDForSession("gitea/demo/issue/9", "r-1", "ses_1") {
 		t.Fatalf("retry must reuse stable message id: %v", ids)
 	}
 
@@ -1343,6 +1347,57 @@ func TestSupervisorWorkspaceSessionAndPolicyChange(t *testing.T) {
 	rec, _ = f.resource("gitea/demo/issue/21")
 	if rec.SessionID != "ses_2" || rec.Deliveries != 2 {
 		t.Fatalf("state after policy change = %+v", rec)
+	}
+}
+
+func TestSupervisorAgentRoleMapsProjectPolicyAndPublish(t *testing.T) {
+	f := newFixture(t)
+	project := f.sup.cfg.Projects[0]
+	project.Workdir = t.TempDir()
+	project.ToolProfile = settings.ToolProfileReadWrite
+	project.Permissions = []settings.PermissionRule{
+		{Action: "edit", Resource: "*", Effect: "allow"},
+		{Action: "read", Resource: "*.env", Effect: "deny"},
+	}
+	project.Publish = settings.PublishConfig{Enabled: true, BranchPrefix: "bot/"}
+	doc := settings.Document{
+		Projects: []settings.Project{project},
+		Workers: map[string]settings.WorkerSettings{
+			f.sup.cfg.WorkerID: {Projects: []string{"demo"}, Role: settings.AgentRoleViewer},
+		},
+	}
+	if err := f.sup.ApplyPlatform(doc); err != nil {
+		t.Fatalf("ApplyPlatform viewer: %v", err)
+	}
+	viewer, _ := f.sup.project("demo")
+	if viewer == nil || viewer.ToolProfile != settings.ToolProfileReadOnly || viewer.Publish.Enabled {
+		t.Fatalf("viewer project = %+v", viewer)
+	}
+	for _, pair := range permissionPairs(f.sup.sessionPermissions(viewer, "/ws")) {
+		if pair[0] == "edit" && pair[2] == "allow" {
+			t.Fatalf("viewer session allowed edit: %+v", f.sup.sessionPermissions(viewer, "/ws"))
+		}
+	}
+	if len(viewer.Permissions) != 1 || viewer.Permissions[0].Effect != "deny" {
+		t.Fatalf("viewer permissions = %+v", viewer.Permissions)
+	}
+
+	doc.Workers[f.sup.cfg.WorkerID] = settings.WorkerSettings{Projects: []string{"demo"}, Role: settings.AgentRoleCommitter}
+	if err := f.sup.ApplyPlatform(doc); err != nil {
+		t.Fatalf("ApplyPlatform committer: %v", err)
+	}
+	committer, _ := f.sup.project("demo")
+	if committer == nil || committer.ToolProfile != settings.ToolProfileReadWrite || !committer.Publish.Enabled || committer.Publish.BranchPrefix != "bot/" {
+		t.Fatalf("committer project = %+v", committer)
+	}
+	foundEdit := false
+	for _, pair := range permissionPairs(f.sup.sessionPermissions(committer, "/ws")) {
+		if pair[0] == "edit" && pair[2] == "allow" {
+			foundEdit = true
+		}
+	}
+	if !foundEdit {
+		t.Fatalf("committer session lacks edit permission: %+v", f.sup.sessionPermissions(committer, "/ws"))
 	}
 }
 

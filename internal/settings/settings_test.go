@@ -6,6 +6,25 @@ import (
 	"testing"
 )
 
+func TestNormalizeProviderDefaultsAndCompatibility(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":          "gitea",
+		"  GITEA ":  "gitea",
+		"forgejo":   "gitea",
+		" ForgeJo ": "gitea",
+	} {
+		got, err := NormalizeProvider(raw)
+		if err != nil || got != want {
+			t.Fatalf("NormalizeProvider(%q) = %q, %v; want %q", raw, got, err, want)
+		}
+	}
+	for _, raw := range []string{"github", "gitlab", "bitbucket"} {
+		if _, err := NormalizeProvider(raw); err == nil {
+			t.Fatalf("NormalizeProvider(%q) should reject unsupported provider", raw)
+		}
+	}
+}
+
 func TestNormalizePermissionsPreservesOrderAndValidates(t *testing.T) {
 	in := []PermissionRule{
 		{Action: " * ", Resource: " * ", Effect: " DENY "},
@@ -143,6 +162,66 @@ func TestNormalizeModelAndWorkerIDs(t *testing.T) {
 	}
 	if got := doc.WorkerConfig("worker-2"); len(got.Projects) != 0 || got.Model != "" {
 		t.Fatalf("missing worker config = %+v", got)
+	}
+}
+
+func TestAgentSettingsRolesAndPolicyMapping(t *testing.T) {
+	if role, err := NormalizeAgentRole(""); err != nil || role != AgentRoleViewer {
+		t.Fatalf("empty role = %q, %v", role, err)
+	}
+	if role, err := NormalizeAgentRole(" COMMITTER "); err != nil || role != AgentRoleCommitter {
+		t.Fatalf("committer role = %q, %v", role, err)
+	}
+	if _, err := NormalizeAgentRole(AgentRoleEditor); err == nil {
+		t.Fatal("reserved editor role must be rejected")
+	}
+	if _, err := NormalizeAgentRole("root"); err == nil {
+		t.Fatal("unknown role must be rejected")
+	}
+	ws, err := NormalizeAgentSettings(AgentSettings{
+		Projects: []string{" demo ", "demo", ""}, Model: " agnes/m ", Role: "committer",
+	})
+	if err != nil || ws.Role != AgentRoleCommitter || len(ws.Projects) != 1 || ws.Model != "agnes/m" {
+		t.Fatalf("NormalizeAgentSettings = %+v err=%v", ws, err)
+	}
+
+	base := Project{
+		ID: "demo", ToolProfile: ToolProfileReadWrite,
+		Permissions: []PermissionRule{
+			{Action: "edit", Resource: "*", Effect: "allow"},
+			{Action: "shell", Resource: "git status *", Effect: "allow"},
+			{Action: "read", Resource: "*.env", Effect: "deny"},
+		},
+		Publish: PublishConfig{Enabled: true, BranchPrefix: "bot/"},
+	}
+	viewer, err := ApplyAgentRole(base, AgentRoleViewer)
+	if err != nil {
+		t.Fatalf("ApplyAgentRole viewer: %v", err)
+	}
+	if viewer.ToolProfile != ToolProfileReadOnly || viewer.Publish.Enabled {
+		t.Fatalf("viewer project = %+v", viewer)
+	}
+	for _, rule := range viewer.Permissions {
+		if rule.Effect == "allow" && (rule.Action == "edit" || rule.Action == "shell") {
+			t.Fatalf("viewer permissions retained blocked allow rule: %+v", viewer.Permissions)
+		}
+	}
+	if len(viewer.Permissions) != 1 || viewer.Permissions[0].Effect != "deny" {
+		t.Fatalf("viewer permissions = %+v", viewer.Permissions)
+	}
+
+	committer, err := ApplyAgentRole(base, AgentRoleCommitter)
+	if err != nil {
+		t.Fatalf("ApplyAgentRole committer: %v", err)
+	}
+	if committer.ToolProfile != ToolProfileReadWrite || !committer.Publish.Enabled || committer.Publish.BranchPrefix != "bot/" {
+		t.Fatalf("committer project = %+v", committer)
+	}
+	if len(committer.Permissions) != len(base.Permissions) {
+		t.Fatalf("committer permissions = %+v", committer.Permissions)
+	}
+	if _, err := ApplyAgentRole(base, AgentRoleEditor); err == nil {
+		t.Fatal("ApplyAgentRole editor must fail")
 	}
 }
 

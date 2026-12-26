@@ -36,7 +36,7 @@ func run(configPath string) error {
 	}
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
 
-	nc, err := nats.Connect(cfg.NATSURL,
+	natsOpts := []nats.Option{
 		nats.Name("forgeagent-relay"),
 		nats.MaxReconnects(-1),
 		nats.ReconnectWait(time.Second),
@@ -46,11 +46,15 @@ func run(configPath string) error {
 			}
 		}),
 		nats.ReconnectHandler(func(c *nats.Conn) {
-			logger.Printf("relay: nats reconnected: %s", c.ConnectedUrl())
+			logger.Printf("relay: nats reconnected: %s", settings.RedactNATSURL(c.ConnectedUrl()))
 		}),
-	)
+	}
+	if cfg.NATSUsernameValue() != "" {
+		natsOpts = append(natsOpts, nats.UserInfo(cfg.NATSUsernameValue(), cfg.NATSPasswordValue()))
+	}
+	nc, err := nats.Connect(cfg.NATSURL, natsOpts...)
 	if err != nil {
-		return fmt.Errorf("connect NATS %s: %w", cfg.NATSURL, err)
+		return fmt.Errorf("connect NATS %s: %w", cfg.NATSURLDisplay(), err)
 	}
 	defer nc.Close()
 
@@ -93,7 +97,7 @@ func run(configPath string) error {
 
 	errc := make(chan error, 1)
 	go func() { errc <- httpSrv.Serve(ln) }()
-	logger.Printf("relay: READY listen=%s nats=%s projects=%d", ln.Addr().String(), cfg.NATSURL, srv.ProjectCount())
+	logger.Printf("relay: READY listen=%s nats=%s projects=%d", ln.Addr().String(), cfg.NATSURLDisplay(), srv.ProjectCount())
 
 	select {
 	case <-ctx.Done():

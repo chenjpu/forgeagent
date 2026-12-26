@@ -6,7 +6,6 @@ package relay
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -20,19 +19,23 @@ import (
 
 // Config is the relay JSON configuration.
 type Config struct {
-	Listen         string          `json:"listen"`
-	NATSURL        string          `json:"nats_url"`
-	KVPrefix       string          `json:"kv_prefix,omitempty"`
-	DedupeTTL      string          `json:"dedupe_ttl,omitempty"`
-	PublishTimeout string          `json:"publish_timeout,omitempty"`
-	EventTTL       string          `json:"event_ttl,omitempty"`
-	AckWait        string          `json:"ack_wait,omitempty"`
-	MaxDeliver     int             `json:"max_deliver,omitempty"`
-	DLQTTL         string          `json:"dlq_ttl,omitempty"`
-	SweepInterval  string          `json:"sweep_interval,omitempty"`
-	Projects       []ProjectConfig `json:"projects"`
+	Listen          string          `json:"listen"`
+	NATSURL         string          `json:"nats_url"`
+	NATSUsername    string          `json:"nats_username,omitempty"`
+	NATSPassword    string          `json:"nats_password,omitempty"`
+	NATSPasswordEnv string          `json:"nats_password_env,omitempty"`
+	KVPrefix        string          `json:"kv_prefix,omitempty"`
+	DedupeTTL       string          `json:"dedupe_ttl,omitempty"`
+	PublishTimeout  string          `json:"publish_timeout,omitempty"`
+	EventTTL        string          `json:"event_ttl,omitempty"`
+	AckWait         string          `json:"ack_wait,omitempty"`
+	MaxDeliver      int             `json:"max_deliver,omitempty"`
+	DLQTTL          string          `json:"dlq_ttl,omitempty"`
+	SweepInterval   string          `json:"sweep_interval,omitempty"`
+	Projects        []ProjectConfig `json:"projects"`
 
 	dedupeTTL      time.Duration
+	natsPassword   string
 	publishTimeout time.Duration
 	eventTTL       time.Duration
 	ackWait        time.Duration
@@ -46,6 +49,15 @@ type ProjectConfig = settings.Project
 
 // DedupeWindow returns the effective dedupe window.
 func (c *Config) DedupeWindow() time.Duration { return c.dedupeTTL }
+
+// NATSUsernameValue returns the configured NATS username.
+func (c *Config) NATSUsernameValue() string { return strings.TrimSpace(c.NATSUsername) }
+
+// NATSPasswordValue returns the resolved NATS password. Never log it.
+func (c *Config) NATSPasswordValue() string { return c.natsPassword }
+
+// NATSURLDisplay returns the server list without userinfo for logs.
+func (c *Config) NATSURLDisplay() string { return settings.RedactNATSURL(c.NATSURL) }
 
 // PublishDeadline returns the effective NATS publish timeout.
 func (c *Config) PublishDeadline() time.Duration { return c.publishTimeout }
@@ -109,6 +121,16 @@ func (c *Config) validate() error {
 	if c.NATSURL == "" {
 		c.NATSURL = "nats://127.0.0.1:4222"
 	}
+	c.NATSUsername = strings.TrimSpace(c.NATSUsername)
+	c.NATSPasswordEnv = strings.TrimSpace(c.NATSPasswordEnv)
+	c.natsPassword = strings.TrimSpace(c.NATSPassword)
+	if c.NATSPasswordEnv != "" {
+		pw := os.Getenv(c.NATSPasswordEnv)
+		if pw == "" {
+			return fmt.Errorf("relay: env %s is empty", c.NATSPasswordEnv)
+		}
+		c.natsPassword = pw
+	}
 	c.KVPrefix = strings.TrimSpace(c.KVPrefix)
 	if c.KVPrefix == "" {
 		c.KVPrefix = "forgeagent"
@@ -147,13 +169,15 @@ func (c *Config) validate() error {
 	if c.sweepInterval, err = parsePositiveDuration("sweep_interval", c.SweepInterval, 30*time.Second); err != nil {
 		return err
 	}
-	if len(c.Projects) == 0 {
-		return errors.New("relay config needs at least one project")
-	}
 	seen := map[string]bool{}
 	for i := range c.Projects {
 		p := &c.Projects[i]
 		p.ID = strings.TrimSpace(p.ID)
+		provider, err := settings.NormalizeProvider(p.Provider)
+		if err != nil {
+			return fmt.Errorf("project %q: %w", p.ID, err)
+		}
+		p.Provider = provider
 		p.Repo = strings.TrimSpace(p.Repo)
 		p.GiteaURL = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
 		p.BotUsername = strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
@@ -173,16 +197,9 @@ func (c *Config) validate() error {
 				return fmt.Errorf("project %q has invalid gitea_url", p.ID)
 			}
 		}
-		if p.WebhookSecretEnv != "" {
-			secret := strings.TrimSpace(os.Getenv(p.WebhookSecretEnv))
-			if secret == "" {
-				return fmt.Errorf("project %q: env %s is empty", p.ID, p.WebhookSecretEnv)
-			}
-			p.WebhookSecret = secret
-		}
 		p.WebhookSecret = strings.TrimSpace(p.WebhookSecret)
 		if p.WebhookSecret == "" {
-			return fmt.Errorf("project %q: webhook secret is required (webhook_secret or webhook_secret_env)", p.ID)
+			return fmt.Errorf("project %q: webhook_secret is required", p.ID)
 		}
 	}
 	return nil

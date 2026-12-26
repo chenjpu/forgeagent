@@ -5,6 +5,7 @@ package settings
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -154,22 +155,24 @@ func validateGitBranchName(name string) error {
 	return nil
 }
 
-// Project binds one project to one Gitea repository, its credentials and its
-// trigger rules. Secrets in this struct are stored in the internal KV bucket
-// and must never be returned unmasked by the control API.
+// Project binds one project to one repository, its credentials and its trigger
+// rules. Secrets in this struct are stored in the internal KV bucket and must
+// never be returned unmasked by the control API.
 type Project struct {
-	ID               string `json:"id"`
-	Name             string `json:"name,omitempty"`
-	GiteaURL         string `json:"gitea_url"`
-	Repo             string `json:"repo"`
-	BotUsername      string `json:"bot_username,omitempty"`
-	Token            string `json:"token,omitempty"`
-	TokenEnv         string `json:"token_env,omitempty"`
-	BotToken         string `json:"bot_token,omitempty"`
-	BotTokenEnv      string `json:"bot_token_env,omitempty"`
-	WebhookSecret    string `json:"webhook_secret,omitempty"`
-	WebhookSecretEnv string `json:"webhook_secret_env,omitempty"`
-	Agent            string `json:"agent,omitempty"`
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+	// Provider identifies the upstream Git platform (empty defaults to gitea;
+	// Forgejo is supported via the Gitea-compatible adapter).
+	Provider string `json:"provider,omitempty"`
+	// GiteaURL is the repository platform base URL (kept as gitea_url for
+	// backward compatibility).
+	GiteaURL      string `json:"gitea_url"`
+	Repo          string `json:"repo"`
+	BotUsername   string `json:"bot_username,omitempty"`
+	Token         string `json:"token,omitempty"`
+	BotToken      string `json:"bot_token,omitempty"`
+	WebhookSecret string `json:"webhook_secret,omitempty"`
+	Agent         string `json:"agent,omitempty"`
 	// Workdir overrides the project workspace checkout directory. A relative
 	// path is resolved against the worker's workspace_root (default: project
 	// id); an absolute path is used as-is.
@@ -190,6 +193,19 @@ type Project struct {
 	// Publish enables the optional commit/push/PR workflow for workspace edits.
 	Publish  PublishConfig `json:"publish,omitempty"`
 	Triggers Triggers      `json:"triggers"`
+}
+
+// NormalizeProvider validates and normalizes the upstream Git platform type.
+// Empty defaults to "gitea" so existing project documents need no migration;
+// only the Gitea-compatible adapter (covering Gitea and Forgejo) is enabled.
+func NormalizeProvider(raw string) (string, error) {
+	p := strings.ToLower(strings.TrimSpace(raw))
+	switch p {
+	case "", "gitea", "forgejo":
+		return "gitea", nil
+	default:
+		return "", fmt.Errorf("unsupported git provider %q (supported: gitea/forgejo)", raw)
+	}
 }
 
 // NormalizeModel trims and validates an OpenCode model reference in
@@ -214,13 +230,42 @@ func NormalizeModel(raw string) (string, error) {
 	return s, nil
 }
 
-// WorkerSettings is online per-worker configuration stored in the platform
-// document under "workers". Projects empty means the worker manages every
-// configured project; Model is the worker's default OpenCode model (project
-// model still takes precedence).
-type WorkerSettings struct {
+// Agent capability roles. viewer is read-only and never publishes; committer
+// may edit files and publish a branch/PR (never auto-merged). editor is
+// reserved for a future broader capability and is not selectable yet.
+const (
+	AgentRoleViewer    = "viewer"
+	AgentRoleCommitter = "committer"
+	AgentRoleEditor    = "editor"
+)
+
+// AgentSettings owns the platform-managed behavior of a digital employee:
+// managed projects (empty = all configured projects), default OpenCode model
+// and capability role.
+type AgentSettings struct {
 	Projects []string `json:"projects,omitempty"`
 	Model    string   `json:"model,omitempty"`
+	Role     string   `json:"role,omitempty"`
+}
+
+// WorkerSettings is kept as a compatibility alias for the platform document's
+// "workers" runtime projection; new configuration is maintained on Agent.
+type WorkerSettings = AgentSettings
+
+// NormalizeAgentRole validates and normalizes a capability role. Empty defaults
+// to viewer so legacy/missing settings remain least-privileged.
+func NormalizeAgentRole(raw string) (string, error) {
+	role := strings.ToLower(strings.TrimSpace(raw))
+	switch role {
+	case "", AgentRoleViewer:
+		return AgentRoleViewer, nil
+	case AgentRoleCommitter:
+		return AgentRoleCommitter, nil
+	case AgentRoleEditor:
+		return "", errors.New("agent role \"editor\" is reserved and not enabled yet")
+	default:
+		return "", fmt.Errorf("invalid agent role %q (want viewer or committer)", raw)
+	}
 }
 
 // NormalizeWorkerID trims and validates a worker id key.
@@ -240,11 +285,15 @@ func NormalizeWorkerID(raw string) (string, error) {
 	return id, nil
 }
 
-// NormalizeWorkerSettings trims, deduplicates and validates worker settings.
-func NormalizeWorkerSettings(ws WorkerSettings) (WorkerSettings, error) {
+// NormalizeAgentSettings trims, deduplicates and validates agent settings.
+func NormalizeAgentSettings(ws AgentSettings) (AgentSettings, error) {
 	model, err := NormalizeModel(ws.Model)
 	if err != nil {
-		return WorkerSettings{}, err
+		return AgentSettings{}, err
+	}
+	role, err := NormalizeAgentRole(ws.Role)
+	if err != nil {
+		return AgentSettings{}, err
 	}
 	seen := map[string]bool{}
 	var projects []string
@@ -254,7 +303,7 @@ func NormalizeWorkerSettings(ws WorkerSettings) (WorkerSettings, error) {
 			continue
 		}
 		if !event.ValidProject(id) {
-			return WorkerSettings{}, fmt.Errorf("invalid project id %q", id)
+			return AgentSettings{}, fmt.Errorf("invalid project id %q", id)
 		}
 		if seen[id] {
 			continue
@@ -262,10 +311,49 @@ func NormalizeWorkerSettings(ws WorkerSettings) (WorkerSettings, error) {
 		seen[id] = true
 		projects = append(projects, id)
 		if len(projects) > 64 {
-			return WorkerSettings{}, errors.New("too many worker projects (max 64)")
+			return AgentSettings{}, errors.New("too many worker projects (max 64)")
 		}
 	}
-	return WorkerSettings{Projects: projects, Model: model}, nil
+	return AgentSettings{Projects: projects, Model: model, Role: role}, nil
+}
+
+// NormalizeWorkerSettings is the compatibility entry point for the platform
+// document's workers projection.
+func NormalizeWorkerSettings(ws WorkerSettings) (WorkerSettings, error) {
+	return NormalizeAgentSettings(ws)
+}
+
+// ApplyAgentRole maps an agent capability role onto the existing project tool
+// profile / permissions / publish fields. viewer becomes read_only and never
+// publishes; committer is read_write with publish enabled (branch/PR only,
+// never auto-merge). Explicit deny rules from the project are preserved.
+func ApplyAgentRole(project Project, rawRole string) (Project, error) {
+	role, err := NormalizeAgentRole(rawRole)
+	if err != nil {
+		return project, err
+	}
+	switch role {
+	case AgentRoleViewer:
+		project.ToolProfile = ToolProfileReadOnly
+		filtered := make([]PermissionRule, 0, len(project.Permissions))
+		for _, rule := range project.Permissions {
+			if rule.Effect == "allow" && readOnlyBlockedAllowActions[strings.ToLower(rule.Action)] {
+				continue
+			}
+			filtered = append(filtered, rule)
+		}
+		project.Permissions = filtered
+		project.Publish.Enabled = false
+	case AgentRoleCommitter:
+		project.ToolProfile = ToolProfileReadWrite
+		publish, err := NormalizePublishConfig(project.Publish)
+		if err != nil {
+			return project, err
+		}
+		publish.Enabled = true
+		project.Publish = publish
+	}
+	return project, nil
 }
 
 // WorkerConfig returns the online settings for workerID (zero value when the
@@ -328,6 +416,26 @@ func ValidateWorkdir(raw string) error {
 		return fmt.Errorf("invalid workdir %q", raw)
 	}
 	return nil
+}
+
+// RedactNATSURL strips credentials from comma-separated NATS server URLs so
+// logs and non-secret responses never expose userinfo.
+func RedactNATSURL(raw string) string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" {
+			continue
+		}
+		u, err := url.Parse(trimmed)
+		if err == nil && u.User != nil {
+			u.User = nil
+			trimmed = u.String()
+		}
+		out = append(out, trimmed)
+	}
+	return strings.Join(out, ",")
 }
 
 // Document is the single platform configuration object persisted in KV under

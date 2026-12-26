@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSessionFlowAgainstFakeServer(t *testing.T) {
@@ -188,6 +189,31 @@ func TestStableMessageID(t *testing.T) {
 	c := StableMessageID("gitea/demo/issue/1", "d2")
 	if a != b || a == c || !strings.HasPrefix(a, "msg_") {
 		t.Fatalf("unexpected ids: %s %s %s", a, b, c)
+	}
+	s1 := MessageIDForSession("gitea/demo/issue/1", "d1", "ses_a")
+	s1Again := MessageIDForSession("gitea/demo/issue/1", "d1", "ses_a")
+	s2 := MessageIDForSession("gitea/demo/issue/1", "d1", "ses_b")
+	if s1 != s1Again || s1 == s2 || !strings.HasPrefix(s1, "msg_") {
+		t.Fatalf("unexpected session ids: %s %s %s", s1, s1Again, s2)
+	}
+}
+
+func TestWaitUsesLongLivedTransport(t *testing.T) {
+	c := NewClient("http://127.0.0.1:1", "", "general")
+	normal := c.http.Transport.(*http.Transport)
+	wait := c.waitHTTP.Transport.(*http.Transport)
+	if normal.ResponseHeaderTimeout != 30*time.Second {
+		t.Fatalf("normal ResponseHeaderTimeout = %s", normal.ResponseHeaderTimeout)
+	}
+	if wait.ResponseHeaderTimeout != 0 {
+		t.Fatalf("wait ResponseHeaderTimeout = %s, want 0", wait.ResponseHeaderTimeout)
+	}
+}
+
+func TestIsConflict(t *testing.T) {
+	err := &HTTPError{Method: http.MethodPost, Path: "/prompt", Status: http.StatusConflict}
+	if !IsConflict(err) || IsNotFound(err) {
+		t.Fatalf("IsConflict=%v IsNotFound=%v", IsConflict(err), IsNotFound(err))
 	}
 }
 

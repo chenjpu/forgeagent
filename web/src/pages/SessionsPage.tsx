@@ -1,4 +1,4 @@
-import { ReloadOutlined, UndoOutlined } from "@ant-design/icons";
+import { UndoOutlined } from "@ant-design/icons";
 import { App, Button, Card, Table, Tag } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,7 @@ import { AsyncView } from "../components/AsyncView";
 import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { stateClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
+import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import type { Pending, Resource } from "../gen/forgeagent/v1/runtime_pb";
 
 export function SessionsPage() {
@@ -19,6 +20,7 @@ export function SessionsPage() {
   const state = useQuery({
     queryKey: ["state"],
     queryFn: () => stateClient.getState({}),
+    ...pollQuery(POLL_FAST_MS),
   });
   const resetSession = useMutation({
     mutationFn: (key: string) => stateClient.resetSession({ key }),
@@ -45,13 +47,6 @@ export function SessionsPage() {
           <h2>{t("sessions.title")}</h2>
           <p className="page-subtitle">{t("sessions.subtitle")}</p>
         </div>
-        <Button
-          icon={<ReloadOutlined />}
-          loading={state.isFetching}
-          onClick={() => void state.refetch()}
-        >
-          {t("common.refresh")}
-        </Button>
       </div>
 
       <AsyncView query={state} isEmpty={() => false} onRetry={() => void state.refetch()} retrying={state.isFetching}>

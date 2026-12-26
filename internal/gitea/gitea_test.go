@@ -212,7 +212,10 @@ func TestClientRepositoryAndPullRequests(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/o/r":
-			_ = json.NewEncoder(w).Encode(map[string]any{"id": 1, "full_name": "o/r", "default_branch": "main"})
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": 1, "full_name": "o/r", "default_branch": "main",
+				"permissions": map[string]any{"admin": false, "push": true, "pull": true},
+			})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/o/r/pulls":
 			_ = json.NewEncoder(w).Encode([]map[string]any{
 				{"number": 3, "state": "open", "head": map[string]any{"ref": "other"}, "base": map[string]any{"ref": "main"}},
@@ -236,7 +239,7 @@ func TestClientRepositoryAndPullRequests(t *testing.T) {
 	}
 	ctx := context.Background()
 	repo, err := c.GetRepository(ctx)
-	if err != nil || repo.DefaultBranch != "main" {
+	if err != nil || repo.DefaultBranch != "main" || !repo.Permissions.Push || !repo.Permissions.Pull || repo.Permissions.Admin {
 		t.Fatalf("GetRepository = %+v, %v", repo, err)
 	}
 	existing, err := c.FindOpenPullRequest(ctx, "forgeagent/issue-7", "main")

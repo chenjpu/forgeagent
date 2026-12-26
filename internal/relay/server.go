@@ -9,15 +9,16 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/chenjpu/forgeagent/internal/auth"
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
+	"github.com/chenjpu/forgeagent/internal/settings"
 	"github.com/chenjpu/forgeagent/internal/state"
 	"github.com/chenjpu/forgeagent/internal/version"
 )
@@ -92,16 +93,20 @@ func (s *Server) projectCount() int {
 }
 
 // ApplyProjects atomically replaces the active project map. It is used at
-// startup and by the KV config watcher for hot reloads.
+// startup and by the KV config watcher for hot reloads. Invalid projects are
+// skipped (and logged) instead of rejecting the whole set, so one incomplete
+// project cannot take webhook ingress offline for every other project.
 func (s *Server) ApplyProjects(projects []ProjectConfig) error {
 	next := make(map[string]*ProjectConfig, len(projects))
 	for i := range projects {
 		p := projects[i]
 		if err := validateProject(&p); err != nil {
-			return err
+			s.logf("relay: skipping invalid project %q: %v", p.ID, err)
+			continue
 		}
 		if _, dup := next[p.ID]; dup {
-			return fmt.Errorf("duplicate project id %q", p.ID)
+			s.logf("relay: skipping duplicate project %q", p.ID)
+			continue
 		}
 		cp := p
 		next[p.ID] = &cp
@@ -120,6 +125,11 @@ func validateProject(p *ProjectConfig) error {
 	if !event.ValidProject(p.ID) {
 		return fmt.Errorf("invalid project id %q", p.ID)
 	}
+	provider, err := settings.NormalizeProvider(p.Provider)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	p.Provider = provider
 	if _, _, err := event.OwnerRepo(p.Repo); err != nil {
 		return fmt.Errorf("project %q: %w", p.ID, err)
 	}
@@ -131,16 +141,9 @@ func validateProject(p *ProjectConfig) error {
 	} else {
 		return fmt.Errorf("project %q: gitea_url is required", p.ID)
 	}
-	if p.WebhookSecretEnv != "" {
-		secret := strings.TrimSpace(os.Getenv(p.WebhookSecretEnv))
-		if secret == "" {
-			return fmt.Errorf("project %q: env %s is empty", p.ID, p.WebhookSecretEnv)
-		}
-		p.WebhookSecret = secret
-	}
 	p.WebhookSecret = strings.TrimSpace(p.WebhookSecret)
 	if p.WebhookSecret == "" {
-		return fmt.Errorf("project %q: webhook secret is required (webhook_secret or webhook_secret_env)", p.ID)
+		return fmt.Errorf("project %q: webhook_secret is required", p.ID)
 	}
 	return nil
 }
@@ -283,6 +286,27 @@ func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
+	// Authenticate the worker before reading its payload. Missing/unknown
+	// tokens are 401; disabled tokens and worker_id mismatches are 403.
+	token := auth.BearerToken(r.Header.Get("Authorization"))
+	if token == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "worker token required"})
+		return
+	}
+	agent, found, err := s.coord.GetAgentByTokenHash(auth.HashSessionToken(token))
+	if err != nil {
+		s.logf("relay: lookup worker token failed: %v", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "failed to verify worker token"})
+		return
+	}
+	if !found {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid worker token"})
+		return
+	}
+	if agent.Disabled {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "worker token is disabled"})
+		return
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 512<<10))
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read body"})
@@ -296,6 +320,10 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	hb.WorkerID = strings.TrimSpace(hb.WorkerID)
 	if hb.WorkerID == "" || len(hb.WorkerID) > 128 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "worker_id is required"})
+		return
+	}
+	if hb.WorkerID != agent.WorkerID {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "worker_id does not match token"})
 		return
 	}
 	if hb.IntervalSeconds <= 0 {

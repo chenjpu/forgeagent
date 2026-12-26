@@ -5,12 +5,11 @@ import {
   InboxOutlined,
   LogoutOutlined,
   ProjectOutlined,
-  ReloadOutlined,
+  RobotOutlined,
   TeamOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import { Button, Layout, Menu, Space, Tag, Typography } from "antd";
-import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Outlet, useLocation, useNavigate } from "react-router";
 
@@ -22,10 +21,8 @@ export function AppLayout() {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const me = useMe();
   const logout = useLogout();
-  const fetching = useIsFetching();
   const user = me.data?.user;
 
   const items = [
@@ -35,6 +32,9 @@ export function AppLayout() {
     { key: "/sessions", icon: <InboxOutlined />, label: t("nav.sessions") },
     { key: "/replies", icon: <CommentOutlined />, label: t("nav.replies") },
     { key: "/dlq", icon: <BugOutlined />, label: t("nav.dlq") },
+    ...(user?.role === "owner" || user?.role === "admin"
+      ? [{ key: "/agents", icon: <RobotOutlined />, label: t("nav.agents") }]
+      : []),
     ...(user?.role === "owner"
       ? [{ key: "/users", icon: <TeamOutlined />, label: t("nav.users") }]
       : []),
@@ -64,13 +64,6 @@ export function AppLayout() {
               <Tag color="blue">{t(`roles.${user.role}`, { defaultValue: user.role })}</Tag>
             </Space>
           ) : null}
-          <Button
-            icon={<ReloadOutlined />}
-            loading={fetching > 0}
-            onClick={() => void queryClient.invalidateQueries()}
-          >
-            {t("nav.refresh")}
-          </Button>
           <Button
             icon={<LogoutOutlined />}
             loading={logout.isPending}

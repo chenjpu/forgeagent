@@ -165,6 +165,13 @@ func (s *Supervisor) applyProjects(projects []settings.Project, wsUpdate *settin
 		if !workerManagesProject(p.ID, ws) {
 			continue
 		}
+		if wsUpdate != nil || ws.Role != "" {
+			var err error
+			p, err = settings.ApplyAgentRole(p, ws.Role)
+			if err != nil {
+				return fmt.Errorf("project %q: %w", p.ID, err)
+			}
+		}
 		if err := validateWorkerProject(&p, s.cfg.WorkspaceRootPath(), s.cfg.OpenCode); err != nil {
 			return err
 		}
@@ -209,6 +216,11 @@ func (s *Supervisor) applyProjects(projects []settings.Project, wsUpdate *settin
 func validateWorkerProject(p *ProjectConfig, workspaceRoot string, opencode OpenCodeConfig) error {
 	p.ID = strings.TrimSpace(p.ID)
 	p.Name = strings.TrimSpace(p.Name)
+	provider, err := settings.NormalizeProvider(p.Provider)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	p.Provider = provider
 	p.GiteaURL = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
 	p.Repo = strings.TrimSpace(p.Repo)
 	p.BotUsername = strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
@@ -296,7 +308,7 @@ func (s *Supervisor) syncSubscriptions() error {
 			if _, ok := s.subs[key]; ok {
 				continue
 			}
-			consumer, filter, err := eventstream.EnsureConsumer(s.js, cfg, id, domain)
+			consumer, filter, err := eventstream.EnsureConsumer(s.js, cfg, desired[id].Provider, id, domain)
 			if err != nil {
 				return fmt.Errorf("ensure event consumer project=%s domain=%s: %w", id, domain, err)
 			}
@@ -378,8 +390,8 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	nc := s.nc
 	if nc == nil {
 		var err error
-		nc, err = nats.Connect(s.cfg.NATSURL,
-			nats.Name("forgeagent-worker-"+s.cfg.WorkerID),
+		natsOpts := []nats.Option{
+			nats.Name("forgeagent-worker-" + s.cfg.WorkerID),
 			nats.MaxReconnects(-1),
 			nats.ReconnectWait(time.Second),
 			nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
@@ -388,11 +400,15 @@ func (s *Supervisor) Run(ctx context.Context) error {
 				}
 			}),
 			nats.ReconnectHandler(func(c *nats.Conn) {
-				s.logf("worker: nats reconnected: %s", c.ConnectedUrl())
+				s.logf("worker: nats reconnected: %s", settings.RedactNATSURL(c.ConnectedUrl()))
 			}),
-		)
+		}
+		if s.cfg.NATSUsernameValue() != "" {
+			natsOpts = append(natsOpts, nats.UserInfo(s.cfg.NATSUsernameValue(), s.cfg.NATSPasswordValue()))
+		}
+		nc, err = nats.Connect(s.cfg.NATSURL, natsOpts...)
 		if err != nil {
-			return fmt.Errorf("connect NATS %s: %w", s.cfg.NATSURL, err)
+			return fmt.Errorf("connect NATS %s: %w", s.cfg.NATSURLDisplay(), err)
 		}
 		s.nc = nc
 		s.ownsConn = true
@@ -423,7 +439,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			s.heartbeatLoop(runCtx)
+			s.heartbeatLoop(runCtx, cancel)
 		}()
 	}
 	wg.Add(1)
@@ -787,8 +803,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 		rec.SessionID = ""
 		fresh = true
 	}
-	msgID := opencode.StableMessageID(b.Key(), b.Delivery)
-
+	var msgID string
 	var reply string
 	for attempt := 0; ; attempt++ {
 		if sessionID == "" {
@@ -822,6 +837,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 			s.logf("worker: opencode session created key=%s session=%s workspace=%s fresh=%t", b.Key(), sessionID, wsDir, fresh)
 		}
 
+		msgID = opencode.MessageIDForSession(b.Key(), b.Delivery, sessionID)
 		prompt := buildPrompt(promptInput{
 			Project: project, Event: b, Issue: res.issue, PR: res.pr, Comments: res.comments,
 			Decision: decision, Diff: res.diff, Fresh: fresh, BotUsername: project.BotUsername,
@@ -861,11 +877,10 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 			rec.PullRequestURL = pub.PullRequestURL
 		}
 	}
-	marker := fmt.Sprintf(replyMarkerFmt, b.Delivery, msgID)
 	if hasCommentWithDelivery(res.comments, b.Delivery) {
 		s.logf("worker: reply already posted key=%s delivery=%s; skipping duplicate", b.Key(), b.Delivery)
 	} else {
-		body := reply + marker
+		body := buildReplyBody(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, msgID)
 		if _, err := gc.CreateComment(ctx, b.Number, body); err != nil {
 			return fmt.Errorf("post gitea comment: %w", err)
 		}
@@ -946,7 +961,13 @@ func (s *Supervisor) promptOpenCode(ctx context.Context, sessionID, msgID, promp
 	waitCtx, cancel := context.WithTimeout(ctx, s.cfg.WaitTimeout())
 	defer cancel()
 	if err := s.oc.SendPrompt(waitCtx, sessionID, msgID, prompt); err != nil {
-		return "", fmt.Errorf("send prompt: %w", err)
+		if !opencode.IsConflict(err) {
+			return "", fmt.Errorf("send prompt: %w", err)
+		}
+		// The same stable message id already has a durable record in this
+		// session (e.g. retry after a wait timeout); wait for that turn instead
+		// of failing the delivery.
+		s.logf("worker: opencode prompt already durable session=%s msg=%s; waiting for existing turn", sessionID, msgID)
 	}
 	if err := s.oc.Wait(waitCtx, sessionID); err != nil {
 		return "", fmt.Errorf("wait for assistant: %w", err)

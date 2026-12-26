@@ -368,7 +368,7 @@ func TestCompleteMessageLeavesUnackedDuringShutdown(t *testing.T) {
 	if err := eventstream.EnsureStream(js, cfg.EventStreamConfig()); err != nil {
 		t.Fatal(err)
 	}
-	consumer, filter, err := eventstream.EnsureConsumer(js, cfg.EventStreamConfig(), "demo", event.DomainIssue)
+	consumer, filter, err := eventstream.EnsureConsumer(js, cfg.EventStreamConfig(), event.ProviderGitea, "demo", event.DomainIssue)
 	if err != nil {
 		t.Fatal(err)
 	}

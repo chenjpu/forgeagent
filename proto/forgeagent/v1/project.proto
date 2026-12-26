@@ -5,8 +5,8 @@ package forgeagent.v1;
 option go_package = "github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv1";
 
 // ProjectService manages projects, trigger rules and bot account credentials.
-// Secret values are write-only: responses leave token/bot_token/webhook_secret
-// empty and report only *_set flags and env names.
+// Secret values are write-only and configured online: responses leave
+// token/bot_token/webhook_secret empty and report only *_set flags.
 service ProjectService {
   rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
   rpc GetProject(GetProjectRequest) returns (GetProjectResponse);
@@ -56,11 +56,13 @@ message Project {
   string repo = 4;
   string bot_username = 5;
   string token = 6;
-  string token_env = 7;
+  // Deprecated wire-compatible placeholders: ignored by the server; Gitea
+  // credentials are configured online via token/bot_token/webhook_secret.
+  string token_env = 7 [deprecated = true];
   string bot_token = 8;
-  string bot_token_env = 9;
+  string bot_token_env = 9 [deprecated = true];
   string webhook_secret = 10;
-  string webhook_secret_env = 11;
+  string webhook_secret_env = 11 [deprecated = true];
   string agent = 12;
   Triggers triggers = 13;
   bool token_set = 14;
@@ -81,6 +83,9 @@ message Project {
   // model overrides the OpenCode model as "<providerID>/<modelID>". Empty
   // inherits the worker-level model (online workers map, then opencode.model).
   string model = 21;
+  // provider identifies the upstream Git platform. Empty defaults to "gitea"
+  // for backward compatibility; Gitea/Forgejo use the Gitea-compatible adapter.
+  string provider = 22;
 }
 
 message ListProjectsRequest {}

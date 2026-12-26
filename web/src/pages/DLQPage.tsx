@@ -1,4 +1,4 @@
-import { DeleteOutlined, PlayCircleOutlined, ReloadOutlined } from "@ant-design/icons";
+import { DeleteOutlined, PlayCircleOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, Space, Table, Tag } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,7 @@ import { AsyncView } from "../components/AsyncView";
 import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { dlqClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
+import { POLL_MEDIUM_MS, pollQuery } from "../lib/polling";
 import type { DLQRecord } from "../gen/forgeagent/v1/delivery_pb";
 
 export function DLQPage() {
@@ -19,6 +20,7 @@ export function DLQPage() {
   const dlq = useQuery({
     queryKey: ["dlq"],
     queryFn: () => dlqClient.listDLQ({ limit: 200 }),
+    ...pollQuery(POLL_MEDIUM_MS),
   });
 
   const invalidate = async () => {
@@ -60,9 +62,6 @@ export function DLQPage() {
           <h2>{t("dlq.title")}</h2>
           <p className="page-subtitle">{t("dlq.subtitle")}</p>
         </div>
-        <Button icon={<ReloadOutlined />} loading={dlq.isFetching} onClick={() => void dlq.refetch()}>
-          {t("common.refresh")}
-        </Button>
       </div>
       <Card>
         {dlq.data && !dlq.data.supported ? (

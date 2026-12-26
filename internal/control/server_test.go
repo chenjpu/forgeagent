@@ -36,6 +36,7 @@ type memBackend struct {
 	dlq       map[string]state.DLQRecord
 	users     map[string]state.UserAccount
 	sessions  map[string]state.SessionRecord
+	agents    map[string]state.AgentRecord
 }
 
 func newMemBackend() *memBackend {
@@ -43,6 +44,7 @@ func newMemBackend() *memBackend {
 		resources: map[string]state.ResourceState{}, pending: map[string][]state.PendingEvent{},
 		dlq: map[string]state.DLQRecord{}, users: map[string]state.UserAccount{},
 		sessions: map[string]state.SessionRecord{},
+		agents:   map[string]state.AgentRecord{},
 	}
 }
 
@@ -207,6 +209,54 @@ func (m *memBackend) DeleteUserSessions(username string) error {
 		}
 	}
 	return nil
+}
+
+func (m *memBackend) ListAgents() ([]state.AgentRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]state.AgentRecord, 0, len(m.agents))
+	for _, a := range m.agents {
+		out = append(out, a)
+	}
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j-1].WorkerID > out[j].WorkerID; j-- {
+			out[j-1], out[j] = out[j], out[j-1]
+		}
+	}
+	return out, nil
+}
+
+func (m *memBackend) GetAgent(workerID string) (state.AgentRecord, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a, ok := m.agents[strings.TrimSpace(workerID)]
+	return a, ok, nil
+}
+
+func (m *memBackend) PutAgent(rec state.AgentRecord) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec.WorkerID = strings.TrimSpace(rec.WorkerID)
+	m.agents[rec.WorkerID] = rec
+	return nil
+}
+
+func (m *memBackend) DeleteAgent(workerID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.agents, strings.TrimSpace(workerID))
+	return nil
+}
+
+func (m *memBackend) GetAgentByTokenHash(tokenHash string) (state.AgentRecord, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, a := range m.agents {
+		if a.TokenHash == tokenHash && tokenHash != "" {
+			return a, true, nil
+		}
+	}
+	return state.AgentRecord{}, false, nil
 }
 
 func (m *memBackend) DeleteProjectState(project string) (int, error) {
@@ -481,33 +531,6 @@ func TestControlAuthProjectsAndHotDoc(t *testing.T) {
 		t.Fatalf("doc after update = %+v", doc)
 	}
 
-	// Switching to env references clears the literals and stores env names;
-	// later edits without credentials keep the env references.
-	switchEnv := upd
-	switchEnv.TokenEnv = "FORGEAGENT_TEST_TOKEN_ENV"
-	switchEnv.WebhookSecretEnv = "FORGEAGENT_TEST_SECRET_ENV"
-	resp, body = doReq(t, "PUT", ts.URL+"/api/projects/demo", switchEnv, true)
-	if resp.StatusCode != 200 {
-		t.Fatalf("switch to env = %d: %s", resp.StatusCode, body)
-	}
-	if strings.Contains(string(body), token) || strings.Contains(string(body), secret) {
-		t.Fatalf("env switch response leaked a secret: %s", body)
-	}
-	if doc := mem.doc; doc.Projects[0].Token != "" || doc.Projects[0].WebhookSecret != "" ||
-		doc.Projects[0].TokenEnv != "FORGEAGENT_TEST_TOKEN_ENV" || doc.Projects[0].WebhookSecretEnv != "FORGEAGENT_TEST_SECRET_ENV" {
-		t.Fatalf("doc after env switch = %+v", doc.Projects[0])
-	}
-	keep := switchEnv
-	keep.TokenEnv, keep.WebhookSecretEnv = "", ""
-	keep.Name = "Renamed"
-	resp, body = doReq(t, "PUT", ts.URL+"/api/projects/demo", keep, true)
-	if resp.StatusCode != 200 {
-		t.Fatalf("update env project = %d: %s", resp.StatusCode, body)
-	}
-	if doc := mem.doc; doc.Projects[0].TokenEnv != "FORGEAGENT_TEST_TOKEN_ENV" || doc.Projects[0].WebhookSecretEnv != "FORGEAGENT_TEST_SECRET_ENV" || doc.Projects[0].Name != "Renamed" {
-		t.Fatalf("doc after blank update = %+v", doc.Projects[0])
-	}
-
 	// Invalid project is rejected.
 	bad := p
 	bad.ID = "bad"
@@ -523,6 +546,70 @@ func TestControlAuthProjectsAndHotDoc(t *testing.T) {
 	}
 	if !strings.Contains(string(body), `"token_set":true`) || !strings.Contains(string(body), `"webhook_secret_set":true`) {
 		t.Fatalf("list missing secret flags: %s", body)
+	}
+}
+
+func TestPutProjectRequiresLiteralCredentials(t *testing.T) {
+	t.Setenv("GITEA_TOKEN", "")
+	mem := newMemBackend()
+	cfg := &Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}
+	srv, err := NewServer(cfg, mem, &fakePublisher{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	p := settings.Project{
+		ID: "demo", Name: "Demo", GiteaURL: "https://git.example.com", Repo: "o/r",
+		Token: "op-token", WebhookSecret: "hook-secret", BotUsername: "agent-bot",
+	}
+	resp, body := doReq(t, "PUT", ts.URL+"/api/projects/demo", p, true)
+	if resp.StatusCode != 200 {
+		t.Fatalf("put literal project = %d: %s", resp.StatusCode, body)
+	}
+	if got := mem.doc.Projects[0]; got.Token != "op-token" || got.WebhookSecret != "hook-secret" || got.Provider != "gitea" {
+		t.Fatalf("stored project = %+v", got)
+	}
+	if strings.Contains(string(body), "op-token") || strings.Contains(string(body), "hook-secret") {
+		t.Fatalf("response leaked literals: %s", body)
+	}
+	missing := p
+	missing.ID = "missing"
+	missing.Token = ""
+	missing.BotToken = ""
+	if resp, _ := doReq(t, "PUT", ts.URL+"/api/projects/missing", missing, true); resp.StatusCode != 400 {
+		t.Fatalf("missing token = %d, want 400", resp.StatusCode)
+	}
+
+	// A deployment-level GITEA_TOKEN in control .env fills the internal token
+	// projection even when the project form leaves it blank, and overrides old
+	// stored values.
+	t.Setenv("GITEA_TOKEN", "env-default-token")
+	fromEnv := p
+	fromEnv.ID = "fromenv"
+	fromEnv.Token = ""
+	fromEnv.BotToken = ""
+	resp, body = doReq(t, "PUT", ts.URL+"/api/projects/fromenv", fromEnv, true)
+	if resp.StatusCode != 200 {
+		t.Fatalf("env default project = %d: %s", resp.StatusCode, body)
+	}
+	if strings.Contains(string(body), "env-default-token") {
+		t.Fatalf("env default response leaked token: %s", body)
+	}
+	updateOld := p
+	updateOld.ID = "demo"
+	updateOld.Token = ""
+	resp, body = doReq(t, "PUT", ts.URL+"/api/projects/demo", updateOld, true)
+	if resp.StatusCode != 200 {
+		t.Fatalf("env override old project = %d: %s", resp.StatusCode, body)
+	}
+	tokens := map[string]string{}
+	for i := range mem.doc.Projects {
+		tokens[mem.doc.Projects[i].ID] = mem.doc.Projects[i].Token
+	}
+	if tokens["fromenv"] != "env-default-token" || tokens["demo"] != "env-default-token" {
+		t.Fatalf("env default token not stored: %+v", tokens)
 	}
 }
 
@@ -935,16 +1022,13 @@ func TestControlWithoutDLQBackend(t *testing.T) {
 
 func TestControlBotAccountAndCredentialMasking(t *testing.T) {
 	const (
-		opToken     = "operator-secret-token-value"
-		botToken    = "bot-secret-token-value"
-		envBotToken = "env-bot-secret-token-value"
-		hookSecret  = "hook-secret-value"
+		opToken    = "operator-secret-token-value"
+		botToken   = "bot-secret-token-value"
+		hookSecret = "hook-secret-value"
 	)
-	t.Setenv("TEST_CONTROL_BOT_TOKEN_ENV", envBotToken)
 	logins := map[string]string{
-		opToken:     "operator-user",
-		botToken:    "agent-bot",
-		envBotToken: "env-event",
+		opToken:  "operator-user",
+		botToken: "agent-bot",
 	}
 	giteaTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/user" {
@@ -1027,41 +1111,6 @@ func TestControlBotAccountAndCredentialMasking(t *testing.T) {
 	}
 	if got := mem.doc.Projects[0]; got.Token != opToken || got.BotToken != botToken || got.WebhookSecret != hookSecret {
 		t.Fatalf("secrets lost on update: %+v", got)
-	}
-
-	// Explicit bot_token_env switches the worker credential to the env value.
-	switchEnv := upd
-	switchEnv.BotTokenEnv = "TEST_CONTROL_BOT_TOKEN_ENV"
-	switchEnv.BotUsername = "env-event"
-	resp, body = doReq(t, "PUT", ts.URL+"/api/projects/demo", switchEnv, true)
-	if resp.StatusCode != 200 {
-		t.Fatalf("env switch = %d: %s", resp.StatusCode, body)
-	}
-	if strings.Contains(string(body), envBotToken) || strings.Contains(string(body), botToken) {
-		t.Fatalf("env switch leaked a secret: %s", body)
-	}
-	if got := mem.doc.Projects[0]; got.BotToken != "" || got.BotTokenEnv != "TEST_CONTROL_BOT_TOKEN_ENV" {
-		t.Fatalf("bot env switch stored = %+v", got)
-	}
-	resp, body = doReq(t, "GET", ts.URL+"/api/projects/demo/bot", nil, true)
-	if resp.StatusCode != 200 {
-		t.Fatalf("env bot check = %d: %s", resp.StatusCode, body)
-	}
-	if err := json.Unmarshal(body, &bot); err != nil {
-		t.Fatal(err)
-	}
-	if bot.Login != "env-event" || bot.Source != "bot_token" || !bot.Matches {
-		t.Fatalf("env bot view = %+v", bot)
-	}
-	keep := switchEnv
-	keep.BotTokenEnv = ""
-	keep.Name = "KeepEnv"
-	resp, body = doReq(t, "PUT", ts.URL+"/api/projects/demo", keep, true)
-	if resp.StatusCode != 200 {
-		t.Fatalf("keep env update = %d: %s", resp.StatusCode, body)
-	}
-	if got := mem.doc.Projects[0]; got.BotTokenEnv != "TEST_CONTROL_BOT_TOKEN_ENV" || got.Name != "KeepEnv" {
-		t.Fatalf("env reference lost on blank update: %+v", got)
 	}
 
 	// Legacy projects without a dedicated bot token fall back to operator token.

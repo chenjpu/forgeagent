@@ -1,10 +1,10 @@
-import { ReloadOutlined } from "@ant-design/icons";
-import { Button, Card, Table } from "antd";
+import { Card, Table } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
 import { replyClient } from "../lib/clients";
+import { POLL_MEDIUM_MS, pollQuery } from "../lib/polling";
 import type { Reply } from "../gen/forgeagent/v1/runtime_pb";
 
 export function RepliesPage() {
@@ -12,6 +12,7 @@ export function RepliesPage() {
   const replies = useQuery({
     queryKey: ["replies"],
     queryFn: () => replyClient.listReplies({ limit: 100 }),
+    ...pollQuery(POLL_MEDIUM_MS),
   });
 
   return (
@@ -21,13 +22,6 @@ export function RepliesPage() {
           <h2>{t("replies.title")}</h2>
           <p className="page-subtitle">{t("replies.subtitle")}</p>
         </div>
-        <Button
-          icon={<ReloadOutlined />}
-          loading={replies.isFetching}
-          onClick={() => void replies.refetch()}
-        >
-          {t("common.refresh")}
-        </Button>
       </div>
       <Card>
         <AsyncView

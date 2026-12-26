@@ -2,10 +2,10 @@
 id: 4
 title: "机器人账号凭据与操作凭据分离，由控制面配置并校验"
 area: security
-status: active
+status: amended
 tags: [bot, token, env, credentials, webhook, control, check-bot]
 related: [2]
-changed_by: []
+changed_by: [16]
 code: [internal/settings/settings.go, internal/control/server.go, internal/control/connect.go, internal/worker/config.go, internal/worker/supervisor.go, internal/worker/trigger.go]
 tests: [internal/control/server_test.go, internal/worker/config_test.go, internal/worker/supervisor_test.go, internal/worker/trigger_test.go]
 ---
@@ -23,3 +23,7 @@ tests: [internal/control/server_test.go, internal/worker/config_test.go, interna
 - 控制面 `GET /api/projects/{id}/bot` 与 Connect `CheckBot` 调 Gitea `/api/v1/user` 校验账号匹配，不返回 token。
 
 拒绝的方案：worker/控制面共用唯一 token 且无法分辨机器人身份；把 token 写入日志或返回前端；要求用户手动把 `@bot_username` 重复写入 `mention_names`。
+
+## Amendment（决策 16）
+
+项目级 `*_env` 引用（`token_env`、`bot_token_env`、`webhook_secret_env`）已移除：Gitea 凭据改为控制台在线配置并存入内部 KV，响应仍只返回 `*_set`。详见 [决策 16](016-online-only-project-gitea-credentials.md)。

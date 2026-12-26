@@ -31,6 +31,7 @@ func TestJournalInflightAndDLQLifecycle(t *testing.T) {
 		{prefix + "_dlq", 2 * time.Hour},
 		{prefix + "_users", 0},
 		{prefix + "_sessions", 7 * 24 * time.Hour},
+		{prefix + "_agents", 0},
 	} {
 		st, err := js.KeyValue(tc.bucket)
 		if err != nil {

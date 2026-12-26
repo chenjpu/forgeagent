@@ -57,3 +57,10 @@ tests: [path/to/test]
 | [9](009-tool-permission-profiles-and-default-read-only.md) | 工具权限 Profile 与工作区默认只读策略 | amended | security |
 | [10](010-workspace-publish-workflow-pr.md) | 工作区修改发布闭环：按资源 worktree 分支、提交、推送与创建 PR | active | security |
 | [11](011-online-model-selection-and-worker-scope.md) | 在线模型选择与项目 Worker 归属 | active | api |
+| [12](012-agent-registration-token-and-bootstrap.md) | Worker 注册表、一次性 token 与在线 Bootstrap | active | security |
+| [13](013-agent-centric-config-and-capability-roles.md) | Agent 集中配置、能力角色与 Gitea 权限交集 | active | security |
+| [14](014-worker-single-instance-lease.md) | Worker 单实例租约与心跳鉴权失败停机 | active | security |
+| [15](015-project-scoped-gitea-account-and-worker-attribution.md) | 项目级单一 Gitea 账号与虚拟员工操作标注 | active | security |
+| [16](016-online-only-project-gitea-credentials.md) | 项目 Gitea 凭据只在线配置，移除项目级 *_env | active | security |
+| [17](017-upstream-git-provider-field.md) | 项目预留上游 Git 平台类型 provider | active | api |
+| [18](018-opencode-wait-long-lived-and-session-scoped-msgid.md) | OpenCode wait 长连接与按会话隔离的稳定消息 ID | active | architecture |
