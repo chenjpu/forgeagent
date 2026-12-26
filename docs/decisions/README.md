@@ -72,3 +72,4 @@ tests: [path/to/test]
 | [24](024-normalized-project-agent-config.md) | 平台项目/Agent 配置规范化投影表 | active | storage |
 | [25](025-usage-query-api-and-console-page.md) | 用量统计查询 API 与控制台用量页 | active | storage |
 | [26](026-audit-query-api-and-console-page.md) | 审计日志查询 API 与控制台审计页 | active | storage |
+| [27](027-config-revisions-api-and-console-page.md) | 平台配置历史查询 API 与控制台配置历史页 | active | storage |

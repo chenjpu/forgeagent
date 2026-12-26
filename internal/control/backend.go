@@ -145,6 +145,44 @@ type AuditRow struct {
 	Detail   string
 }
 
+// ConfigRevisionBackend is the optional platform configuration history read
+// surface. The relational backend answers from platform_revisions and strips
+// secret values; NATS-only deployments omit it and the console reports
+// available=false.
+type ConfigRevisionBackend interface {
+	QueryConfigRevisions(limit int) ([]ConfigRevisionRow, error)
+}
+
+// ConfigRevisionRow is one sanitized platform configuration snapshot summary.
+type ConfigRevisionRow struct {
+	Revision  int64
+	UpdatedAt string
+	Projects  []ConfigRevisionProject
+	Workers   []ConfigRevisionWorker
+}
+
+// ConfigRevisionProject summarizes one project without credential values.
+type ConfigRevisionProject struct {
+	ID               string
+	Name             string
+	Repo             string
+	BotUsername      string
+	Agent            string
+	Model            string
+	Paused           bool
+	TokenSet         bool
+	BotTokenSet      bool
+	WebhookSecretSet bool
+}
+
+// ConfigRevisionWorker summarizes one virtual employee inside a snapshot.
+type ConfigRevisionWorker struct {
+	WorkerID string
+	Model    string
+	Role     string
+	Projects []string
+}
+
 // SeedIfEmpty loads a JSON platform document from path and writes it to KV
 // when no platform document exists yet. It returns true when it seeded KV.
 func SeedIfEmpty(backend Backend, path string) (bool, error) {

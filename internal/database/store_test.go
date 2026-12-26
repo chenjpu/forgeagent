@@ -415,6 +415,27 @@ func TestStorePostgresOptional(t *testing.T) {
 	if err != nil || len(agents) != 1 || agents[0].WorkerID != workerID || agents[0].Role != "viewer" {
 		t.Fatalf("ListAgentConfigs = %+v err=%v", agents, err)
 	}
+	snap, err := st.SavePlatformSnapshot(settings.Document{
+		UpdatedAt: "2026-12-25T00:00:00Z",
+		Projects:  []settings.Project{{ID: projectID, Name: "PG", Token: "pg-secret"}},
+		Workers:   map[string]settings.WorkerSettings{workerID: {Projects: []string{projectID}, Role: "viewer"}},
+	})
+	if err != nil || snap.Revision <= 0 {
+		t.Fatalf("SavePlatformSnapshot = %+v err=%v", snap, err)
+	}
+	pgRevs, err := st.ListPlatformRevisions(50)
+	if err != nil {
+		t.Fatalf("ListPlatformRevisions: %v", err)
+	}
+	foundRev := false
+	for _, r := range pgRevs {
+		if r.Revision == snap.Revision {
+			foundRev = true
+		}
+	}
+	if !foundRev {
+		t.Fatalf("ListPlatformRevisions missing revision %d: %+v", snap.Revision, pgRevs)
+	}
 }
 
 func TestDatabaseConfigSQLiteDefaultAndEnv(t *testing.T) {

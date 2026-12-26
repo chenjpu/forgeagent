@@ -108,7 +108,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, out any) error {
 // SPA entry points (the app authenticates through Connect bearer tokens) and
 // are also served by the static index.html when control.web_dir is set.
 // Keep in sync with web/src/router.tsx.
-var spaRoutes = []string{"/login", "/projects", "/deliveries", "/sessions", "/replies", "/usage", "/audit", "/dlq", "/users", "/agents"}
+var spaRoutes = []string{"/login", "/projects", "/deliveries", "/sessions", "/replies", "/usage", "/audit", "/revisions", "/dlq", "/users", "/agents"}
 
 // Handler returns the authenticated HTTP handler (UI + Connect + legacy REST).
 func (s *Server) Handler() http.Handler {
@@ -153,6 +153,7 @@ func (s *Server) Handler() http.Handler {
 	forgeagentv1connect.RegisterAgentServiceHandler(connectServer, connectSvc)
 	forgeagentv1connect.RegisterUsageServiceHandler(connectServer, connectSvc)
 	forgeagentv1connect.RegisterAuditServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterConfigServiceHandler(connectServer, connectSvc)
 	connecthttp.Mount(mux, connectServer)
 
 	// Optional React static SPA hosting: when web_dir points at the Vite build

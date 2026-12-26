@@ -4,6 +4,7 @@ import {
   BarChartOutlined,
   BugOutlined,
   CommentOutlined,
+  HistoryOutlined,
   InboxOutlined,
   LogoutOutlined,
   ProjectOutlined,
@@ -39,6 +40,7 @@ export function AppLayout() {
       ? [
           { key: "/agents", icon: <RobotOutlined />, label: t("nav.agents") },
           { key: "/audit", icon: <AuditOutlined />, label: t("nav.audit") },
+          { key: "/revisions", icon: <HistoryOutlined />, label: t("nav.revisions") },
         ]
       : []),
     ...(user?.role === "owner"

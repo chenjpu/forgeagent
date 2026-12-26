@@ -1,8 +1,11 @@
 package control
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/chenjpu/forgeagent/internal/database"
@@ -257,6 +260,62 @@ func (b *DBBackend) AddAudit(actor, action, resource, detail string) error {
 	return b.db.AddAudit(database.AuditRecord{
 		Actor: actor, Action: action, Resource: resource, Detail: detail,
 	})
+}
+
+// QueryConfigRevisions returns sanitized metadata for the newest platform
+// configuration snapshots. Secret values stay in the stored snapshot and are
+// exposed only as per-project *_set flags.
+func (b *DBBackend) QueryConfigRevisions(limit int) ([]ConfigRevisionRow, error) {
+	rows, err := b.db.ListPlatformRevisions(limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ConfigRevisionRow, 0, len(rows))
+	for _, row := range rows {
+		var doc settings.Document
+		if strings.TrimSpace(row.Document) != "" {
+			if err := json.Unmarshal([]byte(row.Document), &doc); err != nil {
+				return nil, fmt.Errorf("decode platform config revision %d: %w", row.Revision, err)
+			}
+		}
+		updatedAt := strings.TrimSpace(doc.UpdatedAt)
+		if updatedAt == "" {
+			fallback := row.UpdatedAt
+			if fallback.IsZero() {
+				fallback = row.CreatedAt
+			}
+			if !fallback.IsZero() {
+				updatedAt = fallback.UTC().Format(time.RFC3339)
+			}
+		}
+		rev := ConfigRevisionRow{
+			Revision:  row.Revision,
+			UpdatedAt: updatedAt,
+			Projects:  make([]ConfigRevisionProject, 0, len(doc.Projects)),
+		}
+		for _, p := range doc.Projects {
+			rev.Projects = append(rev.Projects, ConfigRevisionProject{
+				ID: p.ID, Name: p.Name, Repo: p.Repo, BotUsername: p.BotUsername,
+				Agent: p.Agent, Model: p.Model, Paused: p.Paused,
+				TokenSet: p.Token != "", BotTokenSet: p.BotToken != "", WebhookSecretSet: p.WebhookSecret != "",
+			})
+		}
+		workerIDs := make([]string, 0, len(doc.Workers))
+		for id := range doc.Workers {
+			workerIDs = append(workerIDs, id)
+		}
+		sort.Strings(workerIDs)
+		rev.Workers = make([]ConfigRevisionWorker, 0, len(workerIDs))
+		for _, id := range workerIDs {
+			ws := doc.Workers[id]
+			rev.Workers = append(rev.Workers, ConfigRevisionWorker{
+				WorkerID: id, Model: ws.Model, Role: ws.Role,
+				Projects: append([]string(nil), ws.Projects...),
+			})
+		}
+		out = append(out, rev)
+	}
+	return out, nil
 }
 
 // QueryAudit returns persisted audit rows newest first matching filter.

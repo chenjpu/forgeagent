@@ -2,6 +2,7 @@ import { createClient } from "@connectrpc/connect";
 
 import { AuditService } from "../gen/forgeagent/v1/audit_pb";
 import { AuthService } from "../gen/forgeagent/v1/auth_pb";
+import { ConfigService } from "../gen/forgeagent/v1/config_pb";
 import { DLQService, EventService } from "../gen/forgeagent/v1/delivery_pb";
 import { ProjectService, WebhookService } from "../gen/forgeagent/v1/project_pb";
 import { UsageService } from "../gen/forgeagent/v1/usage_pb";
@@ -23,3 +24,4 @@ export const replyClient = createClient(ReplyService, transport);
 export const agentClient = createClient(AgentService, transport);
 export const usageClient = createClient(UsageService, transport);
 export const auditClient = createClient(AuditService, transport);
+export const configClient = createClient(ConfigService, transport);

@@ -257,6 +257,112 @@ func TestDBBackendSessionsAndAuditViaHTTP(t *testing.T) {
 	}
 }
 
+func TestDBBackendConfigRevisionsViaHTTP(t *testing.T) {
+	dsn := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "revisions.db")) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
+	dbStore, err := database.Open(context.Background(), database.Config{Driver: "sqlite", DSN: dsn})
+	if err != nil {
+		t.Fatalf("database.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = dbStore.Close() })
+	kv := newMemBackend()
+	backend, err := NewDBBackend(kv, dbStore, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		operatorSecret = "tok-secret-value"
+		botSecret      = "bot-secret-value"
+		hookSecret     = "hook-secret-value"
+	)
+	first := settings.Document{
+		Projects: []settings.Project{{
+			ID: "demo", Name: "Demo", Repo: "o/r", BotUsername: "bot", Agent: "0001",
+			Model: "p/m", Paused: true,
+			Token: operatorSecret, BotToken: botSecret, WebhookSecret: hookSecret,
+		}},
+		Workers: map[string]settings.WorkerSettings{
+			"0002": {Projects: []string{"demo"}, Model: "w/m2", Role: "viewer"},
+			"0001": {Projects: []string{"demo"}, Model: "w/m1", Role: "committer"},
+		},
+	}
+	saved1, err := backend.SavePlatformConfig(first)
+	if err != nil || saved1.Revision != 1 {
+		t.Fatalf("save revision 1 = %+v err=%v", saved1, err)
+	}
+	second := first
+	second.Revision = saved1.Revision
+	second.Projects[0].Name = "Demo Renamed"
+	saved2, err := backend.SavePlatformConfig(second)
+	if err != nil || saved2.Revision != 2 {
+		t.Fatalf("save revision 2 = %+v err=%v", second, err)
+	}
+
+	cfg := &Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}
+	srv, err := NewServer(cfg, backend, &fakePublisher{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	ownerAuth := "Bearer " + loginTestUser(t, ts.URL, "admin", "test-password")
+
+	resp, body := rpcCall(t, ts.URL, "/forgeagent.v1.ConfigService/ListConfigRevisions", ownerAuth, map[string]any{"limit": 10})
+	if resp.StatusCode != http.StatusOK ||
+		!strings.Contains(string(body), `"available":true`) ||
+		!strings.Contains(string(body), `"revision":"2"`) ||
+		!strings.Contains(string(body), `"name":"Demo Renamed"`) ||
+		!strings.Contains(string(body), `"tokenSet":true`) ||
+		!strings.Contains(string(body), `"botTokenSet":true`) ||
+		!strings.Contains(string(body), `"webhookSecretSet":true`) ||
+		!strings.Contains(string(body), `"paused":true`) ||
+		!strings.Contains(string(body), `"workerId":"0001"`) ||
+		!strings.Contains(string(body), `"role":"committer"`) ||
+		!strings.Contains(string(body), `"updatedAt":"2026-12-25T00:00:00Z"`) {
+		t.Fatalf("list config revisions = %d %s", resp.StatusCode, body)
+	}
+	// Newest snapshot first and secrets never echoed.
+	if strings.Index(string(body), `"revision":"2"`) > strings.Index(string(body), `"revision":"1"`) {
+		t.Fatalf("revisions not newest first: %s", body)
+	}
+	for _, secret := range []string{operatorSecret, botSecret, hookSecret} {
+		if strings.Contains(string(body), secret) {
+			t.Fatalf("config revisions leaked secret %q: %s", secret, body)
+		}
+	}
+	// Limit truncates to the newest snapshots.
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.ConfigService/ListConfigRevisions", ownerAuth, map[string]any{"limit": 1})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"revision":"2"`) || strings.Contains(string(body), `"revision":"1"`) {
+		t.Fatalf("list config revisions limit = %d %s", resp.StatusCode, body)
+	}
+
+	// Viewer is denied; unauthenticated is rejected.
+	resp, body = connectPost(t, ts.URL, "/forgeagent.v1.UserService/CreateUser", map[string]any{
+		"username": "viewer1", "password": "viewer-pass-1", "role": "viewer",
+	}, true)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create viewer = %d %s", resp.StatusCode, body)
+	}
+	viewerAuth := "Bearer " + loginTestUser(t, ts.URL, "viewer1", "viewer-pass-1")
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.ConfigService/ListConfigRevisions", viewerAuth, map[string]any{})
+	expectConnectCode(t, resp, body, "permission_denied")
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.ConfigService/ListConfigRevisions", "", map[string]any{})
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), `"unauthenticated"`) {
+		t.Fatalf("list config revisions unauth = %d %s", resp.StatusCode, body)
+	}
+
+	// A snapshot written without credentials still sanitizes to *_set=false.
+	if _, err := dbStore.SavePlatformSnapshot(settings.Document{Revision: 3, Projects: []settings.Project{{ID: "bad", Token: "hidden-secret"}}}); err != nil {
+		t.Fatalf("seed snapshot: %v", err)
+	}
+	rows, err := backend.QueryConfigRevisions(5)
+	if err != nil || len(rows) != 3 || rows[0].Revision != 3 {
+		t.Fatalf("QueryConfigRevisions = %+v err=%v", rows, err)
+	}
+	if rows[0].Projects[0].TokenSet != true {
+		t.Fatalf("revision 3 token flag = %+v", rows[0].Projects)
+	}
+}
+
 func TestDBBackendReportUsageHTTP(t *testing.T) {
 	dsn := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "usage.db")) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
 	dbStore, err := database.Open(context.Background(), database.Config{Driver: "sqlite", DSN: dsn})

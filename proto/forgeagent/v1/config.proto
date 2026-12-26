@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package forgeagent.v1;
+
+option go_package = "github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv1";
+
+// ConfigService exposes immutable platform configuration snapshot metadata.
+// Snapshots contain project credentials, so responses never include secret
+// values; per-project *_set flags report whether a credential was configured
+// in that revision. The relational backend answers from platform_revisions;
+// NATS-only deployments report available=false.
+service ConfigService {
+  rpc ListConfigRevisions(ListConfigRevisionsRequest) returns (ListConfigRevisionsResponse);
+}
+
+// ConfigRevisionProject is the sanitized project summary inside one snapshot.
+message ConfigRevisionProject {
+  string id = 1;
+  string name = 2;
+  string repo = 3;
+  string bot_username = 4;
+  string agent = 5;
+  string model = 6;
+  bool paused = 7;
+  bool token_set = 8;
+  bool bot_token_set = 9;
+  bool webhook_secret_set = 10;
+}
+
+// ConfigRevisionWorker is the sanitized virtual-employee summary inside one
+// snapshot.
+message ConfigRevisionWorker {
+  string worker_id = 1;
+  string model = 2;
+  string role = 3;
+  repeated string projects = 4;
+}
+
+// ConfigRevision is one immutable platform configuration snapshot summary.
+message ConfigRevision {
+  int64 revision = 1;
+  string updated_at = 2;
+  repeated ConfigRevisionProject projects = 3;
+  repeated ConfigRevisionWorker workers = 4;
+}
+
+message ListConfigRevisionsRequest {
+  int32 limit = 1;
+}
+
+message ListConfigRevisionsResponse {
+  // available is false when no relational configuration history is configured.
+  bool available = 1;
+  repeated ConfigRevision revisions = 2;
+}
