@@ -83,6 +83,26 @@ func (b *DBBackend) MigrateFromKV() error {
 			b.log("control: migrated platform config revision %d from NATS KV to DB", doc.Revision)
 		}
 	}
+	// Backfill normalized project/agent config projections from the latest DB
+	// snapshot (covers upgrades from phase-1 snapshot-only databases).
+	if doc, found, err := b.db.LatestPlatformConfig(); err != nil {
+		return err
+	} else if found {
+		projects, err := b.db.ListProjectConfigs()
+		if err != nil {
+			return err
+		}
+		agents, err := b.db.ListAgentConfigs()
+		if err != nil {
+			return err
+		}
+		if len(projects) == 0 && len(agents) == 0 && (len(doc.Projects) > 0 || len(doc.Workers) > 0) {
+			if err := b.db.SyncPlatformConfig(doc); err != nil {
+				return fmt.Errorf("backfill normalized platform config: %w", err)
+			}
+			b.log("control: backfilled normalized project/agent config from platform revision %d", doc.Revision)
+		}
+	}
 	// Sessions migrate once when the DB has none. KV sessions are purged after
 	// migration so a logged-out session cannot be resurrected on a later boot.
 	if count, err := b.db.CountSessions(); err != nil {
@@ -132,6 +152,8 @@ func (b *DBBackend) LoadPlatformConfig() (settings.Document, bool, error) {
 	if kvFound && (!dbFound || kvDoc.Revision > dbDoc.Revision) {
 		if _, err := b.db.SavePlatformSnapshot(kvDoc); err != nil {
 			b.log("control: backfill platform config snapshot failed: %v", err)
+		} else if err := b.db.SyncPlatformConfig(kvDoc); err != nil {
+			b.log("control: sync normalized platform config failed: %v", err)
 		}
 		return kvDoc, true, nil
 	}
@@ -150,6 +172,10 @@ func (b *DBBackend) SavePlatformConfig(doc settings.Document) (settings.Document
 		// duplicate as already-persisted.
 		b.log("control: persist platform snapshot revision %d failed: %v", saved.Revision, err)
 		return saved, fmt.Errorf("persist platform config snapshot: %w", err)
+	}
+	if err := b.db.SyncPlatformConfig(saved); err != nil {
+		b.log("control: sync normalized platform config revision %d failed: %v", saved.Revision, err)
+		return saved, fmt.Errorf("sync normalized platform config: %w", err)
 	}
 	return saved, nil
 }

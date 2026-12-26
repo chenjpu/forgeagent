@@ -67,9 +67,18 @@ func TestDBBackendMigrationAndHybridWrites(t *testing.T) {
 		t.Fatalf("KV sessions should be purged after migration: %+v", kv.sessions)
 	}
 
-	// Platform save updates KV projection and appends DB snapshot.
+	// Migration backfilled normalized config rows from the migrated snapshot.
+	if projects, err := dbStore.ListProjectConfigs(); err != nil || len(projects) != 1 || projects[0].ProjectID != "demo" || projects[0].Revision != 3 {
+		t.Fatalf("migrated project configs = %+v err=%v", projects, err)
+	}
+
+	// Platform save updates KV projection, appends DB snapshot and syncs
+	// normalized project/agent config rows.
 	doc := kv.doc
 	doc.Projects[0].Name = "Renamed"
+	doc.Workers = map[string]settings.WorkerSettings{
+		"0001": {Projects: []string{"demo"}, Role: "committer"},
+	}
 	saved, err := backend.SavePlatformConfig(doc)
 	if err != nil || saved.Revision != 4 {
 		t.Fatalf("SavePlatformConfig = %+v err=%v", saved, err)
@@ -79,6 +88,12 @@ func TestDBBackendMigrationAndHybridWrites(t *testing.T) {
 	}
 	if latest, found, err := dbStore.LatestPlatformConfig(); err != nil || !found || latest.Revision != 4 || latest.Projects[0].Name != "Renamed" {
 		t.Fatalf("DB latest = %+v found=%v err=%v", latest, found, err)
+	}
+	if projects, err := dbStore.ListProjectConfigs(); err != nil || len(projects) != 1 || projects[0].Name != "Renamed" || projects[0].Revision != 4 {
+		t.Fatalf("normalized projects = %+v err=%v", projects, err)
+	}
+	if agents, err := dbStore.ListAgentConfigs(); err != nil || len(agents) != 1 || agents[0].WorkerID != "0001" || agents[0].Role != "committer" || agents[0].Revision != 4 {
+		t.Fatalf("normalized agents = %+v err=%v", agents, err)
 	}
 
 	// New agent is written to DB and mirrored to KV for relay heartbeat auth.

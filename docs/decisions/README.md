@@ -69,3 +69,4 @@ tests: [path/to/test]
 | [21](021-relational-control-plane-db.md) | 控制面关系型数据库（PostgreSQL + SQLite）与 ant ORM 第一阶段 | amended | storage |
 | [22](022-db-sessions-and-audit-log.md) | 控制面会话入库与配置变更审计自动记录（DB 第二阶段） | active | storage |
 | [23](023-worker-usage-reporting-and-pg-ci.md) | Worker 用量采集上报与 PostgreSQL CI 集成测试 | active | storage |
+| [24](024-normalized-project-agent-config.md) | 平台项目/Agent 配置规范化投影表 | active | storage |

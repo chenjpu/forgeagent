@@ -123,6 +123,67 @@ func TestStoreUsersAgentsAndSnapshotsSQLite(t *testing.T) {
 	}
 }
 
+func TestStoreSyncPlatformConfigSQLite(t *testing.T) {
+	st := openTestSQLite(t)
+	doc := settings.Document{
+		Revision: 5,
+		Projects: []settings.Project{{
+			ID: "demo", Name: "Demo", Provider: "gitea", GiteaURL: "https://git.example", Repo: "o/r",
+			BotUsername: "bot", Agent: "general", Workdir: "work", ToolProfile: "read_only", Model: "p/m",
+			Token: "operator-secret", BotToken: "bot-secret", WebhookSecret: "hook-secret", Paused: true,
+			Permissions: []settings.PermissionRule{{Action: "read", Resource: "*", Effect: "allow"}},
+			Publish:     settings.PublishConfig{Enabled: true, BaseBranch: "main", BranchPrefix: "fa/"},
+			Guardrails:  &settings.GuardrailsConfig{MaxConcurrentTurns: 1},
+			Triggers:    settings.Triggers{MentionNames: []string{"@agent"}, Labels: []string{"ai"}},
+		}},
+		Workers: map[string]settings.WorkerSettings{
+			"0001": {Projects: []string{"demo"}, Model: "p/m", Role: "committer", Guardrails: &settings.GuardrailsConfig{MaxTriggersPerDay: 100}},
+		},
+	}
+	if err := st.SyncPlatformConfig(doc); err != nil {
+		t.Fatalf("SyncPlatformConfig: %v", err)
+	}
+	projects, err := st.ListProjectConfigs()
+	if err != nil || len(projects) != 1 {
+		t.Fatalf("ListProjectConfigs = %+v err=%v", projects, err)
+	}
+	p := projects[0]
+	if p.ProjectID != "demo" || p.Name != "Demo" || p.Provider != "gitea" || p.Repo != "o/r" || p.Paused != true ||
+		p.Revision != 5 || !p.TokenSet || !p.BotTokenSet || !p.WebhookSecretSet || p.Model != "p/m" ||
+		!strings.Contains(p.TriggersJSON, "@agent") || !strings.Contains(p.PermissionsJSON, "read") ||
+		!strings.Contains(p.PublishJSON, `"enabled":true`) || !strings.Contains(p.GuardrailsJSON, `"max_concurrent_turns":1`) {
+		t.Fatalf("project config row = %+v", p)
+	}
+	if rendered := fmt.Sprintf("%+v", p); strings.Contains(rendered, "operator-secret") || strings.Contains(rendered, "bot-secret") || strings.Contains(rendered, "hook-secret") {
+		t.Fatalf("project config row leaked secret: %+v", p)
+	}
+	agents, err := st.ListAgentConfigs()
+	if err != nil || len(agents) != 1 {
+		t.Fatalf("ListAgentConfigs = %+v err=%v", agents, err)
+	}
+	a := agents[0]
+	if a.WorkerID != "0001" || a.Revision != 5 || a.Model != "p/m" || a.Role != "committer" ||
+		!strings.Contains(a.ProjectsJSON, "demo") || !strings.Contains(a.GuardrailsJSON, `"max_triggers_per_day":100`) {
+		t.Fatalf("agent config row = %+v", a)
+	}
+	// A later sync replaces stale rows and removes deleted projects/agents.
+	doc.Revision = 6
+	doc.Projects[0].Name = "Renamed"
+	doc.Projects[0].Paused = false
+	doc.Projects[0].BotToken = ""
+	doc.Workers = nil
+	if err := st.SyncPlatformConfig(doc); err != nil {
+		t.Fatalf("SyncPlatformConfig second: %v", err)
+	}
+	projects, _ = st.ListProjectConfigs()
+	if len(projects) != 1 || projects[0].Name != "Renamed" || projects[0].Paused || projects[0].BotTokenSet || projects[0].Revision != 6 {
+		t.Fatalf("updated project configs = %+v", projects)
+	}
+	if agents, err := st.ListAgentConfigs(); err != nil || len(agents) != 0 {
+		t.Fatalf("agent configs after clear = %+v err=%v", agents, err)
+	}
+}
+
 func TestStoreIdempotentSnapshotRevisions(t *testing.T) {
 	st := openTestSQLite(t)
 	doc := settings.Document{Revision: 7, Projects: []settings.Project{{ID: "demo"}}}
@@ -272,6 +333,23 @@ func TestStorePostgresOptional(t *testing.T) {
 	}
 	if !foundUsage {
 		t.Fatal("usage row not found")
+	}
+	projectID := "pg-project-" + suffix
+	cfgDoc := settings.Document{
+		Revision: 9001,
+		Projects: []settings.Project{{ID: projectID, GiteaURL: "https://git.example", Repo: "o/r", Token: "pg-secret"}},
+		Workers:  map[string]settings.WorkerSettings{workerID: {Projects: []string{projectID}, Role: "viewer"}},
+	}
+	if err := st.SyncPlatformConfig(cfgDoc); err != nil {
+		t.Fatalf("SyncPlatformConfig: %v", err)
+	}
+	projects, err := st.ListProjectConfigs()
+	if err != nil || len(projects) != 1 || projects[0].ProjectID != projectID || !projects[0].TokenSet || projects[0].Revision != 9001 {
+		t.Fatalf("ListProjectConfigs = %+v err=%v", projects, err)
+	}
+	agents, err := st.ListAgentConfigs()
+	if err != nil || len(agents) != 1 || agents[0].WorkerID != workerID || agents[0].Role != "viewer" {
+		t.Fatalf("ListAgentConfigs = %+v err=%v", agents, err)
 	}
 }
 

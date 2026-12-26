@@ -47,6 +47,44 @@ type PlatformRevision struct {
 	Document string
 }
 
+// ProjectConfig is the normalized, queryable projection of one project in the
+// platform document. Secret values stay in PlatformRevision only; these flags
+// report whether credentials are configured.
+type ProjectConfig struct {
+	ant.Base
+	ProjectID        string `ant:"unique"`
+	Revision         int64
+	Name             string
+	Provider         string
+	GiteaURL         string
+	Repo             string
+	BotUsername      string
+	Agent            string
+	Workdir          string
+	ToolProfile      string
+	Model            string
+	Paused           bool
+	TokenSet         bool
+	BotTokenSet      bool
+	WebhookSecretSet bool
+	TriggersJSON     string
+	PermissionsJSON  string
+	PublishJSON      string
+	GuardrailsJSON   string
+}
+
+// AgentConfig is the normalized projection of one agent's platform settings
+// (AgentSettings stored under Document.Workers).
+type AgentConfig struct {
+	ant.Base
+	WorkerID       string `ant:"unique"`
+	Revision       int64
+	ProjectsJSON   string
+	Model          string
+	Role           string
+	GuardrailsJSON string
+}
+
 // AuditRecord stores control-plane operation audit entries.
 type AuditRecord struct {
 	ant.Base
@@ -76,6 +114,8 @@ type AppDB struct {
 	Agents            ant.Table[AgentRecord]
 	Sessions          ant.Table[Session]
 	PlatformRevisions ant.Table[PlatformRevision]
+	ProjectConfigs    ant.Table[ProjectConfig]
+	AgentConfigs      ant.Table[AgentConfig]
 	AuditRecords      ant.Table[AuditRecord]
 	UsageRecords      ant.Table[UsageRecord]
 }
@@ -85,6 +125,8 @@ var (
 	Agents            = ant.Fields[AgentRecord]()
 	Sessions          = ant.Fields[Session]()
 	PlatformRevisions = ant.Fields[PlatformRevision]()
+	ProjectConfigs    = ant.Fields[ProjectConfig]()
+	AgentConfigs      = ant.Fields[AgentConfig]()
 	AuditRecords      = ant.Fields[AuditRecord]()
 	UsageRecords      = ant.Fields[UsageRecord]()
 )
