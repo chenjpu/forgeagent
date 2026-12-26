@@ -414,13 +414,16 @@ export function ProjectsPage() {
                   dataIndex: "repo",
                   render: (_: string, p) => (
                     <div>
-                      <Typography.Text code>{p.repo}</Typography.Text>
-                      <div style={{ color: "rgba(0,0,0,.45)", fontSize: 12 }}>{p.giteaUrl}</div>
-                      <div style={{ marginTop: 4 }}>
-                        <Tag color={p.webhookSecretSet ? "success" : "error"}>
+                      <Space size={6} wrap align="center">
+                        <Typography.Text code>{p.repo}</Typography.Text>
+                        <Tag
+                          color={p.webhookSecretSet ? "success" : "error"}
+                          style={{ marginInlineEnd: 0 }}
+                        >
                           {p.webhookSecretSet ? t("projects.secretSet") : t("projects.noSecret")}
                         </Tag>
-                      </div>
+                      </Space>
+                      <div style={{ color: "rgba(0,0,0,.45)", fontSize: 12 }}>{p.giteaUrl}</div>
                     </div>
                   ),
                 },
