@@ -775,6 +775,29 @@ func TestSupervisorLabelTriggerAndDrops(t *testing.T) {
 	}
 }
 
+func TestSupervisorProjectPausedSkipsModel(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.sup.mu.Lock()
+	f.sup.projects["demo"].Paused = true
+	f.sup.mu.Unlock()
+	f.g.seedIssue(32, gitea.Issue{Title: "Paused", Body: "Body", State: "open"})
+	f.g.addHumanComment(32, "alice", "@agent should not run")
+	before := len(f.g.commentsFor(32))
+	if err := f.sup.handle(ctx, issueCommentEvent("paused-1", 32)); err != nil {
+		t.Fatalf("paused handle: %v", err)
+	}
+	if len(f.o.prompts("ses_1")) != 0 {
+		t.Fatal("paused project must not call OpenCode")
+	}
+	if len(f.g.commentsFor(32)) != before {
+		t.Fatal("paused project must not post a comment")
+	}
+	if !f.processed("demo:paused-1") || f.pendingCount() != 0 {
+		t.Fatalf("paused delivery should settle safely: processed=%v pending=%d", f.processed("demo:paused-1"), f.pendingCount())
+	}
+}
+
 func TestSupervisorGuardrailsBlockRapidRepeatedTriggers(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

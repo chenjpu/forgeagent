@@ -4,6 +4,8 @@ package forgeagent.v1;
 
 option go_package = "github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv1";
 
+import "forgeagent/v1/runtime.proto";
+
 // ProjectService manages projects, trigger rules and bot account credentials.
 // Secret values are write-only and configured online: responses leave
 // token/bot_token/webhook_secret empty and report only *_set flags.
@@ -86,6 +88,11 @@ message Project {
   // provider identifies the upstream Git platform. Empty defaults to "gitea"
   // for backward compatibility; Gitea/Forgejo use the Gitea-compatible adapter.
   string provider = 22;
+  // paused is the project-level kill switch: matching events are ignored and
+  // workers settle deliveries without calling the model.
+  bool paused = 23;
+  // guardrails is the project-level AI risk policy shared by agents/workers.
+  Guardrails guardrails = 24;
 }
 
 message ListProjectsRequest {}

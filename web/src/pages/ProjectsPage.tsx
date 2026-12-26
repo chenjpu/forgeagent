@@ -1,5 +1,5 @@
 import { CheckCircleOutlined, DeleteOutlined, EditOutlined, LinkOutlined, PlusOutlined } from "@ant-design/icons";
-import { App, Button, Card, Checkbox, Form, Input, Modal, Select, Space, Table, Tabs, Tag, Typography } from "antd";
+import { App, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Select, Space, Table, Tabs, Tag, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "@bufbuild/protobuf";
 import { useEffect, useState } from "react";
@@ -36,6 +36,14 @@ interface ProjectFormValues {
   publish_branch_prefix?: string;
   bot_token?: string;
   webhook_secret?: string;
+  paused?: boolean;
+  project_guardrails_enabled?: boolean;
+  project_guardrails_max_concurrent?: number;
+  project_guardrails_min_interval?: string;
+  project_guardrails_max_per_minute?: number;
+  project_guardrails_max_per_day?: number;
+  project_guardrails_max_failures?: number;
+  project_guardrails_cooldown?: string;
   mention_names?: string;
   slash_commands?: string;
   labels?: string;
@@ -94,6 +102,28 @@ function formatPermissions(rules?: PermissionRule[]): string {
   return (rules ?? []).map((r) => `${r.action} ${r.resource} ${r.effect}`).join("\n");
 }
 
+const defaultProjectGuardrails = {
+  maxConcurrentTurns: 2,
+  minTriggerInterval: "30s",
+  maxTriggersPerMinute: 30,
+  maxTriggersPerDay: 500,
+  maxConsecutiveFailures: 5,
+  cooldown: "10m",
+};
+
+function projectGuardrailsFromValues(values: ProjectFormValues) {
+  if (!values.project_guardrails_enabled) return undefined;
+  return {
+    disable: false,
+    maxConcurrentTurns: values.project_guardrails_max_concurrent ?? defaultProjectGuardrails.maxConcurrentTurns,
+    minTriggerInterval: (values.project_guardrails_min_interval ?? defaultProjectGuardrails.minTriggerInterval).trim(),
+    maxTriggersPerMinute: values.project_guardrails_max_per_minute ?? defaultProjectGuardrails.maxTriggersPerMinute,
+    maxTriggersPerDay: values.project_guardrails_max_per_day ?? defaultProjectGuardrails.maxTriggersPerDay,
+    maxConsecutiveFailures: values.project_guardrails_max_failures ?? defaultProjectGuardrails.maxConsecutiveFailures,
+    cooldown: (values.project_guardrails_cooldown ?? defaultProjectGuardrails.cooldown).trim(),
+  };
+}
+
 export function ProjectsPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
@@ -102,7 +132,7 @@ export function ProjectsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [formTab, setFormTab] = useState("basic");
-  const formSteps = ["basic", "credentials", "tools", "triggers"];
+  const formSteps = ["basic", "credentials", "tools", "guardrails", "triggers"];
   const formStepIndex = Math.max(0, formSteps.indexOf(formTab));
   const me = useMe();
   const role = me.data?.user?.role ?? "viewer";
@@ -205,6 +235,19 @@ export function ProjectsPage() {
       publish_branch_prefix: p?.publish?.branchPrefix ?? "",
       bot_token: "",
       webhook_secret: "",
+      paused: p?.paused ?? false,
+      project_guardrails_enabled: Boolean(p?.guardrails && !p.guardrails.disable),
+      project_guardrails_max_concurrent:
+        p?.guardrails?.maxConcurrentTurns || defaultProjectGuardrails.maxConcurrentTurns,
+      project_guardrails_min_interval:
+        p?.guardrails?.minTriggerInterval || defaultProjectGuardrails.minTriggerInterval,
+      project_guardrails_max_per_minute:
+        p?.guardrails?.maxTriggersPerMinute || defaultProjectGuardrails.maxTriggersPerMinute,
+      project_guardrails_max_per_day:
+        p?.guardrails?.maxTriggersPerDay || defaultProjectGuardrails.maxTriggersPerDay,
+      project_guardrails_max_failures:
+        p?.guardrails?.maxConsecutiveFailures || defaultProjectGuardrails.maxConsecutiveFailures,
+      project_guardrails_cooldown: p?.guardrails?.cooldown || defaultProjectGuardrails.cooldown,
       mention_names: (p?.triggers?.mentionNames ?? []).join(", "),
       slash_commands: (p?.triggers?.slashCommands ?? []).join(", "),
       labels: (p?.triggers?.labels ?? []).join(", "),
@@ -239,6 +282,7 @@ export function ProjectsPage() {
       basic: ["id", "gitea_url", "repo"],
       credentials: ["webhook_secret"],
       tools: [],
+      guardrails: [],
       triggers: [],
     };
     try {
@@ -262,6 +306,8 @@ export function ProjectsPage() {
           setFormTab("credentials");
         } else if (["tool_profile", "permissions", "publish_enabled", "publish_base_branch", "publish_branch_prefix"].includes(first)) {
           setFormTab("tools");
+        } else if (first === "paused" || first.startsWith("project_guardrails")) {
+          setFormTab("guardrails");
         } else {
           setFormTab("triggers");
         }
@@ -306,6 +352,8 @@ export function ProjectsPage() {
       }),
       botToken: (values.bot_token ?? "").trim(),
       webhookSecret: (values.webhook_secret ?? "").trim(),
+      paused: Boolean(values.paused),
+      guardrails: projectGuardrailsFromValues(values),
       triggers,
     });
     await putProject.mutateAsync(project);
@@ -353,7 +401,10 @@ export function ProjectsPage() {
                   dataIndex: "id",
                   render: (_: string, p) => (
                     <div>
-                      <Typography.Text strong>{p.id}</Typography.Text>
+                      <Space size={6}>
+                        <Typography.Text strong>{p.id}</Typography.Text>
+                        {p.paused ? <Tag color="warning">{t("projects.pausedTag")}</Tag> : null}
+                      </Space>
                       <div style={{ color: "rgba(0,0,0,.45)" }}>{p.name || "-"}</div>
                     </div>
                   ),
@@ -590,6 +641,47 @@ export function ProjectsPage() {
                       </Form.Item>
                       <Form.Item label={t("projects.publishBranchPrefix")} name="publish_branch_prefix" style={{ width: 360 }}>
                         <Input placeholder="forgeagent/" />
+                      </Form.Item>
+                    </Space>
+                  </>
+                ),
+              },
+              {
+                key: "guardrails",
+                label: t("projects.formTabs.guardrails"),
+                forceRender: true,
+                children: (
+                  <>
+                    <Form.Item name="paused" valuePropName="checked">
+                      <Checkbox>{t("projects.paused")}</Checkbox>
+                    </Form.Item>
+                    <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+                      {t("projects.pausedHint")}
+                    </Typography.Paragraph>
+                    <Form.Item name="project_guardrails_enabled" valuePropName="checked">
+                      <Checkbox>{t("projects.projectGuardrailsEnabled")}</Checkbox>
+                    </Form.Item>
+                    <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "4px 0 12px" }}>
+                      {t("projects.projectGuardrailsHint")}
+                    </Typography.Paragraph>
+                    <Space wrap size={16} align="start">
+                      <Form.Item label={t("projects.guardrailsMaxConcurrent")} name="project_guardrails_max_concurrent">
+                        <InputNumber min={1} max={64} style={{ width: 180 }} />
+                      </Form.Item>
+                      <Form.Item label={t("projects.guardrailsMinInterval")} name="project_guardrails_min_interval">
+                        <Input placeholder="30s" style={{ width: 180 }} />
+                      </Form.Item>
+                      <Form.Item label={t("projects.guardrailsMaxPerMinute")} name="project_guardrails_max_per_minute">
+                        <InputNumber min={1} max={100000} style={{ width: 180 }} />
+                      </Form.Item>
+                      <Form.Item label={t("projects.guardrailsMaxPerDay")} name="project_guardrails_max_per_day">
+                        <InputNumber min={1} max={10000000} style={{ width: 180 }} />
+                      </Form.Item>
+                      <Form.Item label={t("projects.guardrailsMaxFailures")} name="project_guardrails_max_failures">
+                        <InputNumber min={1} max={1000} style={{ width: 180 }} />
+                      </Form.Item>
+                      <Form.Item label={t("projects.guardrailsCooldown")} name="project_guardrails_cooldown">
+                        <Input placeholder="10m" style={{ width: 180 }} />
                       </Form.Item>
                     </Space>
                   </>

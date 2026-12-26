@@ -191,6 +191,12 @@ type Project struct {
 	// inherits the worker-level model (online workers map, then
 	// opencode.model, then the agent default).
 	Model string `json:"model,omitempty"`
+	// Paused is the project-level kill switch: webhook ingress ignores events
+	// and workers settle deliveries without calling the model.
+	Paused bool `json:"paused,omitempty"`
+	// Guardrails is the project-level AI risk policy shared across agents and
+	// workers on this project. Nil means no project-level extra limits.
+	Guardrails *GuardrailsConfig `json:"guardrails,omitempty"`
 	// Publish enables the optional commit/push/PR workflow for workspace edits.
 	Publish  PublishConfig `json:"publish,omitempty"`
 	Triggers Triggers      `json:"triggers"`

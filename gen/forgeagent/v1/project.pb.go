@@ -294,7 +294,12 @@ type Project struct {
 	Model string `protobuf:"bytes,21,opt,name=model,proto3" json:"model,omitempty"`
 	// provider identifies the upstream Git platform. Empty defaults to "gitea"
 	// for backward compatibility; Gitea/Forgejo use the Gitea-compatible adapter.
-	Provider      string `protobuf:"bytes,22,opt,name=provider,proto3" json:"provider,omitempty"`
+	Provider string `protobuf:"bytes,22,opt,name=provider,proto3" json:"provider,omitempty"`
+	// paused is the project-level kill switch: matching events are ignored and
+	// workers settle deliveries without calling the model.
+	Paused bool `protobuf:"varint,23,opt,name=paused,proto3" json:"paused,omitempty"`
+	// guardrails is the project-level AI risk policy shared by agents/workers.
+	Guardrails    *Guardrails `protobuf:"bytes,24,opt,name=guardrails,proto3" json:"guardrails,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -484,6 +489,20 @@ func (x *Project) GetProvider() string {
 		return x.Provider
 	}
 	return ""
+}
+
+func (x *Project) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
+}
+
+func (x *Project) GetGuardrails() *Guardrails {
+	if x != nil {
+		return x.Guardrails
+	}
+	return nil
 }
 
 type ListProjectsRequest struct {
@@ -1374,7 +1393,7 @@ var File_forgeagent_v1_project_proto protoreflect.FileDescriptor
 
 const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\n" +
-	"\x1bforgeagent/v1/project.proto\x12\rforgeagent.v1\"\xb8\x03\n" +
+	"\x1bforgeagent/v1/project.proto\x12\rforgeagent.v1\x1a\x1bforgeagent/v1/runtime.proto\"\xb8\x03\n" +
 	"\bTriggers\x12#\n" +
 	"\rmention_names\x18\x01 \x03(\tR\fmentionNames\x12%\n" +
 	"\x0eslash_commands\x18\x02 \x03(\tR\rslashCommands\x12\x16\n" +
@@ -1398,7 +1417,7 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1f\n" +
 	"\vbase_branch\x18\x02 \x01(\tR\n" +
 	"baseBranch\x12#\n" +
-	"\rbranch_prefix\x18\x03 \x01(\tR\fbranchPrefix\"\xf8\x05\n" +
+	"\rbranch_prefix\x18\x03 \x01(\tR\fbranchPrefix\"\xcb\x06\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -1422,7 +1441,11 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\ftool_profile\x18\x13 \x01(\tR\vtoolProfile\x126\n" +
 	"\apublish\x18\x14 \x01(\v2\x1c.forgeagent.v1.PublishConfigR\apublish\x12\x14\n" +
 	"\x05model\x18\x15 \x01(\tR\x05model\x12\x1a\n" +
-	"\bprovider\x18\x16 \x01(\tR\bprovider\"\x15\n" +
+	"\bprovider\x18\x16 \x01(\tR\bprovider\x12\x16\n" +
+	"\x06paused\x18\x17 \x01(\bR\x06paused\x129\n" +
+	"\n" +
+	"guardrails\x18\x18 \x01(\v2\x19.forgeagent.v1.GuardrailsR\n" +
+	"guardrails\"\x15\n" +
 	"\x13ListProjectsRequest\"\x85\x01\n" +
 	"\x14ListProjectsResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x03R\brevision\x12\x1d\n" +
@@ -1539,37 +1562,39 @@ var file_forgeagent_v1_project_proto_goTypes = []any{
 	(*RegisterWebhookRequest)(nil),  // 17: forgeagent.v1.RegisterWebhookRequest
 	(*RegisterWebhookResponse)(nil), // 18: forgeagent.v1.RegisterWebhookResponse
 	nil,                             // 19: forgeagent.v1.Triggers.LabelPromptsEntry
+	(*Guardrails)(nil),              // 20: forgeagent.v1.Guardrails
 }
 var file_forgeagent_v1_project_proto_depIdxs = []int32{
 	19, // 0: forgeagent.v1.Triggers.label_prompts:type_name -> forgeagent.v1.Triggers.LabelPromptsEntry
 	0,  // 1: forgeagent.v1.Project.triggers:type_name -> forgeagent.v1.Triggers
 	1,  // 2: forgeagent.v1.Project.permissions:type_name -> forgeagent.v1.PermissionRule
 	2,  // 3: forgeagent.v1.Project.publish:type_name -> forgeagent.v1.PublishConfig
-	3,  // 4: forgeagent.v1.ListProjectsResponse.projects:type_name -> forgeagent.v1.Project
-	3,  // 5: forgeagent.v1.GetProjectResponse.project:type_name -> forgeagent.v1.Project
-	3,  // 6: forgeagent.v1.PutProjectRequest.project:type_name -> forgeagent.v1.Project
-	3,  // 7: forgeagent.v1.PutProjectResponse.project:type_name -> forgeagent.v1.Project
-	14, // 8: forgeagent.v1.GetWebhookResponse.hooks:type_name -> forgeagent.v1.Hook
-	14, // 9: forgeagent.v1.RegisterWebhookResponse.hook:type_name -> forgeagent.v1.Hook
-	4,  // 10: forgeagent.v1.ProjectService.ListProjects:input_type -> forgeagent.v1.ListProjectsRequest
-	6,  // 11: forgeagent.v1.ProjectService.GetProject:input_type -> forgeagent.v1.GetProjectRequest
-	8,  // 12: forgeagent.v1.ProjectService.PutProject:input_type -> forgeagent.v1.PutProjectRequest
-	10, // 13: forgeagent.v1.ProjectService.DeleteProject:input_type -> forgeagent.v1.DeleteProjectRequest
-	12, // 14: forgeagent.v1.ProjectService.CheckBot:input_type -> forgeagent.v1.CheckBotRequest
-	15, // 15: forgeagent.v1.WebhookService.GetWebhook:input_type -> forgeagent.v1.GetWebhookRequest
-	17, // 16: forgeagent.v1.WebhookService.RegisterWebhook:input_type -> forgeagent.v1.RegisterWebhookRequest
-	5,  // 17: forgeagent.v1.ProjectService.ListProjects:output_type -> forgeagent.v1.ListProjectsResponse
-	7,  // 18: forgeagent.v1.ProjectService.GetProject:output_type -> forgeagent.v1.GetProjectResponse
-	9,  // 19: forgeagent.v1.ProjectService.PutProject:output_type -> forgeagent.v1.PutProjectResponse
-	11, // 20: forgeagent.v1.ProjectService.DeleteProject:output_type -> forgeagent.v1.DeleteProjectResponse
-	13, // 21: forgeagent.v1.ProjectService.CheckBot:output_type -> forgeagent.v1.CheckBotResponse
-	16, // 22: forgeagent.v1.WebhookService.GetWebhook:output_type -> forgeagent.v1.GetWebhookResponse
-	18, // 23: forgeagent.v1.WebhookService.RegisterWebhook:output_type -> forgeagent.v1.RegisterWebhookResponse
-	17, // [17:24] is the sub-list for method output_type
-	10, // [10:17] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	20, // 4: forgeagent.v1.Project.guardrails:type_name -> forgeagent.v1.Guardrails
+	3,  // 5: forgeagent.v1.ListProjectsResponse.projects:type_name -> forgeagent.v1.Project
+	3,  // 6: forgeagent.v1.GetProjectResponse.project:type_name -> forgeagent.v1.Project
+	3,  // 7: forgeagent.v1.PutProjectRequest.project:type_name -> forgeagent.v1.Project
+	3,  // 8: forgeagent.v1.PutProjectResponse.project:type_name -> forgeagent.v1.Project
+	14, // 9: forgeagent.v1.GetWebhookResponse.hooks:type_name -> forgeagent.v1.Hook
+	14, // 10: forgeagent.v1.RegisterWebhookResponse.hook:type_name -> forgeagent.v1.Hook
+	4,  // 11: forgeagent.v1.ProjectService.ListProjects:input_type -> forgeagent.v1.ListProjectsRequest
+	6,  // 12: forgeagent.v1.ProjectService.GetProject:input_type -> forgeagent.v1.GetProjectRequest
+	8,  // 13: forgeagent.v1.ProjectService.PutProject:input_type -> forgeagent.v1.PutProjectRequest
+	10, // 14: forgeagent.v1.ProjectService.DeleteProject:input_type -> forgeagent.v1.DeleteProjectRequest
+	12, // 15: forgeagent.v1.ProjectService.CheckBot:input_type -> forgeagent.v1.CheckBotRequest
+	15, // 16: forgeagent.v1.WebhookService.GetWebhook:input_type -> forgeagent.v1.GetWebhookRequest
+	17, // 17: forgeagent.v1.WebhookService.RegisterWebhook:input_type -> forgeagent.v1.RegisterWebhookRequest
+	5,  // 18: forgeagent.v1.ProjectService.ListProjects:output_type -> forgeagent.v1.ListProjectsResponse
+	7,  // 19: forgeagent.v1.ProjectService.GetProject:output_type -> forgeagent.v1.GetProjectResponse
+	9,  // 20: forgeagent.v1.ProjectService.PutProject:output_type -> forgeagent.v1.PutProjectResponse
+	11, // 21: forgeagent.v1.ProjectService.DeleteProject:output_type -> forgeagent.v1.DeleteProjectResponse
+	13, // 22: forgeagent.v1.ProjectService.CheckBot:output_type -> forgeagent.v1.CheckBotResponse
+	16, // 23: forgeagent.v1.WebhookService.GetWebhook:output_type -> forgeagent.v1.GetWebhookResponse
+	18, // 24: forgeagent.v1.WebhookService.RegisterWebhook:output_type -> forgeagent.v1.RegisterWebhookResponse
+	18, // [18:25] is the sub-list for method output_type
+	11, // [11:18] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_forgeagent_v1_project_proto_init() }
@@ -1577,6 +1602,7 @@ func file_forgeagent_v1_project_proto_init() {
 	if File_forgeagent_v1_project_proto != nil {
 		return
 	}
+	file_forgeagent_v1_runtime_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

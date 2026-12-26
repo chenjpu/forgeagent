@@ -4,7 +4,7 @@ ForgeAgent 是一个面向 Gitea/Forgejo 等代码托管平台的自托管事件
 
 - **仓库**：`chenjpu/forgeagent`（`https://github.com/chenjpu/forgeagent`）
 - **定位**：通用的人机协作 Agent 网关，不绑定 RongLabel 或任何单一仓库；通过项目配置把任意仓库接入。
-- **存储**：默认 JetStream KV（12 个桶，按 `kv_prefix` 隔离，默认 `forgeagent`）加同前缀的 JetStream 事件流 `FORGEAGENT_<prefix>_EVENTS`；保留 `state_store: "file"` 作为显式单机文件 fallback。
+- **存储**：默认 JetStream KV（13 个桶，按 `kv_prefix` 隔离，默认 `forgeagent`）加同前缀的 JetStream 事件流 `FORGEAGENT_<prefix>_EVENTS`；保留 `state_store: "file"` 作为显式单机文件 fallback。
 - **事件传输**：JetStream WorkQueue stream + 每项目/domain 的 durable pull consumer；`MaxAge=event_ttl`、`AckWait=ack_wait`、`MaxDeliver=max_deliver`；失败 `NakWithDelay` 重投，达到最大投递次数或 TTL 过期进入 DLQ，控制面可重放/删除。
 - **控制面**：`forgeagent-control` 以 **ConnectRPC（protobuf 契约）** 提供 API，并内置 React 19 + Vite + Ant Design + TanStack Query + Connect-Web 纯静态控制台：多用户登录（默认 owner 启动引导、用户管理、四级角色）、项目/规则热更新（写入 KV 并广播给 relay/worker）、Gitea webhook 检查与注册、Check bot、Agent 注册表与一次性 worker token（支持一键导出跨平台运行包）、delivery 审计、worker/会话/pending/回复视图、一键重放、Dead letters（DLQ）查看/重放/删除、reconcile 状态。旧 REST `/api/*` 保留兼容，React 控制台使用 Connect。
 
@@ -100,7 +100,7 @@ export GITEA_TOKEN='...'                      # 控制台调用 Gitea API 的全
 
 ### JetStream KV 桶
 
-同一 `kv_prefix`（默认 `forgeagent`）下使用 12 个 FileStorage 桶（History=1）：
+同一 `kv_prefix`（默认 `forgeagent`）下使用 13 个 FileStorage 桶（History=1）：
 
 | 桶 | 内容 | TTL |
 | --- | --- | --- |
@@ -116,6 +116,7 @@ export GITEA_TOKEN='...'                      # 控制台调用 Gitea API 的全
 | `<prefix>_users` | 控制台用户账号（bcrypt 密码哈希、角色、禁用状态） | 无 |
 | `<prefix>_sessions` | 控制台登录会话（只存 token 的 SHA-256、用户名、过期时间） | 默认 7 天 |
 | `<prefix>_agents` | Worker Agent 注册表（worker_id、名称、禁用标记、token 的 SHA-256 哈希、时间戳/创建人） | 无 |
+| `<prefix>_guardrails` | 项目级 AI 风控共享状态（分钟/日计数、并发槽、资源 debounce、失败/冷却） | 48h（写入刷新） |
 
 ### Webhook 注册
 
