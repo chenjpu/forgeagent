@@ -227,6 +227,34 @@ func TestDBBackendSessionsAndAuditViaHTTP(t *testing.T) {
 	if row, ok := got["user.create"]; !ok || row.Resource != "user:alice" || row.Detail != "role=viewer" {
 		t.Fatalf("user.create audit = %+v", got["user.create"])
 	}
+
+	// AuditService.ListAudit exposes persisted rows over Connect with filters.
+	resp, body = connectPost(t, ts.URL, "/forgeagent.v1.AuditService/ListAudit", map[string]any{
+		"actor": "admin", "action": "project.save", "limit": 10,
+	}, true)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"available":true`) ||
+		!strings.Contains(string(body), `"action":"project.save"`) ||
+		strings.Contains(string(body), `"action":"user.create"`) ||
+		strings.Contains(string(body), `"actor":"alice"`) {
+		t.Fatalf("list audit = %d %s", resp.StatusCode, body)
+	}
+	resp, body = connectPost(t, ts.URL, "/forgeagent.v1.AuditService/ListAudit", map[string]any{
+		"action": "missing.action",
+	}, true)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"available":true`) ||
+		strings.Contains(string(body), `"records":[{`) {
+		t.Fatalf("list audit empty = %d %s", resp.StatusCode, body)
+	}
+	resp, body = connectPost(t, ts.URL, "/forgeagent.v1.AuditService/ListAudit", map[string]any{
+		"actor": strings.Repeat("a", 129),
+	}, true)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), `"invalid_argument"`) {
+		t.Fatalf("list audit too long = %d %s", resp.StatusCode, body)
+	}
+	resp, body = connectPost(t, ts.URL, "/forgeagent.v1.AuditService/ListAudit", map[string]any{}, false)
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), `"unauthenticated"`) {
+		t.Fatalf("list audit unauth = %d %s", resp.StatusCode, body)
+	}
 }
 
 func TestDBBackendReportUsageHTTP(t *testing.T) {

@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package forgeagent.v1;
+
+option go_package = "github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv1";
+
+// AuditService exposes control-plane audit records. The relational backend
+// answers from audit_records; NATS-only deployments report available=false.
+service AuditService {
+  rpc ListAudit(ListAuditRequest) returns (ListAuditResponse);
+}
+
+// AuditRecord is one control-plane mutation metadata entry.
+message AuditRecord {
+  string time = 1;
+  string actor = 2;
+  string action = 3;
+  string resource = 4;
+  string detail = 5;
+}
+
+message ListAuditRequest {
+  int32 limit = 1;
+  string actor = 2;
+  string action = 3;
+}
+
+message ListAuditResponse {
+  // available is false when no relational audit store is configured.
+  bool available = 1;
+  repeated AuditRecord records = 2;
+}

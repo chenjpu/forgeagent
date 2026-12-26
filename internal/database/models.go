@@ -94,6 +94,12 @@ type AuditRecord struct {
 	Detail   string
 }
 
+// AuditFilter narrows audit queries by actor and/or action.
+type AuditFilter struct {
+	Actor  string
+	Action string
+}
+
 // UsageRecord stores per-turn model usage/cost metrics (phase 1 table).
 type UsageRecord struct {
 	ant.Base

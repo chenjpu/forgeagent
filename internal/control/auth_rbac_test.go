@@ -150,6 +150,8 @@ func TestControlDefaultOwnerLoginUsersAndRBAC(t *testing.T) {
 	expectConnectCode(t, resp, body, "permission_denied")
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.UserService/ListUsers", viewerAuth, map[string]any{})
 	expectConnectCode(t, resp, body, "permission_denied")
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.AuditService/ListAudit", viewerAuth, map[string]any{})
+	expectConnectCode(t, resp, body, "permission_denied")
 
 	// Admin can manage projects but cannot delete projects or manage users.
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.ProjectService/PutProject", adminAuth, map[string]any{
@@ -162,6 +164,11 @@ func TestControlDefaultOwnerLoginUsersAndRBAC(t *testing.T) {
 	expectConnectCode(t, resp, body, "permission_denied")
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.UserService/ListUsers", adminAuth, map[string]any{})
 	expectConnectCode(t, resp, body, "permission_denied")
+	// NATS-only mode reports audit querying as unavailable instead of failing.
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.AuditService/ListAudit", adminAuth, map[string]any{})
+	if resp.StatusCode != 200 || strings.Contains(string(body), `"available":true`) {
+		t.Fatalf("admin audit = %d %s", resp.StatusCode, body)
+	}
 
 	// Operator can replay/reset but cannot change project configuration.
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.EventService/ReplayEvent", operatorAuth, map[string]any{"project": "demo", "number": 1})
@@ -177,6 +184,8 @@ func TestControlDefaultOwnerLoginUsersAndRBAC(t *testing.T) {
 	})
 	expectConnectCode(t, resp, body, "permission_denied")
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.UserService/ListUsers", operatorAuth, map[string]any{})
+	expectConnectCode(t, resp, body, "permission_denied")
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.AuditService/ListAudit", operatorAuth, map[string]any{})
 	expectConnectCode(t, resp, body, "permission_denied")
 
 	// Owner is the only role that can manage users; last enabled owner is protected.

@@ -123,6 +123,28 @@ type AuditBackend interface {
 	AddAudit(actor, action, resource, detail string) error
 }
 
+// AuditQueryBackend is the optional audit read surface. The relational backend
+// answers from audit_records; NATS-only deployments omit it and the console
+// reports available=false.
+type AuditQueryBackend interface {
+	QueryAudit(filter AuditQuery, limit int) ([]AuditRow, error)
+}
+
+// AuditQuery narrows audit rows by actor and/or action.
+type AuditQuery struct {
+	Actor  string
+	Action string
+}
+
+// AuditRow is one audit record returned to the console.
+type AuditRow struct {
+	Time     string
+	Actor    string
+	Action   string
+	Resource string
+	Detail   string
+}
+
 // SeedIfEmpty loads a JSON platform document from path and writes it to KV
 // when no platform document exists yet. It returns true when it seeded KV.
 func SeedIfEmpty(backend Backend, path string) (bool, error) {

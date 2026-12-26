@@ -638,12 +638,31 @@ func (s *Store) AddAudit(a AuditRecord) error {
 }
 
 func (s *Store) ListAudit(limit int) ([]AuditRecord, error) {
+	rows, err := s.QueryAudit(AuditFilter{}, limit)
+	return rows, err
+}
+
+// QueryAudit returns audit rows newest first, optionally filtered by exact
+// actor and/or action.
+func (s *Store) QueryAudit(filter AuditFilter, limit int) ([]AuditRecord, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	rows, err := s.db.AuditRecords.OrderByDesc(&AuditRecords.ID).Limit(limit).All(context.Background())
+	ctx := context.Background()
+	var conds []ant.Cond
+	if actor := strings.TrimSpace(filter.Actor); actor != "" {
+		conds = append(conds, ant.Eq(&AuditRecords.Actor, actor))
+	}
+	if action := strings.TrimSpace(filter.Action); action != "" {
+		conds = append(conds, ant.Eq(&AuditRecords.Action, action))
+	}
+	q := s.db.AuditRecords.Query()
+	if len(conds) > 0 {
+		q = q.Where(conds...)
+	}
+	rows, err := q.OrderByDesc(&AuditRecords.ID).Limit(limit).All(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list audit records: %w", err)
 	}
 	out := make([]AuditRecord, 0, len(rows))
 	for _, r := range rows {

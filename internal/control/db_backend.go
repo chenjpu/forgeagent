@@ -259,6 +259,24 @@ func (b *DBBackend) AddAudit(actor, action, resource, detail string) error {
 	})
 }
 
+// QueryAudit returns persisted audit rows newest first matching filter.
+func (b *DBBackend) QueryAudit(filter AuditQuery, limit int) ([]AuditRow, error) {
+	rows, err := b.db.QueryAudit(database.AuditFilter{
+		Actor: filter.Actor, Action: filter.Action,
+	}, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AuditRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, AuditRow{
+			Time: r.CreatedAt.UTC().Format(time.RFC3339), Actor: r.Actor,
+			Action: r.Action, Resource: r.Resource, Detail: r.Detail,
+		})
+	}
+	return out, nil
+}
+
 // RecordUsage persists a worker-reported per-turn usage record.
 func (b *DBBackend) RecordUsage(entry UsageEntry) error {
 	return b.db.AddUsage(database.UsageRecord{

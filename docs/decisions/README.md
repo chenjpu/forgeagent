@@ -71,3 +71,4 @@ tests: [path/to/test]
 | [23](023-worker-usage-reporting-and-pg-ci.md) | Worker 用量采集上报与 PostgreSQL CI 集成测试 | active | storage |
 | [24](024-normalized-project-agent-config.md) | 平台项目/Agent 配置规范化投影表 | active | storage |
 | [25](025-usage-query-api-and-console-page.md) | 用量统计查询 API 与控制台用量页 | active | storage |
+| [26](026-audit-query-api-and-console-page.md) | 审计日志查询 API 与控制台审计页 | active | storage |

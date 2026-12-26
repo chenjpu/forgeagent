@@ -110,6 +110,29 @@ func TestStoreUsersAgentsAndSnapshotsSQLite(t *testing.T) {
 	if err != nil || len(audits) != 1 || audits[0].Action != "update_project" {
 		t.Fatalf("ListAudit = %+v err=%v", audits, err)
 	}
+	// QueryAudit filters by exact actor/action and returns newest first.
+	if err := st.AddAudit(AuditRecord{Actor: "alice", Action: "user.create", Resource: "user:bob"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddAudit(AuditRecord{Actor: "alice", Action: "agent.update", Resource: "agent:0001"}); err != nil {
+		t.Fatal(err)
+	}
+	byActor, err := st.QueryAudit(AuditFilter{Actor: "alice"}, 10)
+	if err != nil || len(byActor) != 2 || byActor[0].Action != "agent.update" || byActor[1].Action != "user.create" {
+		t.Fatalf("QueryAudit actor = %+v err=%v", byActor, err)
+	}
+	byAction, err := st.QueryAudit(AuditFilter{Action: "user.create"}, 10)
+	if err != nil || len(byAction) != 1 || byAction[0].Actor != "alice" || byAction[0].Resource != "user:bob" {
+		t.Fatalf("QueryAudit action = %+v err=%v", byAction, err)
+	}
+	limited, err := st.QueryAudit(AuditFilter{Actor: "alice"}, 1)
+	if err != nil || len(limited) != 1 || limited[0].Action != "agent.update" {
+		t.Fatalf("QueryAudit limit = %+v err=%v", limited, err)
+	}
+	none, err := st.QueryAudit(AuditFilter{Actor: "nobody"}, 10)
+	if err != nil || len(none) != 0 {
+		t.Fatalf("QueryAudit missing = %+v err=%v", none, err)
+	}
 	if err := st.AddUsage(UsageRecord{Project: "demo", WorkerID: "0001", Delivery: "d-1", SessionID: "s-1", Model: "m/x", InputTokens: 10, OutputTokens: 20, DurationMS: 100}); err != nil {
 		t.Fatal(err)
 	}
@@ -336,6 +359,14 @@ func TestStorePostgresOptional(t *testing.T) {
 	}
 	if err := st.AddAudit(AuditRecord{Actor: "test", Action: "pg_integration", Resource: workerID}); err != nil {
 		t.Fatalf("AddAudit: %v", err)
+	}
+	pgAction := "pg_integration_" + suffix
+	if err := st.AddAudit(AuditRecord{Actor: "pg-actor-" + suffix, Action: pgAction, Resource: workerID}); err != nil {
+		t.Fatalf("AddAudit filtered: %v", err)
+	}
+	pgAudits, err := st.QueryAudit(AuditFilter{Actor: "pg-actor-" + suffix, Action: pgAction}, 10)
+	if err != nil || len(pgAudits) != 1 || pgAudits[0].Action != pgAction || pgAudits[0].Resource != workerID {
+		t.Fatalf("QueryAudit = %+v err=%v", pgAudits, err)
 	}
 	if err := st.AddUsage(UsageRecord{Project: "pg", WorkerID: workerID, Delivery: suffix, Model: "m/pg", InputTokens: 1}); err != nil {
 		t.Fatalf("AddUsage: %v", err)
