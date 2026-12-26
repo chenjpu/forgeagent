@@ -2,6 +2,10 @@
   "listen": "127.0.0.1:18788",
   "nats_url": "nats://127.0.0.1:4222",
   "kv_prefix": "forgeagent",
+  "database": {
+    "driver": "sqlite",
+    "dsn": "file:./forgeagent.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
+  },
   "admin_user": "admin",
   "admin_password_env": "FORGEAGENT_CONTROL_PASSWORD",
   "webhook_base_url": "http://127.0.0.1:18787",

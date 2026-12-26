@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chenjpu/forgeagent/internal/database"
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/eventstream"
 	"github.com/chenjpu/forgeagent/internal/settings"
@@ -37,6 +38,9 @@ type Config struct {
 	MaxDeliver       int    `json:"max_deliver,omitempty"`
 	DLQTTL           string `json:"dlq_ttl,omitempty"`
 	SweepInterval    string `json:"sweep_interval,omitempty"`
+	// Database enables the optional relational control-plane store
+	// (PostgreSQL or SQLite). Empty driver keeps the NATS KV-only mode.
+	Database database.Config `json:"database,omitempty"`
 
 	adminPassword  string
 	natsPassword   string
@@ -185,6 +189,9 @@ func (c *Config) validate() error {
 		return err
 	}
 	if c.sweepInterval, err = parsePositiveDuration("sweep_interval", c.SweepInterval, 30*time.Second); err != nil {
+		return err
+	}
+	if err := c.Database.Normalize(); err != nil {
 		return err
 	}
 	return nil

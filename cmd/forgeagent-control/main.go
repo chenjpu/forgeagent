@@ -16,6 +16,7 @@ import (
 	"github.com/nats-io/nats.go"
 
 	"github.com/chenjpu/forgeagent/internal/control"
+	"github.com/chenjpu/forgeagent/internal/database"
 	"github.com/chenjpu/forgeagent/internal/relay"
 	"github.com/chenjpu/forgeagent/internal/settings"
 	"github.com/chenjpu/forgeagent/internal/state"
@@ -67,7 +68,26 @@ func run(configPath string) error {
 	if err != nil {
 		return fmt.Errorf("open jetstream kv (prefix %s): %w", cfg.KVPrefix, err)
 	}
-	if seeded, err := control.SeedIfEmpty(kv, cfg.SeedFile); err != nil {
+	var backend control.Backend = kv
+	if cfg.Database.Enabled() {
+		startCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		dbStore, err := database.Open(startCtx, cfg.Database)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("open control database: %w", err)
+		}
+		defer func() { _ = dbStore.Close() }()
+		dbBackend, err := control.NewDBBackend(kv, dbStore, logger.Printf)
+		if err != nil {
+			return err
+		}
+		if err := dbBackend.MigrateFromKV(); err != nil {
+			return fmt.Errorf("migrate control data to database: %w", err)
+		}
+		backend = dbBackend
+		logger.Printf("control: relational database enabled driver=%s (users/agents/config history/audit/usage)", cfg.Database.Driver)
+	}
+	if seeded, err := control.SeedIfEmpty(backend, cfg.SeedFile); err != nil {
 		return fmt.Errorf("seed platform config: %w", err)
 	} else if seeded {
 		logger.Printf("control: seeded platform config from %s", cfg.SeedFile)
@@ -76,7 +96,7 @@ func run(configPath string) error {
 	if err != nil {
 		return fmt.Errorf("init event stream publisher: %w", err)
 	}
-	srv, err := control.NewServer(cfg, kv, pub, logger)
+	srv, err := control.NewServer(cfg, backend, pub, logger)
 	if err != nil {
 		return err
 	}

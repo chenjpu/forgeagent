@@ -66,3 +66,4 @@ tests: [path/to/test]
 | [18](018-opencode-wait-long-lived-and-session-scoped-msgid.md) | OpenCode wait 长连接与按会话隔离的稳定消息 ID | active | architecture |
 | [19](019-worker-ai-guardrails.md) | Worker AI 风控：限流、并发、预算与熔断 | active | security |
 | [20](020-project-level-ai-guardrails.md) | 项目级 AI 风控与暂停开关 | active | security |
+| [21](021-relational-control-plane-db.md) | 控制面关系型数据库（PostgreSQL + SQLite）与 ant ORM 第一阶段 | active | storage |

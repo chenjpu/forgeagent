@@ -1,0 +1,258 @@
+{
+  "format": 1,
+  "dialect": "sqlite",
+  "latest": "0001_init",
+  "tables": [
+    {
+      "name": "agent_records",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "datetime"
+        },
+        {
+          "name": "updated_at",
+          "type": "datetime"
+        },
+        {
+          "name": "worker_id",
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "token_hash",
+          "type": "text"
+        },
+        {
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "name": "rotated_at",
+          "type": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "created_by",
+          "type": "text"
+        }
+      ],
+      "primaryKey": {
+        "name": "agent_records_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "uniques": [
+        {
+          "name": "agent_records_token_hash_key",
+          "columns": [
+            "token_hash"
+          ]
+        },
+        {
+          "name": "agent_records_worker_id_key",
+          "columns": [
+            "worker_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "audit_records",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "datetime"
+        },
+        {
+          "name": "updated_at",
+          "type": "datetime"
+        },
+        {
+          "name": "actor",
+          "type": "text"
+        },
+        {
+          "name": "action",
+          "type": "text"
+        },
+        {
+          "name": "resource",
+          "type": "text"
+        },
+        {
+          "name": "detail",
+          "type": "text"
+        }
+      ],
+      "primaryKey": {
+        "name": "audit_records_pkey",
+        "columns": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "platform_revisions",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "datetime"
+        },
+        {
+          "name": "updated_at",
+          "type": "datetime"
+        },
+        {
+          "name": "revision",
+          "type": "integer"
+        },
+        {
+          "name": "document",
+          "type": "text"
+        }
+      ],
+      "primaryKey": {
+        "name": "platform_revisions_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "uniques": [
+        {
+          "name": "platform_revisions_revision_key",
+          "columns": [
+            "revision"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "usage_records",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "datetime"
+        },
+        {
+          "name": "updated_at",
+          "type": "datetime"
+        },
+        {
+          "name": "project",
+          "type": "text"
+        },
+        {
+          "name": "worker_id",
+          "type": "text"
+        },
+        {
+          "name": "delivery",
+          "type": "text"
+        },
+        {
+          "name": "session_id",
+          "type": "text"
+        },
+        {
+          "name": "input_tokens",
+          "type": "integer"
+        },
+        {
+          "name": "output_tokens",
+          "type": "integer"
+        },
+        {
+          "name": "duration_ms",
+          "type": "integer"
+        }
+      ],
+      "primaryKey": {
+        "name": "usage_records_pkey",
+        "columns": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "user_records",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "datetime"
+        },
+        {
+          "name": "updated_at",
+          "type": "datetime"
+        },
+        {
+          "name": "username",
+          "type": "text"
+        },
+        {
+          "name": "display_name",
+          "type": "text"
+        },
+        {
+          "name": "password_hash",
+          "type": "text"
+        },
+        {
+          "name": "role",
+          "type": "text"
+        },
+        {
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "name": "created_by",
+          "type": "text"
+        }
+      ],
+      "primaryKey": {
+        "name": "user_records_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "uniques": [
+        {
+          "name": "user_records_username_key",
+          "columns": [
+            "username"
+          ]
+        }
+      ]
+    }
+  ]
+}
