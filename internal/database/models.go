@@ -32,6 +32,14 @@ type AgentRecord struct {
 	CreatedBy string
 }
 
+// Session stores one console login session keyed by hashed token.
+type Session struct {
+	ant.Base
+	TokenHash string `ant:"unique"`
+	Username  string
+	ExpiresAt time.Time
+}
+
 // PlatformRevision stores one immutable platform configuration snapshot.
 type PlatformRevision struct {
 	ant.Base
@@ -65,6 +73,7 @@ type AppDB struct {
 	ant.Context
 	Users             ant.Table[UserRecord]
 	Agents            ant.Table[AgentRecord]
+	Sessions          ant.Table[Session]
 	PlatformRevisions ant.Table[PlatformRevision]
 	AuditRecords      ant.Table[AuditRecord]
 	UsageRecords      ant.Table[UsageRecord]
@@ -73,6 +82,7 @@ type AppDB struct {
 var (
 	Users             = ant.Fields[UserRecord]()
 	Agents            = ant.Fields[AgentRecord]()
+	Sessions          = ant.Fields[Session]()
 	PlatformRevisions = ant.Fields[PlatformRevision]()
 	AuditRecords      = ant.Fields[AuditRecord]()
 	UsageRecords      = ant.Fields[UsageRecord]()

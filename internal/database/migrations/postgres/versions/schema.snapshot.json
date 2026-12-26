@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dialect": "postgres",
-  "latest": "0001_init",
+  "latest": "0002_add_sessions",
   "tables": [
     {
       "name": "agent_records",
@@ -142,6 +142,50 @@
           "name": "platform_revisions_revision_key",
           "columns": [
             "revision"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sessions",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "token_hash",
+          "type": "text"
+        },
+        {
+          "name": "username",
+          "type": "text"
+        },
+        {
+          "name": "expires_at",
+          "type": "timestamptz"
+        }
+      ],
+      "primaryKey": {
+        "name": "sessions_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "uniques": [
+        {
+          "name": "sessions_token_hash_key",
+          "columns": [
+            "token_hash"
           ]
         }
       ]

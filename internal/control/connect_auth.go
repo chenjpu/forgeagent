@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -100,6 +101,7 @@ func (h *connectService) ChangePassword(ctx context.Context, req *v1.ChangePassw
 	if err := s.backend.DeleteUserSessions(u.Username); err != nil {
 		s.logf("control: revoke sessions after password change failed username=%s: %v", u.Username, err)
 	}
+	s.audit(ctx, "user.change_password", "user:"+u.Username, "sessions_revoked=true")
 	s.logf("control: user %s changed password", u.Username)
 	return &v1.ChangePasswordResponse{}, nil
 }
@@ -161,6 +163,7 @@ func (h *connectService) CreateUser(ctx context.Context, req *v1.CreateUserReque
 		s.logf("control: create user %s failed: %v", username, err)
 		return nil, connectErr(connect.CodeUnavailable, "failed to create user")
 	}
+	s.audit(ctx, "user.create", "user:"+username, "role="+string(role))
 	s.logf("control: user %s created by=%s role=%s", username, actor.Username, role)
 	return &v1.CreateUserResponse{User: userProto(user)}, nil
 }
@@ -223,6 +226,7 @@ func (h *connectService) UpdateUser(ctx context.Context, req *v1.UpdateUserReque
 			s.logf("control: revoke sessions for %s failed: %v", username, err)
 		}
 	}
+	s.audit(ctx, "user.update", "user:"+username, fmt.Sprintf("role=%s disabled=%t password_changed=%t sessions_revoked=%t", role, u.Disabled, passwordChanged, changedAccess))
 	s.logf("control: user %s updated by=%s role=%s disabled=%t password_changed=%t", username, actor.Username, role, u.Disabled, passwordChanged)
 	return &v1.UpdateUserResponse{User: userProto(u)}, nil
 }
@@ -260,6 +264,7 @@ func (h *connectService) DeleteUser(ctx context.Context, req *v1.DeleteUserReque
 	if err := s.backend.DeleteUserSessions(username); err != nil {
 		s.logf("control: revoke sessions for deleted user %s failed: %v", username, err)
 	}
+	s.audit(ctx, "user.delete", "user:"+username, "")
 	s.logf("control: user %s deleted by=%s", username, actor.Username)
 	return &v1.DeleteUserResponse{Deleted: username}, nil
 }

@@ -312,6 +312,112 @@ func (s *Store) GetAgentByTokenHash(tokenHash string) (state.AgentRecord, bool, 
 	return agentFromModel(row), true, nil
 }
 
+// ---- console sessions ----
+
+func sessionFromModel(row *Session) state.SessionRecord {
+	return state.SessionRecord{Username: row.Username, ExpiresAt: formatTime(row.ExpiresAt)}
+}
+
+func (s *Store) PutSession(tokenHash string, rec state.SessionRecord) error {
+	tokenHash = strings.TrimSpace(tokenHash)
+	if tokenHash == "" {
+		return errors.New("session token hash is required")
+	}
+	expires := parseTime(rec.ExpiresAt)
+	ctx := context.Background()
+	_, err := s.db.Sessions.Where(ant.Eq(&Sessions.TokenHash, tokenHash)).First(ctx)
+	if errors.Is(err, ant.ErrNotFound) {
+		row := &Session{TokenHash: tokenHash, Username: rec.Username, ExpiresAt: expires}
+		row.CreatedAt = s.now()
+		row.UpdatedAt = row.CreatedAt
+		if err := s.db.Sessions.Insert(ctx, row); err != nil {
+			return fmt.Errorf("insert session: %w", err)
+		}
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("get session: %w", err)
+	}
+	_, err = s.db.Sessions.Where(ant.Eq(&Sessions.TokenHash, tokenHash)).Update(ctx,
+		ant.Set(&Sessions.Username, rec.Username),
+		ant.Set(&Sessions.ExpiresAt, expires),
+		ant.Set(&Sessions.UpdatedAt, s.now()),
+	)
+	if err != nil {
+		return fmt.Errorf("update session: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) GetSession(tokenHash string) (state.SessionRecord, bool, error) {
+	tokenHash = strings.TrimSpace(tokenHash)
+	if tokenHash == "" {
+		return state.SessionRecord{}, false, nil
+	}
+	row, err := s.db.Sessions.Where(ant.Eq(&Sessions.TokenHash, tokenHash)).First(context.Background())
+	if errors.Is(err, ant.ErrNotFound) {
+		return state.SessionRecord{}, false, nil
+	}
+	if err != nil {
+		return state.SessionRecord{}, false, fmt.Errorf("get session: %w", err)
+	}
+	if !row.ExpiresAt.IsZero() && !row.ExpiresAt.After(s.now()) {
+		_ = s.DeleteSession(tokenHash)
+		return state.SessionRecord{}, false, nil
+	}
+	return sessionFromModel(row), true, nil
+}
+
+func (s *Store) DeleteSession(tokenHash string) error {
+	tokenHash = strings.TrimSpace(tokenHash)
+	if tokenHash == "" {
+		return nil
+	}
+	if _, err := s.db.Sessions.Where(ant.Eq(&Sessions.TokenHash, tokenHash)).Delete(context.Background()); err != nil {
+		return fmt.Errorf("delete session: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) DeleteUserSessions(username string) error {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return nil
+	}
+	if _, err := s.db.Sessions.Where(ant.Eq(&Sessions.Username, username)).Delete(context.Background()); err != nil {
+		return fmt.Errorf("delete sessions for user %s: %w", username, err)
+	}
+	return nil
+}
+
+func (s *Store) CountSessions() (int64, error) {
+	n, err := s.db.Sessions.Count(context.Background())
+	if err != nil {
+		return 0, fmt.Errorf("count sessions: %w", err)
+	}
+	return n, nil
+}
+
+// DeleteExpiredSessions removes sessions whose ExpiresAt is at or before now.
+// Sessions with a zero ExpiresAt never expire.
+func (s *Store) DeleteExpiredSessions(now time.Time) (int64, error) {
+	rows, err := s.db.Sessions.All(context.Background())
+	if err != nil {
+		return 0, fmt.Errorf("list sessions: %w", err)
+	}
+	var deleted int64
+	for _, row := range rows {
+		if row.ExpiresAt.IsZero() || row.ExpiresAt.After(now) {
+			continue
+		}
+		if _, err := s.db.Sessions.Where(ant.Eq(&Sessions.TokenHash, row.TokenHash)).Delete(context.Background()); err != nil {
+			return deleted, fmt.Errorf("delete expired session: %w", err)
+		}
+		deleted++
+	}
+	return deleted, nil
+}
+
 // ---- platform config snapshots ----
 
 func (s *Store) LatestPlatformConfig() (settings.Document, bool, error) {

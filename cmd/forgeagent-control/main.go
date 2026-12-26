@@ -37,6 +37,8 @@ func run(configPath string) error {
 		return err
 	}
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	natsOpts := []nats.Option{
 		nats.Name("forgeagent-control"),
@@ -84,8 +86,32 @@ func run(configPath string) error {
 		if err := dbBackend.MigrateFromKV(); err != nil {
 			return fmt.Errorf("migrate control data to database: %w", err)
 		}
+		if n, err := dbStore.DeleteExpiredSessions(time.Now().UTC()); err != nil {
+			return fmt.Errorf("cleanup expired sessions: %w", err)
+		} else if n > 0 {
+			logger.Printf("control: removed %d expired session(s) from database", n)
+		}
+		sweepDone := make(chan struct{})
+		defer func() { stop(); <-sweepDone }()
+		go func() {
+			defer close(sweepDone)
+			ticker := time.NewTicker(10 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if n, err := dbStore.DeleteExpiredSessions(time.Now().UTC()); err != nil {
+						logger.Printf("control: session sweep failed: %v", err)
+					} else if n > 0 {
+						logger.Printf("control: removed %d expired session(s) from database", n)
+					}
+				}
+			}
+		}()
 		backend = dbBackend
-		logger.Printf("control: relational database enabled driver=%s (users/agents/config history/audit/usage)", cfg.Database.Driver)
+		logger.Printf("control: relational database enabled driver=%s (users/agents/sessions/config history/audit/usage)", cfg.Database.Driver)
 	}
 	if seeded, err := control.SeedIfEmpty(backend, cfg.SeedFile); err != nil {
 		return fmt.Errorf("seed platform config: %w", err)
@@ -108,8 +134,6 @@ func run(configPath string) error {
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	go kv.RunEventSweeper(ctx, cfg.SweepPeriod(), logger.Printf)
 
 	errc := make(chan error, 1)

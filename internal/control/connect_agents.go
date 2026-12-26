@@ -337,6 +337,7 @@ func (h *connectService) CreateAgent(ctx context.Context, req *v1.CreateAgentReq
 		s.logf("control: create agent %s failed: %v", workerID, err)
 		return nil, connectErr(connect.CodeUnavailable, "failed to create agent")
 	}
+	s.audit(ctx, "agent.create", "agent:"+workerID, fmt.Sprintf("role=%s projects=%d", ws.Role, len(ws.Projects)))
 	s.logf("control: agent %s created by=%s role=%s projects=%d", workerID, actor.Username, ws.Role, len(ws.Projects))
 	return &v1.CreateAgentResponse{Agent: protoAgentView(rec, ws), Token: token}, nil
 }
@@ -406,6 +407,7 @@ func (h *connectService) UpdateAgent(ctx context.Context, req *v1.UpdateAgentReq
 		s.logf("control: update agent %s failed: %v", workerID, err)
 		return nil, connectErr(connect.CodeUnavailable, "failed to update agent")
 	}
+	s.audit(ctx, "agent.update", "agent:"+workerID, fmt.Sprintf("role=%s projects=%d disabled=%t", ws.Role, len(ws.Projects), rec.Disabled))
 	s.logf("control: agent %s updated by=%s role=%s projects=%d", workerID, actor.Username, ws.Role, len(ws.Projects))
 	return &v1.UpdateAgentResponse{Agent: protoAgentView(rec, ws)}, nil
 }
@@ -444,6 +446,7 @@ func (h *connectService) RotateAgentToken(ctx context.Context, req *v1.RotateAge
 	if err != nil {
 		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
 	}
+	s.audit(ctx, "agent.rotate_token", "agent:"+workerID, "")
 	s.logf("control: agent %s token rotated by=%s", workerID, actor.Username)
 	return &v1.RotateAgentTokenResponse{Agent: protoAgentView(rec, normalizedAgentSettings(doc, workerID)), Token: token}, nil
 }
@@ -492,6 +495,7 @@ func (h *connectService) SetAgentDisabled(ctx context.Context, req *v1.SetAgentD
 		if disabled {
 			clearWorkerSnapshot(s, workerID)
 		}
+		s.audit(ctx, "agent.set_disabled", "agent:"+workerID, fmt.Sprintf("disabled=%t", disabled))
 		s.logf("control: agent %s disabled=%t by=%s", workerID, disabled, actor.Username)
 	}
 	return &v1.SetAgentDisabledResponse{Agent: protoAgentView(rec, normalizedAgentSettings(doc, workerID))}, nil
@@ -529,6 +533,7 @@ func (h *connectService) DeleteAgent(ctx context.Context, req *v1.DeleteAgentReq
 		return nil, connectErr(connect.CodeUnavailable, "failed to delete agent")
 	}
 	clearWorkerSnapshot(s, workerID)
+	s.audit(ctx, "agent.delete", "agent:"+workerID, "")
 	s.logf("control: agent %s deleted by=%s", workerID, actor.Username)
 	return &v1.DeleteAgentResponse{Deleted: workerID}, nil
 }

@@ -2,8 +2,14 @@ package control
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/chenjpu/forgeagent/internal/database"
 	"github.com/chenjpu/forgeagent/internal/settings"
@@ -23,6 +29,8 @@ func TestDBBackendMigrationAndHybridWrites(t *testing.T) {
 	kv.doc = settings.Document{Revision: 3, Projects: []settings.Project{{ID: "demo", GiteaURL: "https://git.example", Repo: "o/r"}}}
 	kv.users["admin"] = state.UserAccount{Username: "admin", PasswordHash: "hash", Role: "owner"}
 	kv.agents["0001"] = state.AgentRecord{WorkerID: "0001", Name: "Agent", TokenHash: "token-hash"}
+	kv.sessions["session-live"] = state.SessionRecord{Username: "admin", ExpiresAt: time.Now().UTC().Add(time.Hour).Format(time.RFC3339)}
+	kv.sessions["session-expired"] = state.SessionRecord{Username: "admin", ExpiresAt: time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)}
 
 	backend, err := NewDBBackend(kv, dbStore, nil)
 	if err != nil {
@@ -47,6 +55,15 @@ func TestDBBackendMigrationAndHybridWrites(t *testing.T) {
 	revs, err := dbStore.ListPlatformRevisions(10)
 	if err != nil || len(revs) != 1 || revs[0].Revision != 3 {
 		t.Fatalf("revisions after migration = %+v err=%v", revs, err)
+	}
+	if rec, found, err := backend.GetSession("session-live"); err != nil || !found || rec.Username != "admin" {
+		t.Fatalf("migrated session = %+v found=%v err=%v", rec, found, err)
+	}
+	if _, found, _ := backend.GetSession("session-expired"); found {
+		t.Fatal("expired KV session should not be migrated")
+	}
+	if len(kv.sessions) != 0 {
+		t.Fatalf("KV sessions should be purged after migration: %+v", kv.sessions)
 	}
 
 	// Platform save updates KV projection and appends DB snapshot.
@@ -82,5 +99,116 @@ func TestDBBackendMigrationAndHybridWrites(t *testing.T) {
 	}
 	if _, found, _ := backend.GetAgent("0002"); found {
 		t.Fatal("DB agent not deleted")
+	}
+}
+
+func TestDBBackendSessionsAndAuditViaHTTP(t *testing.T) {
+	dsn := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "control.db")) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
+	dbStore, err := database.Open(context.Background(), database.Config{Driver: "sqlite", DSN: dsn})
+	if err != nil {
+		t.Fatalf("database.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = dbStore.Close() })
+	kv := newMemBackend()
+	backend, err := NewDBBackend(kv, dbStore, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}
+	srv, err := NewServer(cfg, backend, &fakePublisher{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// Login persists the session in DB (not KV) and returns a bearer token.
+	resp, body := connectPost(t, ts.URL, "/forgeagent.v1.AuthService/Login", map[string]any{
+		"username": "admin", "password": "test-password",
+	}, false)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d %s", resp.StatusCode, body)
+	}
+	var login struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(body, &login); err != nil || login.Token == "" {
+		t.Fatalf("decode login token: %v body=%s", err, body)
+	}
+	if n, err := dbStore.CountSessions(); err != nil || n != 1 {
+		t.Fatalf("DB sessions = %d err=%v", n, err)
+	}
+	if len(kv.sessions) != 0 {
+		t.Fatalf("KV should not hold DB-mode sessions: %+v", kv.sessions)
+	}
+
+	// Bearer session authenticates Me and Logout deletes it from DB.
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/forgeagent.v1.AuthService/Me", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+login.Token)
+	meResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meBody, _ := io.ReadAll(meResp.Body)
+	_ = meResp.Body.Close()
+	if meResp.StatusCode != http.StatusOK || !strings.Contains(string(meBody), `"admin"`) {
+		t.Fatalf("session me = %d %s", meResp.StatusCode, meBody)
+	}
+	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/forgeagent.v1.AuthService/Logout", strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+login.Token)
+	logoutResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = logoutResp.Body.Close()
+	if logoutResp.StatusCode != http.StatusOK {
+		t.Fatalf("logout status = %d", logoutResp.StatusCode)
+	}
+	if n, err := dbStore.CountSessions(); err != nil || n != 0 {
+		t.Fatalf("DB sessions after logout = %d err=%v", n, err)
+	}
+
+	// Mutating handlers record audit rows with the authenticated actor.
+	resp, body = connectPost(t, ts.URL, "/forgeagent.v1.ProjectService/PutProject", map[string]any{
+		"project": map[string]any{
+			"id": "remote", "name": "Remote", "giteaUrl": "https://git.example.com", "repo": "o/r",
+			"botUsername": "bot", "token": "operator-secret", "botToken": "bot-secret", "webhookSecret": "hook-secret",
+		},
+	}, true)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("put project = %d %s", resp.StatusCode, body)
+	}
+	resp, body = connectPost(t, ts.URL, "/forgeagent.v1.UserService/CreateUser", map[string]any{
+		"username": "alice", "password": "alice-password-123", "role": "viewer",
+	}, true)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create user = %d %s", resp.StatusCode, body)
+	}
+	audits, err := dbStore.ListAudit(20)
+	if err != nil {
+		t.Fatalf("ListAudit: %v", err)
+	}
+	got := map[string]database.AuditRecord{}
+	for _, a := range audits {
+		got[a.Action] = a
+		if a.Actor != "admin" {
+			t.Fatalf("audit actor = %q action=%s", a.Actor, a.Action)
+		}
+		for _, secret := range []string{"test-password", "operator-secret", "bot-secret", "hook-secret", "alice-password-123"} {
+			if strings.Contains(a.Detail, secret) {
+				t.Fatalf("audit detail leaked secret %q: %+v", secret, a)
+			}
+		}
+	}
+	if _, ok := got["project.save"]; !ok {
+		t.Fatalf("missing project.save audit: %+v", audits)
+	}
+	if row, ok := got["user.create"]; !ok || row.Resource != "user:alice" || row.Detail != "role=viewer" {
+		t.Fatalf("user.create audit = %+v", got["user.create"])
 	}
 }

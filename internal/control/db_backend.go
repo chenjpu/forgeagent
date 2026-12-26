@@ -83,6 +83,36 @@ func (b *DBBackend) MigrateFromKV() error {
 			b.log("control: migrated platform config revision %d from NATS KV to DB", doc.Revision)
 		}
 	}
+	// Sessions migrate once when the DB has none. KV sessions are purged after
+	// migration so a logged-out session cannot be resurrected on a later boot.
+	if count, err := b.db.CountSessions(); err != nil {
+		return err
+	} else if count == 0 {
+		if lister, ok := b.kv.(SessionLister); ok {
+			kvSessions, err := lister.ListSessions()
+			if err != nil {
+				return fmt.Errorf("migrate sessions from KV: %w", err)
+			}
+			now := time.Now().UTC()
+			migrated := 0
+			for tokenHash, rec := range kvSessions {
+				if expires, err := time.Parse(time.RFC3339, rec.ExpiresAt); err == nil && !expires.After(now) {
+					_ = b.kv.DeleteSession(tokenHash)
+					continue
+				}
+				if err := b.db.PutSession(tokenHash, rec); err != nil {
+					return fmt.Errorf("migrate session: %w", err)
+				}
+				migrated++
+				if err := b.kv.DeleteSession(tokenHash); err != nil {
+					return fmt.Errorf("purge migrated KV session: %w", err)
+				}
+			}
+			if migrated > 0 {
+				b.log("control: migrated %d session(s) from NATS KV to DB", migrated)
+			}
+		}
+	}
 	return nil
 }
 
@@ -181,14 +211,26 @@ func (b *DBBackend) DeleteProjectState(project string) (int, error) {
 	return b.kv.DeleteProjectState(project)
 }
 func (b *DBBackend) PutSession(tokenHash string, rec state.SessionRecord) error {
-	return b.kv.PutSession(tokenHash, rec)
+	return b.db.PutSession(tokenHash, rec)
 }
 func (b *DBBackend) GetSession(tokenHash string) (state.SessionRecord, bool, error) {
-	return b.kv.GetSession(tokenHash)
+	return b.db.GetSession(tokenHash)
 }
-func (b *DBBackend) DeleteSession(tokenHash string) error { return b.kv.DeleteSession(tokenHash) }
+func (b *DBBackend) DeleteSession(tokenHash string) error { return b.db.DeleteSession(tokenHash) }
 func (b *DBBackend) DeleteUserSessions(username string) error {
-	return b.kv.DeleteUserSessions(username)
+	return b.db.DeleteUserSessions(username)
+}
+
+// DeleteExpiredSessions removes expired console sessions from the DB.
+func (b *DBBackend) DeleteExpiredSessions(now time.Time) (int64, error) {
+	return b.db.DeleteExpiredSessions(now)
+}
+
+// AddAudit appends a control-plane audit record.
+func (b *DBBackend) AddAudit(actor, action, resource, detail string) error {
+	return b.db.AddAudit(database.AuditRecord{
+		Actor: actor, Action: action, Resource: resource, Detail: detail,
+	})
 }
 
 // DLQBackend delegation.
