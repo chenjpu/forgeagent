@@ -342,6 +342,10 @@ const resources = {
         model: "默认模型",
         modelHint: "格式 providerID/modelID；留空沿用项目 model / OpenCode 默认。项目级 model 仍优先于此值。",
         modelPlaceholder: "例如 agnes/agnes-2.0-flash",
+        formTabs: {
+          basic: "基础配置",
+          guardrails: "AI 风控",
+        },
         guardrails: "AI 风控",
         guardrailsHint:
           "限制触发频率、并发 OpenCode turn 与连续失败熔断，防止 token 被异常耗尽；worker 本地配置为硬上限，虚拟员工配置只能更严格。修改后热生效。",
