@@ -55,6 +55,16 @@ func TestParseConfigEventStreamDefaultsAndOverrides(t *testing.T) {
 	}
 }
 
+func TestParseConfigAllowsEmptyProjects(t *testing.T) {
+	cfg, err := ParseConfig([]byte(`{"kv_prefix":"forgeagent","projects":[]}`))
+	if err != nil {
+		t.Fatalf("ParseConfig empty projects: %v", err)
+	}
+	if len(cfg.Projects) != 0 {
+		t.Fatalf("projects = %d, want 0", len(cfg.Projects))
+	}
+}
+
 func TestParseConfigRejectsBadEventStreamSettings(t *testing.T) {
 	for name, raw := range map[string]string{
 		"bad prefix":    `{"kv_prefix":"bad prefix","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,

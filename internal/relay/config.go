@@ -6,7 +6,6 @@ package relay
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -170,9 +169,6 @@ func (c *Config) validate() error {
 	if c.sweepInterval, err = parsePositiveDuration("sweep_interval", c.SweepInterval, 30*time.Second); err != nil {
 		return err
 	}
-	if len(c.Projects) == 0 {
-		return errors.New("relay config needs at least one project")
-	}
 	seen := map[string]bool{}
 	for i := range c.Projects {
 		p := &c.Projects[i]
@@ -196,16 +192,9 @@ func (c *Config) validate() error {
 				return fmt.Errorf("project %q has invalid gitea_url", p.ID)
 			}
 		}
-		if p.WebhookSecretEnv != "" {
-			secret := strings.TrimSpace(os.Getenv(p.WebhookSecretEnv))
-			if secret == "" {
-				return fmt.Errorf("project %q: env %s is empty", p.ID, p.WebhookSecretEnv)
-			}
-			p.WebhookSecret = secret
-		}
 		p.WebhookSecret = strings.TrimSpace(p.WebhookSecret)
 		if p.WebhookSecret == "" {
-			return fmt.Errorf("project %q: webhook secret is required (webhook_secret or webhook_secret_env)", p.ID)
+			return fmt.Errorf("project %q: webhook_secret is required", p.ID)
 		}
 	}
 	return nil

@@ -554,34 +554,17 @@ func (c *Config) resolveWorkerToken() error {
 }
 
 // resolveWorkerTokens resolves the Gitea credentials used by a worker. The
-// dedicated bot account credential (bot_token / bot_token_env) is preferred for
-// backend operations; legacy configs that only set token / token_env keep
-// working by falling back to the operator token.
+// dedicated bot account credential (bot_token) is preferred for backend
+// operations; legacy configs that only set token keep working by falling back
+// to the operator token.
 func resolveWorkerTokens(p *ProjectConfig) error {
 	p.Token = strings.TrimSpace(p.Token)
-	p.TokenEnv = strings.TrimSpace(p.TokenEnv)
 	p.BotToken = strings.TrimSpace(p.BotToken)
-	p.BotTokenEnv = strings.TrimSpace(p.BotTokenEnv)
-	hasBot := p.BotToken != "" || p.BotTokenEnv != ""
-	if p.BotTokenEnv != "" {
-		token := strings.TrimSpace(os.Getenv(p.BotTokenEnv))
-		if token == "" {
-			return fmt.Errorf("project %q: env %s is empty", p.ID, p.BotTokenEnv)
-		}
-		p.BotToken = token
-	}
-	if p.TokenEnv != "" {
-		token := strings.TrimSpace(os.Getenv(p.TokenEnv))
-		if token == "" && !hasBot {
-			return fmt.Errorf("project %q: env %s is empty", p.ID, p.TokenEnv)
-		}
-		p.Token = token
-	}
 	if p.BotToken == "" {
 		p.BotToken = p.Token
 	}
 	if p.BotToken == "" {
-		return fmt.Errorf("project %q: Gitea bot token is required (bot_token, bot_token_env, token or token_env)", p.ID)
+		return fmt.Errorf("project %q: Gitea bot token is required (bot_token or token)", p.ID)
 	}
 	return nil
 }

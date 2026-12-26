@@ -254,23 +254,29 @@ func (x *PublishConfig) GetBranchPrefix() string {
 }
 
 type Project struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Id               string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name             string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	GiteaUrl         string                 `protobuf:"bytes,3,opt,name=gitea_url,json=giteaUrl,proto3" json:"gitea_url,omitempty"`
-	Repo             string                 `protobuf:"bytes,4,opt,name=repo,proto3" json:"repo,omitempty"`
-	BotUsername      string                 `protobuf:"bytes,5,opt,name=bot_username,json=botUsername,proto3" json:"bot_username,omitempty"`
-	Token            string                 `protobuf:"bytes,6,opt,name=token,proto3" json:"token,omitempty"`
-	TokenEnv         string                 `protobuf:"bytes,7,opt,name=token_env,json=tokenEnv,proto3" json:"token_env,omitempty"`
-	BotToken         string                 `protobuf:"bytes,8,opt,name=bot_token,json=botToken,proto3" json:"bot_token,omitempty"`
-	BotTokenEnv      string                 `protobuf:"bytes,9,opt,name=bot_token_env,json=botTokenEnv,proto3" json:"bot_token_env,omitempty"`
-	WebhookSecret    string                 `protobuf:"bytes,10,opt,name=webhook_secret,json=webhookSecret,proto3" json:"webhook_secret,omitempty"`
-	WebhookSecretEnv string                 `protobuf:"bytes,11,opt,name=webhook_secret_env,json=webhookSecretEnv,proto3" json:"webhook_secret_env,omitempty"`
-	Agent            string                 `protobuf:"bytes,12,opt,name=agent,proto3" json:"agent,omitempty"`
-	Triggers         *Triggers              `protobuf:"bytes,13,opt,name=triggers,proto3" json:"triggers,omitempty"`
-	TokenSet         bool                   `protobuf:"varint,14,opt,name=token_set,json=tokenSet,proto3" json:"token_set,omitempty"`
-	BotTokenSet      bool                   `protobuf:"varint,15,opt,name=bot_token_set,json=botTokenSet,proto3" json:"bot_token_set,omitempty"`
-	WebhookSecretSet bool                   `protobuf:"varint,16,opt,name=webhook_secret_set,json=webhookSecretSet,proto3" json:"webhook_secret_set,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name        string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	GiteaUrl    string                 `protobuf:"bytes,3,opt,name=gitea_url,json=giteaUrl,proto3" json:"gitea_url,omitempty"`
+	Repo        string                 `protobuf:"bytes,4,opt,name=repo,proto3" json:"repo,omitempty"`
+	BotUsername string                 `protobuf:"bytes,5,opt,name=bot_username,json=botUsername,proto3" json:"bot_username,omitempty"`
+	Token       string                 `protobuf:"bytes,6,opt,name=token,proto3" json:"token,omitempty"`
+	// Deprecated wire-compatible placeholders: ignored by the server; Gitea
+	// credentials are configured online via token/bot_token/webhook_secret.
+	//
+	// Deprecated: Marked as deprecated in forgeagent/v1/project.proto.
+	TokenEnv string `protobuf:"bytes,7,opt,name=token_env,json=tokenEnv,proto3" json:"token_env,omitempty"`
+	BotToken string `protobuf:"bytes,8,opt,name=bot_token,json=botToken,proto3" json:"bot_token,omitempty"`
+	// Deprecated: Marked as deprecated in forgeagent/v1/project.proto.
+	BotTokenEnv   string `protobuf:"bytes,9,opt,name=bot_token_env,json=botTokenEnv,proto3" json:"bot_token_env,omitempty"`
+	WebhookSecret string `protobuf:"bytes,10,opt,name=webhook_secret,json=webhookSecret,proto3" json:"webhook_secret,omitempty"`
+	// Deprecated: Marked as deprecated in forgeagent/v1/project.proto.
+	WebhookSecretEnv string    `protobuf:"bytes,11,opt,name=webhook_secret_env,json=webhookSecretEnv,proto3" json:"webhook_secret_env,omitempty"`
+	Agent            string    `protobuf:"bytes,12,opt,name=agent,proto3" json:"agent,omitempty"`
+	Triggers         *Triggers `protobuf:"bytes,13,opt,name=triggers,proto3" json:"triggers,omitempty"`
+	TokenSet         bool      `protobuf:"varint,14,opt,name=token_set,json=tokenSet,proto3" json:"token_set,omitempty"`
+	BotTokenSet      bool      `protobuf:"varint,15,opt,name=bot_token_set,json=botTokenSet,proto3" json:"bot_token_set,omitempty"`
+	WebhookSecretSet bool      `protobuf:"varint,16,opt,name=webhook_secret_set,json=webhookSecretSet,proto3" json:"webhook_secret_set,omitempty"`
 	// workdir overrides the workspace checkout directory inside the worker's
 	// workspace_root (default: project id). Absolute paths are used as-is.
 	Workdir string `protobuf:"bytes,17,opt,name=workdir,proto3" json:"workdir,omitempty"`
@@ -362,6 +368,7 @@ func (x *Project) GetToken() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in forgeagent/v1/project.proto.
 func (x *Project) GetTokenEnv() string {
 	if x != nil {
 		return x.TokenEnv
@@ -376,6 +383,7 @@ func (x *Project) GetBotToken() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in forgeagent/v1/project.proto.
 func (x *Project) GetBotTokenEnv() string {
 	if x != nil {
 		return x.BotTokenEnv
@@ -390,6 +398,7 @@ func (x *Project) GetWebhookSecret() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in forgeagent/v1/project.proto.
 func (x *Project) GetWebhookSecretEnv() string {
 	if x != nil {
 		return x.WebhookSecretEnv
@@ -1379,20 +1388,20 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1f\n" +
 	"\vbase_branch\x18\x02 \x01(\tR\n" +
 	"baseBranch\x12#\n" +
-	"\rbranch_prefix\x18\x03 \x01(\tR\fbranchPrefix\"\xd0\x05\n" +
+	"\rbranch_prefix\x18\x03 \x01(\tR\fbranchPrefix\"\xdc\x05\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
 	"\tgitea_url\x18\x03 \x01(\tR\bgiteaUrl\x12\x12\n" +
 	"\x04repo\x18\x04 \x01(\tR\x04repo\x12!\n" +
 	"\fbot_username\x18\x05 \x01(\tR\vbotUsername\x12\x14\n" +
-	"\x05token\x18\x06 \x01(\tR\x05token\x12\x1b\n" +
-	"\ttoken_env\x18\a \x01(\tR\btokenEnv\x12\x1b\n" +
-	"\tbot_token\x18\b \x01(\tR\bbotToken\x12\"\n" +
-	"\rbot_token_env\x18\t \x01(\tR\vbotTokenEnv\x12%\n" +
+	"\x05token\x18\x06 \x01(\tR\x05token\x12\x1f\n" +
+	"\ttoken_env\x18\a \x01(\tB\x02\x18\x01R\btokenEnv\x12\x1b\n" +
+	"\tbot_token\x18\b \x01(\tR\bbotToken\x12&\n" +
+	"\rbot_token_env\x18\t \x01(\tB\x02\x18\x01R\vbotTokenEnv\x12%\n" +
 	"\x0ewebhook_secret\x18\n" +
-	" \x01(\tR\rwebhookSecret\x12,\n" +
-	"\x12webhook_secret_env\x18\v \x01(\tR\x10webhookSecretEnv\x12\x14\n" +
+	" \x01(\tR\rwebhookSecret\x120\n" +
+	"\x12webhook_secret_env\x18\v \x01(\tB\x02\x18\x01R\x10webhookSecretEnv\x12\x14\n" +
 	"\x05agent\x18\f \x01(\tR\x05agent\x123\n" +
 	"\btriggers\x18\r \x01(\v2\x17.forgeagent.v1.TriggersR\btriggers\x12\x1b\n" +
 	"\ttoken_set\x18\x0e \x01(\bR\btokenSet\x12\"\n" +

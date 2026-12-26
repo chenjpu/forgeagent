@@ -33,11 +33,8 @@ interface ProjectFormValues {
   publish_base_branch?: string;
   publish_branch_prefix?: string;
   token?: string;
-  token_env?: string;
   bot_token?: string;
-  bot_token_env?: string;
   webhook_secret?: string;
-  webhook_secret_env?: string;
   mention_names?: string;
   slash_commands?: string;
   labels?: string;
@@ -201,11 +198,8 @@ export function ProjectsPage() {
       publish_base_branch: p?.publish?.baseBranch ?? "",
       publish_branch_prefix: p?.publish?.branchPrefix ?? "",
       token: "",
-      token_env: p?.tokenEnv ?? "",
       bot_token: "",
-      bot_token_env: p?.botTokenEnv ?? "",
       webhook_secret: "",
-      webhook_secret_env: p?.webhookSecretEnv ?? "",
       mention_names: (p?.triggers?.mentionNames ?? []).join(", "),
       slash_commands: (p?.triggers?.slashCommands ?? []).join(", "),
       labels: (p?.triggers?.labels ?? []).join(", "),
@@ -265,11 +259,8 @@ export function ProjectsPage() {
         branchPrefix: (values.publish_branch_prefix ?? "").trim(),
       }),
       token: (values.token ?? "").trim(),
-      tokenEnv: (values.token_env ?? "").trim(),
       botToken: (values.bot_token ?? "").trim(),
-      botTokenEnv: (values.bot_token_env ?? "").trim(),
       webhookSecret: (values.webhook_secret ?? "").trim(),
-      webhookSecretEnv: (values.webhook_secret_env ?? "").trim(),
       triggers,
     });
     await putProject.mutateAsync(project);
@@ -509,26 +500,13 @@ export function ProjectsPage() {
             <Form.Item label={t("projects.operatorToken")} name="token" style={{ width: 380 }}>
               <Input.Password autoComplete="new-password" placeholder={t("projects.operatorTokenPlaceholder")} />
             </Form.Item>
-            <Form.Item label={t("projects.tokenEnv")} name="token_env" style={{ width: 380 }}>
-              <Input placeholder="FORGEAGENT_DEMO_GITEA_TOKEN" />
-            </Form.Item>
-          </Space>
-          <Space style={{ width: "100%" }} size={16} align="start">
             <Form.Item label={t("projects.botToken")} name="bot_token" style={{ width: 380 }}>
               <Input.Password autoComplete="new-password" placeholder={t("projects.botTokenPlaceholder")} />
             </Form.Item>
-            <Form.Item label={t("projects.botTokenEnv")} name="bot_token_env" style={{ width: 380 }}>
-              <Input placeholder="FORGEAGENT_DEMO_BOT_TOKEN" />
-            </Form.Item>
           </Space>
-          <Space style={{ width: "100%" }} size={16} align="start">
-            <Form.Item label={t("projects.webhookSecret")} name="webhook_secret" style={{ width: 380 }}>
-              <Input.Password autoComplete="new-password" placeholder={t("projects.webhookSecretPlaceholder")} />
-            </Form.Item>
-            <Form.Item label={t("projects.webhookSecretEnv")} name="webhook_secret_env" style={{ width: 380 }}>
-              <Input placeholder="FORGEAGENT_DEMO_WEBHOOK_SECRET" />
-            </Form.Item>
-          </Space>
+          <Form.Item label={t("projects.webhookSecret")} name="webhook_secret" style={{ width: 380 }}>
+            <Input.Password autoComplete="new-password" placeholder={t("projects.webhookSecretPlaceholder")} />
+          </Form.Item>
           <Form.Item label={t("projects.mentions")} name="mention_names">
             <Input placeholder={t("projects.mentionsPlaceholder")} />
           </Form.Item>

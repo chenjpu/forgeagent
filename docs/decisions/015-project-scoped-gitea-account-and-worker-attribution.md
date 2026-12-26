@@ -18,7 +18,7 @@ tests: [internal/worker/attribution_test.go, internal/worker/supervisor_test.go,
 
 背景：同一项目下可能有多个虚拟员工（不同 `worker_id`），但项目只配置一套 Gitea bot 账号。Agent 级独立账号会引入多套 token 管理、多账号权限校验、Relay/Worker 多 bot 防循环以及同项目独立事件路由（否则共享 durable consumer 会随机投递导致目标 Agent 漏触发），成本明显高于当前需求。
 
-- **账号归属**：Gitea 账号/凭据仍归属项目（`Project.bot_username`、`bot_token`/`bot_token_env`），同项目所有 Agent/worker 共享；能力角色仍按同项目启用 worker 角色一致校验，权限取该账号与角色交集。暂不支持 Agent 级 Gitea 账号，也不做双模式。
+- **账号归属**：Gitea 账号/凭据仍归属项目（`Project.bot_username`、`bot_token`；在线配置，项目级 `*_env` 已移除，见决策 16），同项目所有 Agent/worker 共享；能力角色仍按同项目启用 worker 角色一致校验，权限取该账号与角色交集。暂不支持 Agent 级 Gitea 账号，也不做双模式。
 - **评论标注**：worker 回写评论正文顶部增加可见引用，例如 `> 🤖 虚拟员工：\`0001\`（committer）`；角色来自该 worker 的平台投影 `workers[worker_id].role`，未配置时省略。评论作者仍是项目 bot 账号。
 - **PR 标注**：PR 标题追加 `[<worker_id>]`，正文增加 `- Virtual employee: \`<worker_id>\` (role)`；提交信息增加 `Virtual-Employee: <worker_id>` trailer。
 - **隐藏 marker**：保持 `delivery`/`msg` 在前，兼容旧评论去重与扫描，追加 `worker_id`：`<!-- forgeagent:v1 delivery=<id> msg=<messageID> worker_id=<worker_id> -->`；含特殊字符的 `worker_id` 做标记安全转义（`<`/`>` HTML 转义，`--` 拆开），防止提前闭合注释。

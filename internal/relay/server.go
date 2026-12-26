@@ -9,7 +9,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -132,16 +131,9 @@ func validateProject(p *ProjectConfig) error {
 	} else {
 		return fmt.Errorf("project %q: gitea_url is required", p.ID)
 	}
-	if p.WebhookSecretEnv != "" {
-		secret := strings.TrimSpace(os.Getenv(p.WebhookSecretEnv))
-		if secret == "" {
-			return fmt.Errorf("project %q: env %s is empty", p.ID, p.WebhookSecretEnv)
-		}
-		p.WebhookSecret = secret
-	}
 	p.WebhookSecret = strings.TrimSpace(p.WebhookSecret)
 	if p.WebhookSecret == "" {
-		return fmt.Errorf("project %q: webhook secret is required (webhook_secret or webhook_secret_env)", p.ID)
+		return fmt.Errorf("project %q: webhook_secret is required", p.ID)
 	}
 	return nil
 }

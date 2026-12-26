@@ -57,7 +57,7 @@ forgeagent-control
 - 错误统一映射为 Connect Code：`unauthenticated`、`invalid_argument`、`not_found`、`unavailable`、`deadline_exceeded`、`unimplemented`、`internal`；不向客户端返回驱动/上游原始错误或 secret。
 - 列表接口统一 `limit` 上限；后续数据量大时演进为 cursor/filter。
 - 新功能先改 proto 再实现 Go handler 与前端生成客户端；`buf breaking` 守住兼容性。业务 REST 不再新增；`/api/*` 旧路由保留兼容并逐步下线。
-- 凭据字段只写不读：proto 响应中 `token`/`bot_token`/`webhook_secret` 为空，只返回 `*_set` 与 env 名；Agent 明文 token 仅 `CreateAgent`/`RotateAgentToken` 响应一次性返回，列表只返回 `token_set` 与建议的 `token_env`。
+- 凭据字段只写不读：proto 响应中 `token`/`bot_token`/`webhook_secret` 为空，只返回 `*_set`；项目级 Gitea 凭据在线配置（`*_env` 已移除，proto 仅留 deprecated wire 占位且服务端忽略）；Agent 明文 token 仅供 worker `Bootstrap`/心跳，仅 `CreateAgent`/`RotateAgentToken` 响应一次性返回，列表只返回 `token_set` 与建议的 `worker_token_env`。
 
 ### 2.2 代码分层
 
@@ -112,10 +112,10 @@ docs/                          架构、流程、决策
 
 ## 5. 部署与配置
 
-- 配置：`relay.json` / `worker.json` / `control.json`；密钥只通过 env 引用（`*_env`）或外部注入，不入库。`control.json` 可选 `web_dir` 指向 `web/dist` 由控制面直接托管 React SPA；生产推荐 Nginx/对象存储托管静态文件并同源反代 `/forgeagent.v1.*` 与 `/healthz`。
+- 配置：`relay.json` / `worker.json` / `control.json`；项目级 Gitea 凭据只在线配置（`token`/`bot_token`/`webhook_secret`，存入内部 KV 平台配置，项目级 `*_env` 已移除）；进程级密钥（NATS 密码、admin 密码、worker token、OpenCode 密码）继续通过 env 引用注入。`control.json` 可选 `web_dir` 指向 `web/dist` 由控制面直接托管 React SPA；生产推荐 Nginx/对象存储托管静态文件并同源反代 `/forgeagent.v1.*` 与 `/healthz`。
 - 默认端口：relay `18787`，control `18788`，worker 无入站监听；NATS 默认 `nats://127.0.0.1:4222`。
 - 健康检查：`GET /healthz` 公开；控制面其余路径需要认证（静态 SPA、`AuthService.Login`、`SystemService.Health` 与 `WorkerService.Bootstrap` 除外；Bootstrap 自行校验 worker token）；relay `/healthz` 返回 projects 数量与版本。
-- 凭据：控制面 `token`/`token_env` 管理 webhook；worker `bot_token`/`bot_token_env` 执行 Gitea 后端操作（缺省回退 operator token）；Agent 注册 token 仅供 worker `Bootstrap` 与心跳鉴权，推荐通过 `worker_token_env` 引用，不入库/不走平台配置文档；`bot_username` 用于防循环、分配/review 触发、prompt 身份，并自动作为 `@<bot_username>` 提及触发词。
+- 凭据：项目级 `token` 管理 webhook、`bot_token` 执行 Gitea 后端操作（缺省回退 `token`）、`webhook_secret` 校验 webhook 签名，三者只在线配置；Agent 注册 token 仅供 worker `Bootstrap` 与心跳鉴权，推荐通过 `worker_token_env` 引用，不入库/不走平台配置文档；`bot_username` 用于防循环、分配/review 触发、prompt 身份，并自动作为 `@<bot_username>` 提及触发词。
 - 工作区与工具权限（决策 8、9）：worker 配置 `workspace_root` 后按项目准备 git 工作区（`<workspace_root>/<workdir 或 project id>`，项目可配 `workdir` 覆盖；缺失 clone、存在 fetch；凭据经 git `GIT_CONFIG_*` 环境变量注入，不入 remote URL/日志），OpenCode 会话通过 `location.directory` 固定在项目工作区。每次会话权限以显式 `* * deny` 为底，再叠加 `tool_profile`（`deny_all`/`read_only`/`read_write`/`custom`）与显式 `permissions`（项目配置存在时整体覆盖 worker `opencode` 策略；否则继承 worker，再否则有工作区默认 `read_only`、无工作区 `deny_all`）。`read_only` 仅允许 `read`/`glob`/`grep` 并拒绝显式 allow `edit`/`shell`/`subagent` 等；`read_write` 额外开放 `edit`，`shell` 需显式命令白名单。仅支持 `allow`/`deny`（`ask` 对无人值守 worker 不可用），启用工作区且未显式配置 `external_directory` 时自动追加 `external_directory: * deny`。策略变化通过资源状态里的 `session_policy` 指纹触发下次触发时重建会话；git token 不进入会话 prompt/metadata。
 - 在线模型与 Worker 归属（决策 11）：平台配置 `Document.Workers[worker_id] = {projects, model}`（同一 KV 文档 CAS/watch）由控制台总览页 Worker 表格「编辑配置」经 `WorkerService.UpdateWorkerSettings`（admin）在线维护，`ListWorkersResponse.settings` 返回只读配置；`projects` 为空表示管理全部项目，否则 worker 只校验/订阅/准备列出的项目（`ApplyPlatform` 原子应用，热加载生效；relay/control 忽略该配置始终看到全部项目）。模型优先级 项目 `model`（proto `model=21`）> worker 在线 `model` > `opencode.model` > OpenCode agent 默认；由 `settings.NormalizeModel` 校验并经 `POST /api/session` 的 `model` 字段传入，纳入 `session_policy` 指纹触发会话重建。
 - 发布闭环（决策 10）：项目 `publish.enabled` 默认 `false`，显式开启且有效权限允许 `edit`（`read_write`/`custom`）时，每个资源使用 `<workspace_root>/.worktrees/<project>/<branch>` 的独立 git worktree 和确定性分支 `<branch_prefix><domain>-<number>`；Agent 回复后 worker 自动 commit、非强制 push、查找或创建 open PR（`FindOpenPullRequest`/`CreatePullRequest`），把 PR 链接追加到评论并记录 `Resource.branch`/`pull_request_url`。重试幂等（复用提交/分支/PR，不重复评论）；push/PR 失败返回错误进入重试/DLQ 且保留 worktree；永不自动合并或强推；token 仍只经 git 子进程环境注入。

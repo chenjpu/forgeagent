@@ -79,7 +79,7 @@ func SeedIfEmpty(backend Backend, path string) (bool, error) {
 		return false, fmt.Errorf("parse seed file %s: %w", path, err)
 	}
 	if len(doc.Projects) == 0 {
-		return false, errors.New("seed file has no projects")
+		return false, nil
 	}
 	seen := map[string]bool{}
 	for i := range doc.Projects {
@@ -107,11 +107,8 @@ func validateProject(p *settings.Project) error {
 	p.BotUsername = strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
 	p.Agent = strings.TrimSpace(p.Agent)
 	p.Token = strings.TrimSpace(p.Token)
-	p.TokenEnv = strings.TrimSpace(p.TokenEnv)
 	p.BotToken = strings.TrimSpace(p.BotToken)
-	p.BotTokenEnv = strings.TrimSpace(p.BotTokenEnv)
 	p.WebhookSecret = strings.TrimSpace(p.WebhookSecret)
-	p.WebhookSecretEnv = strings.TrimSpace(p.WebhookSecretEnv)
 	p.Workdir = strings.TrimSpace(p.Workdir)
 	if err := settings.ValidateWorkdir(p.Workdir); err != nil {
 		return fmt.Errorf("project %q: %w", p.ID, err)
@@ -146,11 +143,11 @@ func validateProject(p *settings.Project) error {
 	if err := validateHTTPURL(p.GiteaURL); err != nil {
 		return fmt.Errorf("project %q has invalid gitea_url", p.ID)
 	}
-	if p.Token == "" && p.TokenEnv == "" {
-		return fmt.Errorf("project %q: token or token_env is required", p.ID)
+	if p.Token == "" {
+		return fmt.Errorf("project %q: token is required", p.ID)
 	}
-	if p.WebhookSecret == "" && p.WebhookSecretEnv == "" {
-		return fmt.Errorf("project %q: webhook_secret or webhook_secret_env is required", p.ID)
+	if p.WebhookSecret == "" {
+		return fmt.Errorf("project %q: webhook_secret is required", p.ID)
 	}
 	settings.NormalizeTriggers(&p.Triggers)
 	return nil

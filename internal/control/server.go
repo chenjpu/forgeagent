@@ -233,9 +233,9 @@ type projectView struct {
 func viewOf(p settings.Project) projectView {
 	v := projectView{
 		Project:          p,
-		TokenSet:         p.Token != "" || p.TokenEnv != "",
-		BotTokenSet:      p.BotToken != "" || p.BotTokenEnv != "",
-		WebhookSecretSet: p.WebhookSecret != "" || p.WebhookSecretEnv != "",
+		TokenSet:         p.Token != "",
+		BotTokenSet:      p.BotToken != "",
+		WebhookSecretSet: p.WebhookSecret != "",
 	}
 	v.Token = ""
 	v.BotToken = ""
@@ -321,28 +321,14 @@ func (s *Server) handlePutProject(w http.ResponseWriter, r *http.Request) {
 	idx := findProject(&doc, id)
 	if idx >= 0 {
 		old := doc.Projects[idx]
-		// Blank secrets or blank env references keep the stored value. Naming
-		// an env variable explicitly switches that credential to the env.
 		if isMasked(in.Token) {
-			if env := strings.TrimSpace(in.TokenEnv); env == "" {
-				in.Token, in.TokenEnv = old.Token, old.TokenEnv
-			} else {
-				in.Token = ""
-			}
+			in.Token = old.Token
 		}
 		if isMasked(in.BotToken) {
-			if env := strings.TrimSpace(in.BotTokenEnv); env == "" {
-				in.BotToken, in.BotTokenEnv = old.BotToken, old.BotTokenEnv
-			} else {
-				in.BotToken = ""
-			}
+			in.BotToken = old.BotToken
 		}
 		if isMasked(in.WebhookSecret) {
-			if env := strings.TrimSpace(in.WebhookSecretEnv); env == "" {
-				in.WebhookSecret, in.WebhookSecretEnv = old.WebhookSecret, old.WebhookSecretEnv
-			} else {
-				in.WebhookSecret = ""
-			}
+			in.WebhookSecret = old.WebhookSecret
 		}
 	}
 	if err := validateProject(&in); err != nil {
@@ -436,41 +422,17 @@ func viewHook(h gitea.Hook) hookView {
 	}
 }
 
-// resolveCredential mirrors relay/worker semantics: an *_env reference wins
-// over a literal value when both are present.
-func resolveCredential(literal, env string) (string, error) {
-	env = strings.TrimSpace(env)
-	literal = strings.TrimSpace(literal)
-	if env != "" {
-		v := strings.TrimSpace(os.Getenv(env))
-		if v == "" {
-			return "", fmt.Errorf("env %s is empty", env)
-		}
-		return v, nil
-	}
-	if literal == "" {
-		return "", errors.New("credential is empty")
-	}
-	return literal, nil
-}
-
 // resolveWebhookGiteaToken picks the Gitea credential for control-plane webhook
-// operations. The operator token (token/token_env) is preferred; when it is
-// absent or its referenced env is empty, fall back to the project's bot token
-// just like worker operations do. This keeps existing configurations working
-// when only bot_token/bot_token_env is configured.
+// operations. The operator token (token) is preferred; when it is absent, fall
+// back to the project's bot token just like worker operations do.
 func resolveWebhookGiteaToken(p settings.Project) (string, error) {
-	token, operatorErr := resolveCredential(p.Token, p.TokenEnv)
-	if operatorErr == nil {
+	if token := strings.TrimSpace(p.Token); token != "" {
 		return token, nil
 	}
-	if botToken, botErr := resolveCredential(p.BotToken, p.BotTokenEnv); botErr == nil {
-		return botToken, nil
-	} else if p.BotToken == "" && p.BotTokenEnv == "" {
-		return "", fmt.Errorf("gitea token: %w (no bot_token/bot_token_env configured as fallback)", operatorErr)
-	} else {
-		return "", fmt.Errorf("gitea token: %v; bot token: %w", operatorErr, botErr)
+	if token := strings.TrimSpace(p.BotToken); token != "" {
+		return token, nil
 	}
+	return "", errors.New("gitea token is required (token or bot_token)")
 }
 
 func (s *Server) projectGiteaClient(p settings.Project) (*gitea.Client, string, error) {
@@ -478,9 +440,9 @@ func (s *Server) projectGiteaClient(p settings.Project) (*gitea.Client, string, 
 	if err != nil {
 		return nil, "", err
 	}
-	secret, err := resolveCredential(p.WebhookSecret, p.WebhookSecretEnv)
-	if err != nil {
-		return nil, "", fmt.Errorf("webhook secret: %w", err)
+	secret := strings.TrimSpace(p.WebhookSecret)
+	if secret == "" {
+		return nil, "", errors.New("webhook secret is required")
 	}
 	gc, err := gitea.NewClient(p.GiteaURL, token, p.Repo)
 	if err != nil {
@@ -623,13 +585,13 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 // resolveBotCredential picks the worker's Gitea credential: a dedicated bot
 // token when configured, otherwise the legacy operator token.
 func resolveBotCredential(p settings.Project) (token, source string, err error) {
-	hasBot := strings.TrimSpace(p.BotToken) != "" || strings.TrimSpace(p.BotTokenEnv) != ""
-	if hasBot {
-		token, err = resolveCredential(p.BotToken, p.BotTokenEnv)
-		return token, "bot_token", err
+	if token := strings.TrimSpace(p.BotToken); token != "" {
+		return token, "bot_token", nil
 	}
-	token, err = resolveCredential(p.Token, p.TokenEnv)
-	return token, "operator_token", err
+	if token := strings.TrimSpace(p.Token); token != "" {
+		return token, "operator_token", nil
+	}
+	return "", "", errors.New("credential is empty")
 }
 
 type botAccountView struct {

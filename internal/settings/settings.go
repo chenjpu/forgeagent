@@ -159,18 +159,15 @@ func validateGitBranchName(name string) error {
 // trigger rules. Secrets in this struct are stored in the internal KV bucket
 // and must never be returned unmasked by the control API.
 type Project struct {
-	ID               string `json:"id"`
-	Name             string `json:"name,omitempty"`
-	GiteaURL         string `json:"gitea_url"`
-	Repo             string `json:"repo"`
-	BotUsername      string `json:"bot_username,omitempty"`
-	Token            string `json:"token,omitempty"`
-	TokenEnv         string `json:"token_env,omitempty"`
-	BotToken         string `json:"bot_token,omitempty"`
-	BotTokenEnv      string `json:"bot_token_env,omitempty"`
-	WebhookSecret    string `json:"webhook_secret,omitempty"`
-	WebhookSecretEnv string `json:"webhook_secret_env,omitempty"`
-	Agent            string `json:"agent,omitempty"`
+	ID            string `json:"id"`
+	Name          string `json:"name,omitempty"`
+	GiteaURL      string `json:"gitea_url"`
+	Repo          string `json:"repo"`
+	BotUsername   string `json:"bot_username,omitempty"`
+	Token         string `json:"token,omitempty"`
+	BotToken      string `json:"bot_token,omitempty"`
+	WebhookSecret string `json:"webhook_secret,omitempty"`
+	Agent         string `json:"agent,omitempty"`
 	// Workdir overrides the project workspace checkout directory. A relative
 	// path is resolved against the worker's workspace_root (default: project
 	// id); an absolute path is used as-is.

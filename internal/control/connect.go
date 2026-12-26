@@ -101,27 +101,24 @@ func settingsTriggersFromProto(t *v1.Triggers) settings.Triggers {
 // protoProjectView returns a secret-free project view for API responses.
 func protoProjectView(p settings.Project) *v1.Project {
 	out := &v1.Project{
-		Id:               p.ID,
-		Name:             p.Name,
-		GiteaUrl:         p.GiteaURL,
-		Repo:             p.Repo,
-		BotUsername:      p.BotUsername,
-		TokenEnv:         p.TokenEnv,
-		BotTokenEnv:      p.BotTokenEnv,
-		WebhookSecretEnv: p.WebhookSecretEnv,
-		Agent:            p.Agent,
-		Workdir:          p.Workdir,
-		ToolProfile:      p.ToolProfile,
-		Model:            p.Model,
+		Id:          p.ID,
+		Name:        p.Name,
+		GiteaUrl:    p.GiteaURL,
+		Repo:        p.Repo,
+		BotUsername: p.BotUsername,
+		Agent:       p.Agent,
+		Workdir:     p.Workdir,
+		ToolProfile: p.ToolProfile,
+		Model:       p.Model,
 		Publish: &v1.PublishConfig{
 			Enabled:      p.Publish.Enabled,
 			BaseBranch:   p.Publish.BaseBranch,
 			BranchPrefix: p.Publish.BranchPrefix,
 		},
 		Triggers:         protoTriggersFromSettings(p.Triggers),
-		TokenSet:         p.Token != "" || p.TokenEnv != "",
-		BotTokenSet:      p.BotToken != "" || p.BotTokenEnv != "",
-		WebhookSecretSet: p.WebhookSecret != "" || p.WebhookSecretEnv != "",
+		TokenSet:         p.Token != "",
+		BotTokenSet:      p.BotToken != "",
+		WebhookSecretSet: p.WebhookSecret != "",
 	}
 	for _, r := range p.Permissions {
 		out.Permissions = append(out.Permissions, &v1.PermissionRule{Action: r.Action, Resource: r.Resource, Effect: r.Effect})
@@ -134,21 +131,18 @@ func settingsProjectFromProto(in *v1.Project) settings.Project {
 		return settings.Project{}
 	}
 	out := settings.Project{
-		ID:               in.GetId(),
-		Name:             in.GetName(),
-		GiteaURL:         in.GetGiteaUrl(),
-		Repo:             in.GetRepo(),
-		BotUsername:      in.GetBotUsername(),
-		Token:            in.GetToken(),
-		TokenEnv:         in.GetTokenEnv(),
-		BotToken:         in.GetBotToken(),
-		BotTokenEnv:      in.GetBotTokenEnv(),
-		WebhookSecret:    in.GetWebhookSecret(),
-		WebhookSecretEnv: in.GetWebhookSecretEnv(),
-		Agent:            in.GetAgent(),
-		Workdir:          in.GetWorkdir(),
-		ToolProfile:      in.GetToolProfile(),
-		Model:            in.GetModel(),
+		ID:            in.GetId(),
+		Name:          in.GetName(),
+		GiteaURL:      in.GetGiteaUrl(),
+		Repo:          in.GetRepo(),
+		BotUsername:   in.GetBotUsername(),
+		Token:         in.GetToken(),
+		BotToken:      in.GetBotToken(),
+		WebhookSecret: in.GetWebhookSecret(),
+		Agent:         in.GetAgent(),
+		Workdir:       in.GetWorkdir(),
+		ToolProfile:   in.GetToolProfile(),
+		Model:         in.GetModel(),
 		Publish: settings.PublishConfig{
 			Enabled:      in.GetPublish().GetEnabled(),
 			BaseBranch:   in.GetPublish().GetBaseBranch(),
@@ -354,25 +348,13 @@ func (h *connectService) PutProject(ctx context.Context, req *v1.PutProjectReque
 	if idx >= 0 {
 		old := doc.Projects[idx]
 		if isMasked(in.Token) {
-			if env := strings.TrimSpace(in.TokenEnv); env == "" {
-				in.Token, in.TokenEnv = old.Token, old.TokenEnv
-			} else {
-				in.Token = ""
-			}
+			in.Token = old.Token
 		}
 		if isMasked(in.BotToken) {
-			if env := strings.TrimSpace(in.BotTokenEnv); env == "" {
-				in.BotToken, in.BotTokenEnv = old.BotToken, old.BotTokenEnv
-			} else {
-				in.BotToken = ""
-			}
+			in.BotToken = old.BotToken
 		}
 		if isMasked(in.WebhookSecret) {
-			if env := strings.TrimSpace(in.WebhookSecretEnv); env == "" {
-				in.WebhookSecret, in.WebhookSecretEnv = old.WebhookSecret, old.WebhookSecretEnv
-			} else {
-				in.WebhookSecret = ""
-			}
+			in.WebhookSecret = old.WebhookSecret
 		}
 	}
 	if err := validateProject(&in); err != nil {

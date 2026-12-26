@@ -9,14 +9,5 @@
   "max_deliver": 5,
   "dlq_ttl": "168h",
   "sweep_interval": "30s",
-  "projects": [
-    {
-      "id": "demo",
-      "name": "Demo Project",
-      "gitea_url": "https://git.example.com",
-      "repo": "owner/repo",
-      "webhook_secret_env": "FORGEAGENT_DEMO_WEBHOOK_SECRET",
-      "bot_username": "agent-bot"
-    }
-  ]
+  "projects": []
 }

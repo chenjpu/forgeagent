@@ -36,7 +36,7 @@
 
 - **Gitea 是权威数据源**：Issue/PR、评论正文、标签、diff、会话历史以 Gitea 为准；ForgeAgent 只保存元数据、最小协调状态、会话指针与有限 TTL 的死信/观测缓存。
 - **事件只带元数据**：`forgeagent.v1` 事件不得包含评论正文、标题、diff、分支名、token/secret；正文由 worker 回查 Gitea。
-- **凭据隔离**：`token`/`token_env` 供控制面管理 webhook；`bot_token`/`bot_token_env` 供 worker 后端 Gitea 操作（缺省回退 `token`）；响应中所有 secret 字段清空，仅返回 `*_set` 与 env 名；日志不得输出 token/secret/password。Agent 注册 token 只存 SHA-256 哈希，明文仅在创建/轮换响应返回一次，导出配置默认用 `worker_token_env` 引用，禁止写入平台配置文档、日志或仓库。
+- **凭据隔离**：项目 Gitea 凭据只在线配置：`token` 供控制面管理 webhook；`bot_token` 供 worker 后端 Gitea 操作（缺省回退 `token`）；`webhook_secret` 与 Gitea webhook 配置一致。项目级 `*_env`（`token_env`/`bot_token_env`/`webhook_secret_env`）已移除，proto 仅保留 deprecated wire 占位且服务端忽略；响应中 secret 字段清空，仅返回 `*_set`；日志不得输出 token/secret/password。Agent 注册 token 只存 SHA-256 哈希，明文仅在创建/轮换响应返回一次；进程级凭据（`worker_token_env`、`nats_password_env`、`admin_password_env`、`opencode.password_env`）仍走环境变量引用；禁止把真实密钥写入仓库。
 - **至少一次 + 幂等**：JetStream WorkQueue 事件流 + durable consumer；worker 成功 Ack，失败 NakWithDelay，达到 max_deliver 或事件 TTL 过期进入 DLQ。回写 Gitea 使用稳定 message ID 与隐藏标记 `<!-- forgeagent:v1 delivery=... msg=... worker_id=... -->`，重复重试不得重复评论。
 - **Gitea 账号与虚拟员工标注**：一个项目共用一套 Gitea bot 账号/凭据（暂不支持 Agent 级账号双模式）；worker 回写评论顶部显示虚拟员工可见标注（`> 🤖 虚拟员工：\`<worker_id>\`` + 角色）、PR 标题追加 `[<worker_id>]`、PR 正文含 `Virtual employee`、提交信息含 `Virtual-Employee: <worker_id>` trailer；隐藏 marker 含 `worker_id` 用于审计但对 `delivery`/`msg` 保持兼容。
 - **多项目隔离**：webhook 按项目路由 `/hooks/{project}`，事件 subject/consumer/KV key 都带 project；payload repo 必须匹配项目配置；禁止跨项目误投。
@@ -47,7 +47,7 @@
 - **用户与角色**：owner（用户管理 + 全部操作，含删除项目）、admin（项目/凭据/规则/Webhook + Agent 管理 + 运维操作，不能管用户/删项目）、operator（查看 + CheckBot/重放/DLQ 删除/重置会话/忘记 worker）、viewer（只读）；Agent 注册表、token 与虚拟员工配置（负责项目、默认模型、能力角色 viewer/committer，editor 预留）仅 owner/admin 管理；能力角色必须映射到 `tool_profile`/`permissions`/`publish` 并在保存时校验项目 bot token 的 Gitea 实际权限取交集，同一项目上的 worker 角色必须一致，禁止只做展示标签；至少保留一个启用 owner；禁用/改密/改角色吊销该用户全部会话；所有权限必须在服务端 Connect handler 与旧 REST 校验，前端隐藏只是体验。
 - **proto 契约**：新增字段保持 wire 兼容；破坏性变更必须走 L 级人工评审；请求校验在 handler/服务层完成，错误统一映射到 Connect Code。
 - **前端**：React 19 + TypeScript + Ant Design + TanStack Query + Connect-Web；用户文案统一走 `src/lib/i18n.ts` 的 zh-CN 资源，Connect 错误码经 `src/lib/errors.ts` 映射（不回显服务端原文）；加载/错误/空态使用共享 `PageLoading`/`PageError`/`EmptyState`/`AsyncView`；不要引入 Tailwind 或第二套样式体系。
-- **凭据只走环境变量/密钥管理**；配置文件示例只能引用 env 名。
+- **项目凭据在线配置**：Gitea `token`/`bot_token`/`webhook_secret` 在控制台在线填写并存入内部 KV 平台配置（响应始终脱敏）；进程级密钥（NATS 密码、admin 密码、worker token、OpenCode 密码）仍走环境变量引用；配置文件示例不得写入真实密钥。
 
 - **身份与本地配置边界**：worker 工作目录即启动命令所在目录（cwd）；显式 `worker_id` 优先，否则在 cwd 生成/复用 `.forgeagent-worker-id`（0600），重启后仍能匹配平台文档 `workers[worker_id]`，不再使用 `主机名-pid`。`worker.json` 只保留进程/机器级 bootstrap 参数与凭据，控制面只改共享平台文档，不回写 `worker.json`。配置 `control_url` + `worker_token_env`（优先）/`worker_token` 为注册模式：启动时调用 `WorkerService.Bootstrap` 获取共享连接参数；负责项目、默认模型与能力角色统一在 Agent 创建/编辑处维护，由平台文档 `workers` 投影热下发，worker 本地不再配置这些字段；无 `control_url` 的旧手写配置保留本地兼容模式并输出警告。
 
@@ -82,7 +82,7 @@
 
 - **JetStream 状态**：`WorkQueuePolicy` + `FilterSubject` 的 durable consumer 名字含 project/domain；修改命名或 stream TTL 需兼容已有 stream/consumer。TTL 变更要处理已存在 KV 桶（当前 `OpenKV` 只确保创建，不会自动更新旧桶配置）。
 - **重放与幂等**：`replay=true` 强制触发；回放生成新的 `replay-...` delivery；原 DLQ 记录保留直到显式删除；隐藏标记基于 delivery，不要改成非稳定 ID。
-- **Bot 账号**：`bot_username` 支持 `@name`/`name`，归一化去前导 `@`；`bot_token_env` 优先于字面量；worker 配置在 bot token 已配置时不要求 operator token env 存在；控制面 PUT 空密钥保留旧值，显式 env 切换清空字面量。
+- **Bot 账号**：`bot_username` 支持 `@name`/`name`，归一化去前导 `@`；`bot_token` 优先于 `token`；控制面 PUT 空/掩码密钥保留旧值；项目级 `*_env` 已移除，旧 KV 文档只保留其中的字面量字段，纯 env 配置需在控制台重新在线填写。
 - **触发边界**：`@agent` 不能匹配 `@agents`/`x@agent`；`/agent` 需行首/空白后；标签大小写不敏感去重；`@<bot_username>` 自动触发无需写入 `mention_names`。
 - **OpenCode 回复**：assistant `text` 可能包含 DSML/XML 工具调用泄漏；必须拒绝并有界修正；无法解析 session 404 时重建 fresh session。
 - **proto/Connect**：connect-go v2 handler 签名是 `func(ctx, *Req) (*Resp, error)`；`connecthttp.Mount` 与 `GET /` 模式冲突时使用 `GET /{$}`；未认证 Connect 响应需返回 `{"code":"unauthenticated",...}`；生成物漂移检查会失败。
