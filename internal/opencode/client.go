@@ -55,27 +55,45 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &he) && he.Status == http.StatusNotFound
 }
 
+// IsConflict reports whether err is a 409 from the OpenCode API (for example a
+// prompt message id that already has a durable record).
+func IsConflict(err error) bool {
+	var he *HTTPError
+	return errors.As(err, &he) && he.Status == http.StatusConflict
+}
+
 // Client talks to an OpenCode v2 HTTP endpoint.
 type Client struct {
 	baseURL  string
 	password string
 	agent    string
 	http     *http.Client
+	// waitHTTP is used for long-lived wait calls: the wait endpoint may not
+	// send response headers until a model turn finishes, so ResponseHeaderTimeout
+	// must not cut off legitimate long-running turns.
+	waitHTTP *http.Client
 }
 
 // NewClient creates a client. agent may be empty to use the server default.
 func NewClient(baseURL, password, agent string) *Client {
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		ResponseHeaderTimeout: 30 * time.Second,
+		IdleConnTimeout:       90 * time.Second,
+	}
+	waitTransport := transport.Clone()
+	waitTransport.ResponseHeaderTimeout = 0
 	return &Client{
 		baseURL:  strings.TrimRight(baseURL, "/"),
 		password: password,
 		agent:    strings.TrimSpace(agent),
 		http: &http.Client{
-			Timeout: 0, // wait calls are long-lived; context controls deadlines
-			Transport: &http.Transport{
-				Proxy:                 http.ProxyFromEnvironment,
-				ResponseHeaderTimeout: 30 * time.Second,
-				IdleConnTimeout:       90 * time.Second,
-			},
+			Timeout:   0, // context controls deadlines
+			Transport: transport,
+		},
+		waitHTTP: &http.Client{
+			Timeout:   0, // long-lived wait; worker WaitTimeout context controls deadline
+			Transport: waitTransport,
 		},
 	}
 }
@@ -115,6 +133,10 @@ func IsLoopbackURL(rawURL string) bool {
 }
 
 func (c *Client) doJSON(ctx context.Context, method, path string, in, out any) (int, error) {
+	return c.doJSONWith(ctx, c.http, method, path, in, out)
+}
+
+func (c *Client) doJSONWith(ctx context.Context, hc *http.Client, method, path string, in, out any) (int, error) {
 	var body io.Reader
 	if in != nil {
 		raw, err := json.Marshal(in)
@@ -133,7 +155,7 @@ func (c *Client) doJSON(ctx context.Context, method, path string, in, out any) (
 	if c.password != "" {
 		req.SetBasicAuth("opencode", c.password)
 	}
-	resp, err := c.http.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return 0, err
 	}
@@ -277,7 +299,7 @@ func (c *Client) SendPrompt(ctx context.Context, sessionID, messageID, text stri
 // OpenCode server version in deployment notes.
 func (c *Client) Wait(ctx context.Context, sessionID string) error {
 	path := "/api/experimental/session/" + url.PathEscape(sessionID) + "/wait"
-	_, err := c.doJSON(ctx, http.MethodPost, path, nil, nil)
+	_, err := c.doJSONWith(ctx, c.waitHTTP, http.MethodPost, path, nil, nil)
 	return err
 }
 
@@ -352,5 +374,14 @@ func LooksLikeToolCallLeak(text string) bool {
 // resource key and delivery id.
 func StableMessageID(key, delivery string) string {
 	sum := sha256.Sum256([]byte(key + "\x00" + delivery))
+	return "msg_" + hex.EncodeToString(sum[:])[:24]
+}
+
+// MessageIDForSession derives a stable message id scoped to one session. A
+// retry on the same session reuses the id (idempotent), while a recreated
+// session gets a fresh id so it does not conflict with durable prompt records
+// left behind by the old session.
+func MessageIDForSession(key, delivery, sessionID string) string {
+	sum := sha256.Sum256([]byte(key + "\x00" + delivery + "\x00" + sessionID))
 	return "msg_" + hex.EncodeToString(sum[:])[:24]
 }

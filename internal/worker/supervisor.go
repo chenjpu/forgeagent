@@ -803,8 +803,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 		rec.SessionID = ""
 		fresh = true
 	}
-	msgID := opencode.StableMessageID(b.Key(), b.Delivery)
-
+	var msgID string
 	var reply string
 	for attempt := 0; ; attempt++ {
 		if sessionID == "" {
@@ -838,6 +837,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 			s.logf("worker: opencode session created key=%s session=%s workspace=%s fresh=%t", b.Key(), sessionID, wsDir, fresh)
 		}
 
+		msgID = opencode.MessageIDForSession(b.Key(), b.Delivery, sessionID)
 		prompt := buildPrompt(promptInput{
 			Project: project, Event: b, Issue: res.issue, PR: res.pr, Comments: res.comments,
 			Decision: decision, Diff: res.diff, Fresh: fresh, BotUsername: project.BotUsername,
@@ -961,7 +961,13 @@ func (s *Supervisor) promptOpenCode(ctx context.Context, sessionID, msgID, promp
 	waitCtx, cancel := context.WithTimeout(ctx, s.cfg.WaitTimeout())
 	defer cancel()
 	if err := s.oc.SendPrompt(waitCtx, sessionID, msgID, prompt); err != nil {
-		return "", fmt.Errorf("send prompt: %w", err)
+		if !opencode.IsConflict(err) {
+			return "", fmt.Errorf("send prompt: %w", err)
+		}
+		// The same stable message id already has a durable record in this
+		// session (e.g. retry after a wait timeout); wait for that turn instead
+		// of failing the delivery.
+		s.logf("worker: opencode prompt already durable session=%s msg=%s; waiting for existing turn", sessionID, msgID)
 	}
 	if err := s.oc.Wait(waitCtx, sessionID); err != nil {
 		return "", fmt.Errorf("wait for assistant: %w", err)

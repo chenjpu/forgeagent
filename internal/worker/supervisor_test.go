@@ -630,7 +630,7 @@ func TestSupervisorIssueFlow(t *testing.T) {
 	if reply.User.Login != "botuser" || !strings.Contains(reply.Body, "assistant reply #1") {
 		t.Fatalf("unexpected reply: %+v", reply)
 	}
-	msgID := opencode.StableMessageID("gitea/demo/issue/7", "d-1")
+	msgID := opencode.MessageIDForSession("gitea/demo/issue/7", "d-1", "ses_1")
 	if !strings.Contains(reply.Body, "<!-- forgeagent:v1 delivery=d-1 msg="+msgID+" worker_id=worker-1 -->") {
 		t.Fatalf("reply missing hidden marker: %q", reply.Body)
 	}
@@ -874,7 +874,7 @@ func TestSupervisorRetryAfterPostFailure(t *testing.T) {
 		t.Fatalf("sessions = %d, want 1", f.o.sessionCount())
 	}
 	ids := f.o.promptIDs("ses_1")
-	if len(ids) != 2 || ids[0] != ids[1] || ids[0] != opencode.StableMessageID("gitea/demo/issue/9", "r-1") {
+	if len(ids) != 2 || ids[0] != ids[1] || ids[0] != opencode.MessageIDForSession("gitea/demo/issue/9", "r-1", "ses_1") {
 		t.Fatalf("retry must reuse stable message id: %v", ids)
 	}
 

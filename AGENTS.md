@@ -85,7 +85,7 @@
 - **重放与幂等**：`replay=true` 强制触发；回放生成新的 `replay-...` delivery；原 DLQ 记录保留直到显式删除；隐藏标记基于 delivery，不要改成非稳定 ID。
 - **Bot 账号**：`bot_username` 支持 `@name`/`name`，归一化去前导 `@`；`bot_token` 优先于 `token`；控制面 PUT 空/掩码密钥保留旧值；项目级 `*_env` 已移除，旧 KV 文档只保留其中的字面量字段，纯 env 配置需在控制台重新在线填写。
 - **触发边界**：`@agent` 不能匹配 `@agents`/`x@agent`；`/agent` 需行首/空白后；标签大小写不敏感去重；`@<bot_username>` 自动触发无需写入 `mention_names`。
-- **OpenCode 回复**：assistant `text` 可能包含 DSML/XML 工具调用泄漏；必须拒绝并有界修正；无法解析 session 404 时重建 fresh session。
+- **OpenCode 回复**：assistant `text` 可能包含 DSML/XML 工具调用泄漏；必须拒绝并有界修正；无法解析 session 404 时重建 fresh session。`/wait` 必须使用无 ResponseHeaderTimeout 的长连接 client（由 `wait_timeout` 控制）；prompt 消息 ID 按 `key + delivery + sessionID` 派生，同会话重试幂等、重建会话换新 ID；HTTP 409 durable conflict 视为已发送并继续等待结果。
 - **proto/Connect**：connect-go v2 handler 签名是 `func(ctx, *Req) (*Resp, error)`；`connecthttp.Mount` 与 `GET /` 模式冲突时使用 `GET /{$}`；未认证 Connect 响应需返回 `{"code":"unauthenticated",...}`；生成物漂移检查会失败。
 - **前端**：`web/dist` 不提交；生产可由 Nginx/CDN 托管或设置 `control.json` 的 `web_dir` 让 Go 托管；开发用 `npm run dev`（Vite 代理到 18788）。不要在组件中硬编码中文文案或展示服务端原始错误。
 - **Git 与 PR**：短分支、Conventional Commits、合并前 rebase；禁止对 `main` 强推；L 级改动（鉴权、proto 破坏性、TTL/存储策略、发布）必须人工评审。
