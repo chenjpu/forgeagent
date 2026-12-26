@@ -36,6 +36,7 @@ import { agentPackageFileName, buildAgentPackageZip } from "../lib/agentPackage"
 import { agentClient, projectClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import { POLL_SLOW_MS, pollQuery } from "../lib/polling";
+import { formatDateTime } from "../lib/time";
 
 interface AgentFormValues {
   worker_id: string;
@@ -458,9 +459,9 @@ export function AgentsPage() {
                   ),
                 },
                 { title: t("agents.createdBy"), dataIndex: "createdBy", render: (v) => v || "-" },
-                { title: t("agents.createdAt"), dataIndex: "createdAt", render: (v) => v || "-" },
-                { title: t("agents.updatedAt"), dataIndex: "updatedAt", render: (v) => v || "-" },
-                { title: t("agents.rotatedAt"), dataIndex: "rotatedAt", render: (v) => v || "-" },
+                { title: t("agents.createdAt"), dataIndex: "createdAt", render: (v) => formatDateTime(v) },
+                { title: t("agents.updatedAt"), dataIndex: "updatedAt", render: (v) => formatDateTime(v) },
+                { title: t("agents.rotatedAt"), dataIndex: "rotatedAt", render: (v) => formatDateTime(v) },
                 {
                   title: t("common.actions"),
                   render: (_: unknown, a) => (

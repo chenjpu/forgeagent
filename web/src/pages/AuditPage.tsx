@@ -7,6 +7,7 @@ import { AsyncView } from "../components/AsyncView";
 import type { AuditRecord } from "../gen/forgeagent/v1/audit_pb";
 import { auditClient } from "../lib/clients";
 import { POLL_MEDIUM_MS, pollQuery } from "../lib/polling";
+import { formatDateTime } from "../lib/time";
 
 export function AuditPage() {
   const { t } = useTranslation();
@@ -93,7 +94,7 @@ export function AuditPage() {
                 dataSource={data.records}
                 scroll={{ x: 1000 }}
                 columns={[
-                  { title: t("audit.time"), dataIndex: "time", width: 190 },
+                  { title: t("audit.time"), dataIndex: "time", width: 190, render: (v) => formatDateTime(v) },
                   {
                     title: t("audit.actor"),
                     dataIndex: "actor",
