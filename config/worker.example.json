@@ -24,6 +24,14 @@
     "max_attempts": 3,
     "backoff": "2s"
   },
+  "guardrails": {
+    "max_concurrent_turns": 2,
+    "min_trigger_interval": "30s",
+    "max_triggers_per_minute": 30,
+    "max_triggers_per_day": 500,
+    "max_consecutive_failures": 5,
+    "cooldown": "10m"
+  },
   "projects": [
     {
       "id": "demo",

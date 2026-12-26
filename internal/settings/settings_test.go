@@ -25,6 +25,43 @@ func TestNormalizeProviderDefaultsAndCompatibility(t *testing.T) {
 	}
 }
 
+func TestNormalizeGuardrailsDefaultsAndValidation(t *testing.T) {
+	def, err := NormalizeGuardrails(&GuardrailsConfig{})
+	if err != nil {
+		t.Fatalf("defaults: %v", err)
+	}
+	if def.MaxConcurrentTurns != 2 || def.MinTriggerInterval != "30s" || def.MaxTriggersPerMinute != 30 ||
+		def.MaxTriggersPerDay != 500 || def.MaxConsecutiveFailures != 5 || def.Cooldown != "10m" {
+		t.Fatalf("unexpected defaults: %+v", def)
+	}
+	custom, err := NormalizeGuardrails(&GuardrailsConfig{
+		MaxConcurrentTurns: 1, MinTriggerInterval: " 5s ", MaxTriggersPerMinute: 10,
+		MaxTriggersPerDay: 100, MaxConsecutiveFailures: 3, Cooldown: "2m",
+	})
+	if err != nil {
+		t.Fatalf("custom: %v", err)
+	}
+	if custom.MaxConcurrentTurns != 1 || custom.MinTriggerInterval != "5s" || custom.MaxTriggersPerMinute != 10 ||
+		custom.MaxTriggersPerDay != 100 || custom.MaxConsecutiveFailures != 3 || custom.Cooldown != "2m0s" {
+		t.Fatalf("unexpected custom: %+v", custom)
+	}
+	if disabled, err := NormalizeGuardrails(&GuardrailsConfig{Disable: true}); err != nil || disabled == nil || !disabled.Disable {
+		t.Fatalf("disabled = %+v, %v", disabled, err)
+	}
+	for name, raw := range map[string]*GuardrailsConfig{
+		"bad concurrency": {MaxConcurrentTurns: 100},
+		"bad interval":    {MinTriggerInterval: "nope"},
+		"negative rate":   {MaxTriggersPerMinute: -1},
+		"bad cooldown":    {Cooldown: "0s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := NormalizeGuardrails(raw); err == nil {
+				t.Fatal("expected guardrails validation error")
+			}
+		})
+	}
+}
+
 func TestNormalizePermissionsPreservesOrderAndValidates(t *testing.T) {
 	in := []PermissionRule{
 		{Action: " * ", Resource: " * ", Effect: " DENY "},

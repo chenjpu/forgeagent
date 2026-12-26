@@ -52,6 +52,7 @@ func newPublishFixture(t *testing.T, publishEnabled bool, extraProjectJSON strin
 		"workspace_root": %q,
 		"opencode": {"url": %q, "password": "oc-password", "agent": "general", "wait_timeout": "5s"},
 		"retry": {"max_attempts": 2, "backoff": "1ms"},
+		"guardrails": {"disable": true},
 		"projects": [{
 			"id": "demo", "name": "Demo", "gitea_url": %q, "repo": "o/r",
 			"token": "gitea-token", "bot_username": "botuser", "workdir": "",

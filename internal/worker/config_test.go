@@ -255,6 +255,45 @@ func TestParseConfigBotAccountCredentials(t *testing.T) {
 	}
 }
 
+func TestParseConfigGuardrailsDefaultsAndValidation(t *testing.T) {
+	base := `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t"}]`
+	cfg, err := ParseConfig([]byte(base + `}`))
+	if err != nil {
+		t.Fatalf("ParseConfig defaults: %v", err)
+	}
+	if cfg.guardrails.maxConcurrent != 2 || cfg.guardrails.minTriggerInterval != 30*time.Second ||
+		cfg.guardrails.maxPerMinute != 30 || cfg.guardrails.maxPerDay != 500 ||
+		cfg.guardrails.maxFailures != 5 || cfg.guardrails.cooldown != 10*time.Minute {
+		t.Fatalf("unexpected guardrail defaults: %+v", cfg.guardrails)
+	}
+	custom := base + `,"guardrails":{"max_concurrent_turns":4,"min_trigger_interval":"5s","max_triggers_per_minute":10,"max_triggers_per_day":100,"max_consecutive_failures":3,"cooldown":"2m"}}`
+	cfg, err = ParseConfig([]byte(custom))
+	if err != nil {
+		t.Fatalf("ParseConfig custom: %v", err)
+	}
+	if cfg.guardrails.maxConcurrent != 4 || cfg.guardrails.minTriggerInterval != 5*time.Second ||
+		cfg.guardrails.maxPerMinute != 10 || cfg.guardrails.maxPerDay != 100 ||
+		cfg.guardrails.maxFailures != 3 || cfg.guardrails.cooldown != 2*time.Minute {
+		t.Fatalf("unexpected custom guardrails: %+v", cfg.guardrails)
+	}
+	for name, raw := range map[string]string{
+		"bad concurrency": base + `,"guardrails":{"max_concurrent_turns":100}}`,
+		"bad interval":    base + `,"guardrails":{"min_trigger_interval":"nope"}}`,
+		"negative rate":   base + `,"guardrails":{"max_triggers_per_minute":-1}}`,
+		"bad cooldown":    base + `,"guardrails":{"cooldown":"0s"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseConfig([]byte(raw)); err == nil {
+				t.Fatal("expected guardrails validation error")
+			}
+		})
+	}
+	disabled, err := ParseConfig([]byte(base + `,"guardrails":{"disable":true}}`))
+	if err != nil || !disabled.guardrails.disable {
+		t.Fatalf("disabled guardrails = %+v, %v", disabled.guardrails, err)
+	}
+}
+
 func TestParseConfigWorkspaceAndPermissions(t *testing.T) {
 	raw := `{
 		"workspace_root": "  ./var/workspaces  ",

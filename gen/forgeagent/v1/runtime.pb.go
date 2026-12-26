@@ -397,6 +397,99 @@ func (x *Worker) GetSummary() *WorkerSummary {
 	return nil
 }
 
+// Guardrails bounds AI token spend and failure storms for an agent.
+type Guardrails struct {
+	state                  protoimpl.MessageState `protogen:"open.v1"`
+	Disable                bool                   `protobuf:"varint,1,opt,name=disable,proto3" json:"disable,omitempty"`
+	MaxConcurrentTurns     int32                  `protobuf:"varint,2,opt,name=max_concurrent_turns,json=maxConcurrentTurns,proto3" json:"max_concurrent_turns,omitempty"`
+	MinTriggerInterval     string                 `protobuf:"bytes,3,opt,name=min_trigger_interval,json=minTriggerInterval,proto3" json:"min_trigger_interval,omitempty"`
+	MaxTriggersPerMinute   int32                  `protobuf:"varint,4,opt,name=max_triggers_per_minute,json=maxTriggersPerMinute,proto3" json:"max_triggers_per_minute,omitempty"`
+	MaxTriggersPerDay      int32                  `protobuf:"varint,5,opt,name=max_triggers_per_day,json=maxTriggersPerDay,proto3" json:"max_triggers_per_day,omitempty"`
+	MaxConsecutiveFailures int32                  `protobuf:"varint,6,opt,name=max_consecutive_failures,json=maxConsecutiveFailures,proto3" json:"max_consecutive_failures,omitempty"`
+	Cooldown               string                 `protobuf:"bytes,7,opt,name=cooldown,proto3" json:"cooldown,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *Guardrails) Reset() {
+	*x = Guardrails{}
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Guardrails) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Guardrails) ProtoMessage() {}
+
+func (x *Guardrails) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Guardrails.ProtoReflect.Descriptor instead.
+func (*Guardrails) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *Guardrails) GetDisable() bool {
+	if x != nil {
+		return x.Disable
+	}
+	return false
+}
+
+func (x *Guardrails) GetMaxConcurrentTurns() int32 {
+	if x != nil {
+		return x.MaxConcurrentTurns
+	}
+	return 0
+}
+
+func (x *Guardrails) GetMinTriggerInterval() string {
+	if x != nil {
+		return x.MinTriggerInterval
+	}
+	return ""
+}
+
+func (x *Guardrails) GetMaxTriggersPerMinute() int32 {
+	if x != nil {
+		return x.MaxTriggersPerMinute
+	}
+	return 0
+}
+
+func (x *Guardrails) GetMaxTriggersPerDay() int32 {
+	if x != nil {
+		return x.MaxTriggersPerDay
+	}
+	return 0
+}
+
+func (x *Guardrails) GetMaxConsecutiveFailures() int32 {
+	if x != nil {
+		return x.MaxConsecutiveFailures
+	}
+	return 0
+}
+
+func (x *Guardrails) GetCooldown() string {
+	if x != nil {
+		return x.Cooldown
+	}
+	return ""
+}
+
 // WorkerSettings is the legacy per-worker configuration payload. New
 // configuration is maintained on AgentService through AgentSettings; this
 // message remains wire-compatible and carries the same fields.
@@ -405,13 +498,14 @@ type WorkerSettings struct {
 	Projects      []string               `protobuf:"bytes,1,rep,name=projects,proto3" json:"projects,omitempty"`
 	Model         string                 `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
 	Role          string                 `protobuf:"bytes,3,opt,name=role,proto3" json:"role,omitempty"`
+	Guardrails    *Guardrails            `protobuf:"bytes,4,opt,name=guardrails,proto3" json:"guardrails,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WorkerSettings) Reset() {
 	*x = WorkerSettings{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[4]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -423,7 +517,7 @@ func (x *WorkerSettings) String() string {
 func (*WorkerSettings) ProtoMessage() {}
 
 func (x *WorkerSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[4]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -436,7 +530,7 @@ func (x *WorkerSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerSettings.ProtoReflect.Descriptor instead.
 func (*WorkerSettings) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{4}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *WorkerSettings) GetProjects() []string {
@@ -460,21 +554,29 @@ func (x *WorkerSettings) GetRole() string {
 	return ""
 }
 
+func (x *WorkerSettings) GetGuardrails() *Guardrails {
+	if x != nil {
+		return x.Guardrails
+	}
+	return nil
+}
+
 // AgentSettings owns the platform-managed behavior of a digital employee:
-// managed projects (empty = all), default model and capability role
-// (viewer or committer; editor is reserved).
+// managed projects (empty = all), default model, capability role
+// (viewer or committer; editor is reserved) and AI guardrails.
 type AgentSettings struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Projects      []string               `protobuf:"bytes,1,rep,name=projects,proto3" json:"projects,omitempty"`
 	Model         string                 `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
 	Role          string                 `protobuf:"bytes,3,opt,name=role,proto3" json:"role,omitempty"`
+	Guardrails    *Guardrails            `protobuf:"bytes,4,opt,name=guardrails,proto3" json:"guardrails,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AgentSettings) Reset() {
 	*x = AgentSettings{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[5]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -486,7 +588,7 @@ func (x *AgentSettings) String() string {
 func (*AgentSettings) ProtoMessage() {}
 
 func (x *AgentSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[5]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -499,7 +601,7 @@ func (x *AgentSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentSettings.ProtoReflect.Descriptor instead.
 func (*AgentSettings) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{5}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *AgentSettings) GetProjects() []string {
@@ -523,6 +625,13 @@ func (x *AgentSettings) GetRole() string {
 	return ""
 }
 
+func (x *AgentSettings) GetGuardrails() *Guardrails {
+	if x != nil {
+		return x.Guardrails
+	}
+	return nil
+}
+
 type ListWorkersRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -531,7 +640,7 @@ type ListWorkersRequest struct {
 
 func (x *ListWorkersRequest) Reset() {
 	*x = ListWorkersRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[6]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -543,7 +652,7 @@ func (x *ListWorkersRequest) String() string {
 func (*ListWorkersRequest) ProtoMessage() {}
 
 func (x *ListWorkersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[6]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -556,7 +665,7 @@ func (x *ListWorkersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkersRequest.ProtoReflect.Descriptor instead.
 func (*ListWorkersRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{6}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{7}
 }
 
 type ListWorkersResponse struct {
@@ -569,7 +678,7 @@ type ListWorkersResponse struct {
 
 func (x *ListWorkersResponse) Reset() {
 	*x = ListWorkersResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[7]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -581,7 +690,7 @@ func (x *ListWorkersResponse) String() string {
 func (*ListWorkersResponse) ProtoMessage() {}
 
 func (x *ListWorkersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[7]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -594,7 +703,7 @@ func (x *ListWorkersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkersResponse.ProtoReflect.Descriptor instead.
 func (*ListWorkersResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{7}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListWorkersResponse) GetWorkers() []*Worker {
@@ -620,7 +729,7 @@ type DeleteWorkerRequest struct {
 
 func (x *DeleteWorkerRequest) Reset() {
 	*x = DeleteWorkerRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[8]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -632,7 +741,7 @@ func (x *DeleteWorkerRequest) String() string {
 func (*DeleteWorkerRequest) ProtoMessage() {}
 
 func (x *DeleteWorkerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[8]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -645,7 +754,7 @@ func (x *DeleteWorkerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWorkerRequest.ProtoReflect.Descriptor instead.
 func (*DeleteWorkerRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{8}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *DeleteWorkerRequest) GetId() string {
@@ -664,7 +773,7 @@ type DeleteWorkerResponse struct {
 
 func (x *DeleteWorkerResponse) Reset() {
 	*x = DeleteWorkerResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[9]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -676,7 +785,7 @@ func (x *DeleteWorkerResponse) String() string {
 func (*DeleteWorkerResponse) ProtoMessage() {}
 
 func (x *DeleteWorkerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[9]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -689,7 +798,7 @@ func (x *DeleteWorkerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWorkerResponse.ProtoReflect.Descriptor instead.
 func (*DeleteWorkerResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{9}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DeleteWorkerResponse) GetDeleted() string {
@@ -709,7 +818,7 @@ type UpdateWorkerSettingsRequest struct {
 
 func (x *UpdateWorkerSettingsRequest) Reset() {
 	*x = UpdateWorkerSettingsRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[10]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -721,7 +830,7 @@ func (x *UpdateWorkerSettingsRequest) String() string {
 func (*UpdateWorkerSettingsRequest) ProtoMessage() {}
 
 func (x *UpdateWorkerSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[10]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -734,7 +843,7 @@ func (x *UpdateWorkerSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateWorkerSettingsRequest.ProtoReflect.Descriptor instead.
 func (*UpdateWorkerSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{10}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *UpdateWorkerSettingsRequest) GetWorkerId() string {
@@ -762,7 +871,7 @@ type UpdateWorkerSettingsResponse struct {
 
 func (x *UpdateWorkerSettingsResponse) Reset() {
 	*x = UpdateWorkerSettingsResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[11]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -774,7 +883,7 @@ func (x *UpdateWorkerSettingsResponse) String() string {
 func (*UpdateWorkerSettingsResponse) ProtoMessage() {}
 
 func (x *UpdateWorkerSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[11]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -787,7 +896,7 @@ func (x *UpdateWorkerSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateWorkerSettingsResponse.ProtoReflect.Descriptor instead.
 func (*UpdateWorkerSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{11}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *UpdateWorkerSettingsResponse) GetSettings() *WorkerSettings {
@@ -820,7 +929,7 @@ type BootstrapRequest struct {
 
 func (x *BootstrapRequest) Reset() {
 	*x = BootstrapRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[12]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -832,7 +941,7 @@ func (x *BootstrapRequest) String() string {
 func (*BootstrapRequest) ProtoMessage() {}
 
 func (x *BootstrapRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[12]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -845,7 +954,7 @@ func (x *BootstrapRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootstrapRequest.ProtoReflect.Descriptor instead.
 func (*BootstrapRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{12}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *BootstrapRequest) GetWorkerId() string {
@@ -878,7 +987,7 @@ type BootstrapResponse struct {
 
 func (x *BootstrapResponse) Reset() {
 	*x = BootstrapResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[13]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -890,7 +999,7 @@ func (x *BootstrapResponse) String() string {
 func (*BootstrapResponse) ProtoMessage() {}
 
 func (x *BootstrapResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[13]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -903,7 +1012,7 @@ func (x *BootstrapResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootstrapResponse.ProtoReflect.Descriptor instead.
 func (*BootstrapResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{13}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *BootstrapResponse) GetWorkerId() string {
@@ -1005,7 +1114,7 @@ type Agent struct {
 
 func (x *Agent) Reset() {
 	*x = Agent{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[14]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1017,7 +1126,7 @@ func (x *Agent) String() string {
 func (*Agent) ProtoMessage() {}
 
 func (x *Agent) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[14]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1030,7 +1139,7 @@ func (x *Agent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Agent.ProtoReflect.Descriptor instead.
 func (*Agent) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{14}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Agent) GetWorkerId() string {
@@ -1111,7 +1220,7 @@ type ListAgentsRequest struct {
 
 func (x *ListAgentsRequest) Reset() {
 	*x = ListAgentsRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[15]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1123,7 +1232,7 @@ func (x *ListAgentsRequest) String() string {
 func (*ListAgentsRequest) ProtoMessage() {}
 
 func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[15]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1136,7 +1245,7 @@ func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsRequest.ProtoReflect.Descriptor instead.
 func (*ListAgentsRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{15}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{16}
 }
 
 type ListAgentsResponse struct {
@@ -1148,7 +1257,7 @@ type ListAgentsResponse struct {
 
 func (x *ListAgentsResponse) Reset() {
 	*x = ListAgentsResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[16]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1160,7 +1269,7 @@ func (x *ListAgentsResponse) String() string {
 func (*ListAgentsResponse) ProtoMessage() {}
 
 func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[16]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1173,7 +1282,7 @@ func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsResponse.ProtoReflect.Descriptor instead.
 func (*ListAgentsResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{16}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListAgentsResponse) GetAgents() []*Agent {
@@ -1194,7 +1303,7 @@ type CreateAgentRequest struct {
 
 func (x *CreateAgentRequest) Reset() {
 	*x = CreateAgentRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[17]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1206,7 +1315,7 @@ func (x *CreateAgentRequest) String() string {
 func (*CreateAgentRequest) ProtoMessage() {}
 
 func (x *CreateAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[17]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1219,7 +1328,7 @@ func (x *CreateAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAgentRequest.ProtoReflect.Descriptor instead.
 func (*CreateAgentRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{17}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CreateAgentRequest) GetWorkerId() string {
@@ -1254,7 +1363,7 @@ type CreateAgentResponse struct {
 
 func (x *CreateAgentResponse) Reset() {
 	*x = CreateAgentResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[18]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1266,7 +1375,7 @@ func (x *CreateAgentResponse) String() string {
 func (*CreateAgentResponse) ProtoMessage() {}
 
 func (x *CreateAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[18]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1279,7 +1388,7 @@ func (x *CreateAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAgentResponse.ProtoReflect.Descriptor instead.
 func (*CreateAgentResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{18}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CreateAgentResponse) GetAgent() *Agent {
@@ -1307,7 +1416,7 @@ type UpdateAgentRequest struct {
 
 func (x *UpdateAgentRequest) Reset() {
 	*x = UpdateAgentRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[19]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1319,7 +1428,7 @@ func (x *UpdateAgentRequest) String() string {
 func (*UpdateAgentRequest) ProtoMessage() {}
 
 func (x *UpdateAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[19]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1332,7 +1441,7 @@ func (x *UpdateAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAgentRequest.ProtoReflect.Descriptor instead.
 func (*UpdateAgentRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{19}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *UpdateAgentRequest) GetWorkerId() string {
@@ -1365,7 +1474,7 @@ type UpdateAgentResponse struct {
 
 func (x *UpdateAgentResponse) Reset() {
 	*x = UpdateAgentResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[20]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1377,7 +1486,7 @@ func (x *UpdateAgentResponse) String() string {
 func (*UpdateAgentResponse) ProtoMessage() {}
 
 func (x *UpdateAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[20]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1390,7 +1499,7 @@ func (x *UpdateAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAgentResponse.ProtoReflect.Descriptor instead.
 func (*UpdateAgentResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{20}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *UpdateAgentResponse) GetAgent() *Agent {
@@ -1409,7 +1518,7 @@ type RotateAgentTokenRequest struct {
 
 func (x *RotateAgentTokenRequest) Reset() {
 	*x = RotateAgentTokenRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[21]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1421,7 +1530,7 @@ func (x *RotateAgentTokenRequest) String() string {
 func (*RotateAgentTokenRequest) ProtoMessage() {}
 
 func (x *RotateAgentTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[21]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1434,7 +1543,7 @@ func (x *RotateAgentTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateAgentTokenRequest.ProtoReflect.Descriptor instead.
 func (*RotateAgentTokenRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{21}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RotateAgentTokenRequest) GetWorkerId() string {
@@ -1455,7 +1564,7 @@ type RotateAgentTokenResponse struct {
 
 func (x *RotateAgentTokenResponse) Reset() {
 	*x = RotateAgentTokenResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[22]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1467,7 +1576,7 @@ func (x *RotateAgentTokenResponse) String() string {
 func (*RotateAgentTokenResponse) ProtoMessage() {}
 
 func (x *RotateAgentTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[22]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1480,7 +1589,7 @@ func (x *RotateAgentTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateAgentTokenResponse.ProtoReflect.Descriptor instead.
 func (*RotateAgentTokenResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{22}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *RotateAgentTokenResponse) GetAgent() *Agent {
@@ -1507,7 +1616,7 @@ type SetAgentDisabledRequest struct {
 
 func (x *SetAgentDisabledRequest) Reset() {
 	*x = SetAgentDisabledRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[23]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1519,7 +1628,7 @@ func (x *SetAgentDisabledRequest) String() string {
 func (*SetAgentDisabledRequest) ProtoMessage() {}
 
 func (x *SetAgentDisabledRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[23]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1532,7 +1641,7 @@ func (x *SetAgentDisabledRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetAgentDisabledRequest.ProtoReflect.Descriptor instead.
 func (*SetAgentDisabledRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{23}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *SetAgentDisabledRequest) GetWorkerId() string {
@@ -1558,7 +1667,7 @@ type SetAgentDisabledResponse struct {
 
 func (x *SetAgentDisabledResponse) Reset() {
 	*x = SetAgentDisabledResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[24]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1570,7 +1679,7 @@ func (x *SetAgentDisabledResponse) String() string {
 func (*SetAgentDisabledResponse) ProtoMessage() {}
 
 func (x *SetAgentDisabledResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[24]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1583,7 +1692,7 @@ func (x *SetAgentDisabledResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetAgentDisabledResponse.ProtoReflect.Descriptor instead.
 func (*SetAgentDisabledResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{24}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *SetAgentDisabledResponse) GetAgent() *Agent {
@@ -1602,7 +1711,7 @@ type DeleteAgentRequest struct {
 
 func (x *DeleteAgentRequest) Reset() {
 	*x = DeleteAgentRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[25]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1614,7 +1723,7 @@ func (x *DeleteAgentRequest) String() string {
 func (*DeleteAgentRequest) ProtoMessage() {}
 
 func (x *DeleteAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[25]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1627,7 +1736,7 @@ func (x *DeleteAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAgentRequest.ProtoReflect.Descriptor instead.
 func (*DeleteAgentRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{25}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DeleteAgentRequest) GetWorkerId() string {
@@ -1646,7 +1755,7 @@ type DeleteAgentResponse struct {
 
 func (x *DeleteAgentResponse) Reset() {
 	*x = DeleteAgentResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[26]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1658,7 +1767,7 @@ func (x *DeleteAgentResponse) String() string {
 func (*DeleteAgentResponse) ProtoMessage() {}
 
 func (x *DeleteAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[26]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1671,7 +1780,7 @@ func (x *DeleteAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAgentResponse.ProtoReflect.Descriptor instead.
 func (*DeleteAgentResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{26}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *DeleteAgentResponse) GetDeleted() string {
@@ -1701,7 +1810,7 @@ type Resource struct {
 
 func (x *Resource) Reset() {
 	*x = Resource{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[27]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1713,7 +1822,7 @@ func (x *Resource) String() string {
 func (*Resource) ProtoMessage() {}
 
 func (x *Resource) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[27]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1726,7 +1835,7 @@ func (x *Resource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Resource.ProtoReflect.Descriptor instead.
 func (*Resource) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{27}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *Resource) GetKey() string {
@@ -1831,7 +1940,7 @@ type Pending struct {
 
 func (x *Pending) Reset() {
 	*x = Pending{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[28]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1843,7 +1952,7 @@ func (x *Pending) String() string {
 func (*Pending) ProtoMessage() {}
 
 func (x *Pending) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[28]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1856,7 +1965,7 @@ func (x *Pending) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pending.ProtoReflect.Descriptor instead.
 func (*Pending) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{28}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *Pending) GetKey() string {
@@ -1937,7 +2046,7 @@ type GetStateRequest struct {
 
 func (x *GetStateRequest) Reset() {
 	*x = GetStateRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[29]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1949,7 +2058,7 @@ func (x *GetStateRequest) String() string {
 func (*GetStateRequest) ProtoMessage() {}
 
 func (x *GetStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[29]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1962,7 +2071,7 @@ func (x *GetStateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStateRequest.ProtoReflect.Descriptor instead.
 func (*GetStateRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{29}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{30}
 }
 
 type GetStateResponse struct {
@@ -1975,7 +2084,7 @@ type GetStateResponse struct {
 
 func (x *GetStateResponse) Reset() {
 	*x = GetStateResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[30]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1987,7 +2096,7 @@ func (x *GetStateResponse) String() string {
 func (*GetStateResponse) ProtoMessage() {}
 
 func (x *GetStateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[30]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2000,7 +2109,7 @@ func (x *GetStateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStateResponse.ProtoReflect.Descriptor instead.
 func (*GetStateResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{30}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *GetStateResponse) GetResources() []*Resource {
@@ -2029,7 +2138,7 @@ type ResetSessionRequest struct {
 
 func (x *ResetSessionRequest) Reset() {
 	*x = ResetSessionRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[31]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2041,7 +2150,7 @@ func (x *ResetSessionRequest) String() string {
 func (*ResetSessionRequest) ProtoMessage() {}
 
 func (x *ResetSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[31]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2054,7 +2163,7 @@ func (x *ResetSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetSessionRequest.ProtoReflect.Descriptor instead.
 func (*ResetSessionRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{31}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ResetSessionRequest) GetKey() string {
@@ -2095,7 +2204,7 @@ type ResetSessionResponse struct {
 
 func (x *ResetSessionResponse) Reset() {
 	*x = ResetSessionResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[32]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2107,7 +2216,7 @@ func (x *ResetSessionResponse) String() string {
 func (*ResetSessionResponse) ProtoMessage() {}
 
 func (x *ResetSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[32]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2120,7 +2229,7 @@ func (x *ResetSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetSessionResponse.ProtoReflect.Descriptor instead.
 func (*ResetSessionResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{32}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ResetSessionResponse) GetStatus() string {
@@ -2155,7 +2264,7 @@ type Reply struct {
 
 func (x *Reply) Reset() {
 	*x = Reply{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[33]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2167,7 +2276,7 @@ func (x *Reply) String() string {
 func (*Reply) ProtoMessage() {}
 
 func (x *Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[33]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2180,7 +2289,7 @@ func (x *Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Reply.ProtoReflect.Descriptor instead.
 func (*Reply) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{33}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *Reply) GetTime() string {
@@ -2262,7 +2371,7 @@ type ListRepliesRequest struct {
 
 func (x *ListRepliesRequest) Reset() {
 	*x = ListRepliesRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[34]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2274,7 +2383,7 @@ func (x *ListRepliesRequest) String() string {
 func (*ListRepliesRequest) ProtoMessage() {}
 
 func (x *ListRepliesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[34]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2287,7 +2396,7 @@ func (x *ListRepliesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRepliesRequest.ProtoReflect.Descriptor instead.
 func (*ListRepliesRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{34}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ListRepliesRequest) GetLimit() int32 {
@@ -2306,7 +2415,7 @@ type ListRepliesResponse struct {
 
 func (x *ListRepliesResponse) Reset() {
 	*x = ListRepliesResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[35]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2318,7 +2427,7 @@ func (x *ListRepliesResponse) String() string {
 func (*ListRepliesResponse) ProtoMessage() {}
 
 func (x *ListRepliesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[35]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2331,7 +2440,7 @@ func (x *ListRepliesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRepliesResponse.ProtoReflect.Descriptor instead.
 func (*ListRepliesResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{35}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ListRepliesResponse) GetReplies() []*Reply {
@@ -2387,15 +2496,30 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"remoteAddr\x12.\n" +
 	"\x13stale_after_seconds\x18\v \x01(\x05R\x11staleAfterSeconds\x126\n" +
-	"\asummary\x18\f \x01(\v2\x1c.forgeagent.v1.WorkerSummaryR\asummary\"V\n" +
+	"\asummary\x18\f \x01(\v2\x1c.forgeagent.v1.WorkerSummaryR\asummary\"\xc8\x02\n" +
+	"\n" +
+	"Guardrails\x12\x18\n" +
+	"\adisable\x18\x01 \x01(\bR\adisable\x120\n" +
+	"\x14max_concurrent_turns\x18\x02 \x01(\x05R\x12maxConcurrentTurns\x120\n" +
+	"\x14min_trigger_interval\x18\x03 \x01(\tR\x12minTriggerInterval\x125\n" +
+	"\x17max_triggers_per_minute\x18\x04 \x01(\x05R\x14maxTriggersPerMinute\x12/\n" +
+	"\x14max_triggers_per_day\x18\x05 \x01(\x05R\x11maxTriggersPerDay\x128\n" +
+	"\x18max_consecutive_failures\x18\x06 \x01(\x05R\x16maxConsecutiveFailures\x12\x1a\n" +
+	"\bcooldown\x18\a \x01(\tR\bcooldown\"\x91\x01\n" +
 	"\x0eWorkerSettings\x12\x1a\n" +
 	"\bprojects\x18\x01 \x03(\tR\bprojects\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x12\n" +
-	"\x04role\x18\x03 \x01(\tR\x04role\"U\n" +
+	"\x04role\x18\x03 \x01(\tR\x04role\x129\n" +
+	"\n" +
+	"guardrails\x18\x04 \x01(\v2\x19.forgeagent.v1.GuardrailsR\n" +
+	"guardrails\"\x90\x01\n" +
 	"\rAgentSettings\x12\x1a\n" +
 	"\bprojects\x18\x01 \x03(\tR\bprojects\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x12\n" +
-	"\x04role\x18\x03 \x01(\tR\x04role\"\x14\n" +
+	"\x04role\x18\x03 \x01(\tR\x04role\x129\n" +
+	"\n" +
+	"guardrails\x18\x04 \x01(\v2\x19.forgeagent.v1.GuardrailsR\n" +
+	"guardrails\"\x14\n" +
 	"\x12ListWorkersRequest\"\xf0\x01\n" +
 	"\x13ListWorkersResponse\x12/\n" +
 	"\aworkers\x18\x01 \x03(\v2\x15.forgeagent.v1.WorkerR\aworkers\x12L\n" +
@@ -2569,97 +2693,100 @@ func file_forgeagent_v1_runtime_proto_rawDescGZIP() []byte {
 	return file_forgeagent_v1_runtime_proto_rawDescData
 }
 
-var file_forgeagent_v1_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
+var file_forgeagent_v1_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_forgeagent_v1_runtime_proto_goTypes = []any{
 	(*SessionSummary)(nil),               // 0: forgeagent.v1.SessionSummary
 	(*PendingSummary)(nil),               // 1: forgeagent.v1.PendingSummary
 	(*WorkerSummary)(nil),                // 2: forgeagent.v1.WorkerSummary
 	(*Worker)(nil),                       // 3: forgeagent.v1.Worker
-	(*WorkerSettings)(nil),               // 4: forgeagent.v1.WorkerSettings
-	(*AgentSettings)(nil),                // 5: forgeagent.v1.AgentSettings
-	(*ListWorkersRequest)(nil),           // 6: forgeagent.v1.ListWorkersRequest
-	(*ListWorkersResponse)(nil),          // 7: forgeagent.v1.ListWorkersResponse
-	(*DeleteWorkerRequest)(nil),          // 8: forgeagent.v1.DeleteWorkerRequest
-	(*DeleteWorkerResponse)(nil),         // 9: forgeagent.v1.DeleteWorkerResponse
-	(*UpdateWorkerSettingsRequest)(nil),  // 10: forgeagent.v1.UpdateWorkerSettingsRequest
-	(*UpdateWorkerSettingsResponse)(nil), // 11: forgeagent.v1.UpdateWorkerSettingsResponse
-	(*BootstrapRequest)(nil),             // 12: forgeagent.v1.BootstrapRequest
-	(*BootstrapResponse)(nil),            // 13: forgeagent.v1.BootstrapResponse
-	(*Agent)(nil),                        // 14: forgeagent.v1.Agent
-	(*ListAgentsRequest)(nil),            // 15: forgeagent.v1.ListAgentsRequest
-	(*ListAgentsResponse)(nil),           // 16: forgeagent.v1.ListAgentsResponse
-	(*CreateAgentRequest)(nil),           // 17: forgeagent.v1.CreateAgentRequest
-	(*CreateAgentResponse)(nil),          // 18: forgeagent.v1.CreateAgentResponse
-	(*UpdateAgentRequest)(nil),           // 19: forgeagent.v1.UpdateAgentRequest
-	(*UpdateAgentResponse)(nil),          // 20: forgeagent.v1.UpdateAgentResponse
-	(*RotateAgentTokenRequest)(nil),      // 21: forgeagent.v1.RotateAgentTokenRequest
-	(*RotateAgentTokenResponse)(nil),     // 22: forgeagent.v1.RotateAgentTokenResponse
-	(*SetAgentDisabledRequest)(nil),      // 23: forgeagent.v1.SetAgentDisabledRequest
-	(*SetAgentDisabledResponse)(nil),     // 24: forgeagent.v1.SetAgentDisabledResponse
-	(*DeleteAgentRequest)(nil),           // 25: forgeagent.v1.DeleteAgentRequest
-	(*DeleteAgentResponse)(nil),          // 26: forgeagent.v1.DeleteAgentResponse
-	(*Resource)(nil),                     // 27: forgeagent.v1.Resource
-	(*Pending)(nil),                      // 28: forgeagent.v1.Pending
-	(*GetStateRequest)(nil),              // 29: forgeagent.v1.GetStateRequest
-	(*GetStateResponse)(nil),             // 30: forgeagent.v1.GetStateResponse
-	(*ResetSessionRequest)(nil),          // 31: forgeagent.v1.ResetSessionRequest
-	(*ResetSessionResponse)(nil),         // 32: forgeagent.v1.ResetSessionResponse
-	(*Reply)(nil),                        // 33: forgeagent.v1.Reply
-	(*ListRepliesRequest)(nil),           // 34: forgeagent.v1.ListRepliesRequest
-	(*ListRepliesResponse)(nil),          // 35: forgeagent.v1.ListRepliesResponse
-	nil,                                  // 36: forgeagent.v1.ListWorkersResponse.SettingsEntry
+	(*Guardrails)(nil),                   // 4: forgeagent.v1.Guardrails
+	(*WorkerSettings)(nil),               // 5: forgeagent.v1.WorkerSettings
+	(*AgentSettings)(nil),                // 6: forgeagent.v1.AgentSettings
+	(*ListWorkersRequest)(nil),           // 7: forgeagent.v1.ListWorkersRequest
+	(*ListWorkersResponse)(nil),          // 8: forgeagent.v1.ListWorkersResponse
+	(*DeleteWorkerRequest)(nil),          // 9: forgeagent.v1.DeleteWorkerRequest
+	(*DeleteWorkerResponse)(nil),         // 10: forgeagent.v1.DeleteWorkerResponse
+	(*UpdateWorkerSettingsRequest)(nil),  // 11: forgeagent.v1.UpdateWorkerSettingsRequest
+	(*UpdateWorkerSettingsResponse)(nil), // 12: forgeagent.v1.UpdateWorkerSettingsResponse
+	(*BootstrapRequest)(nil),             // 13: forgeagent.v1.BootstrapRequest
+	(*BootstrapResponse)(nil),            // 14: forgeagent.v1.BootstrapResponse
+	(*Agent)(nil),                        // 15: forgeagent.v1.Agent
+	(*ListAgentsRequest)(nil),            // 16: forgeagent.v1.ListAgentsRequest
+	(*ListAgentsResponse)(nil),           // 17: forgeagent.v1.ListAgentsResponse
+	(*CreateAgentRequest)(nil),           // 18: forgeagent.v1.CreateAgentRequest
+	(*CreateAgentResponse)(nil),          // 19: forgeagent.v1.CreateAgentResponse
+	(*UpdateAgentRequest)(nil),           // 20: forgeagent.v1.UpdateAgentRequest
+	(*UpdateAgentResponse)(nil),          // 21: forgeagent.v1.UpdateAgentResponse
+	(*RotateAgentTokenRequest)(nil),      // 22: forgeagent.v1.RotateAgentTokenRequest
+	(*RotateAgentTokenResponse)(nil),     // 23: forgeagent.v1.RotateAgentTokenResponse
+	(*SetAgentDisabledRequest)(nil),      // 24: forgeagent.v1.SetAgentDisabledRequest
+	(*SetAgentDisabledResponse)(nil),     // 25: forgeagent.v1.SetAgentDisabledResponse
+	(*DeleteAgentRequest)(nil),           // 26: forgeagent.v1.DeleteAgentRequest
+	(*DeleteAgentResponse)(nil),          // 27: forgeagent.v1.DeleteAgentResponse
+	(*Resource)(nil),                     // 28: forgeagent.v1.Resource
+	(*Pending)(nil),                      // 29: forgeagent.v1.Pending
+	(*GetStateRequest)(nil),              // 30: forgeagent.v1.GetStateRequest
+	(*GetStateResponse)(nil),             // 31: forgeagent.v1.GetStateResponse
+	(*ResetSessionRequest)(nil),          // 32: forgeagent.v1.ResetSessionRequest
+	(*ResetSessionResponse)(nil),         // 33: forgeagent.v1.ResetSessionResponse
+	(*Reply)(nil),                        // 34: forgeagent.v1.Reply
+	(*ListRepliesRequest)(nil),           // 35: forgeagent.v1.ListRepliesRequest
+	(*ListRepliesResponse)(nil),          // 36: forgeagent.v1.ListRepliesResponse
+	nil,                                  // 37: forgeagent.v1.ListWorkersResponse.SettingsEntry
 }
 var file_forgeagent_v1_runtime_proto_depIdxs = []int32{
 	0,  // 0: forgeagent.v1.WorkerSummary.sessions:type_name -> forgeagent.v1.SessionSummary
 	1,  // 1: forgeagent.v1.WorkerSummary.pending:type_name -> forgeagent.v1.PendingSummary
 	2,  // 2: forgeagent.v1.Worker.summary:type_name -> forgeagent.v1.WorkerSummary
-	3,  // 3: forgeagent.v1.ListWorkersResponse.workers:type_name -> forgeagent.v1.Worker
-	36, // 4: forgeagent.v1.ListWorkersResponse.settings:type_name -> forgeagent.v1.ListWorkersResponse.SettingsEntry
-	4,  // 5: forgeagent.v1.UpdateWorkerSettingsRequest.settings:type_name -> forgeagent.v1.WorkerSettings
-	4,  // 6: forgeagent.v1.UpdateWorkerSettingsResponse.settings:type_name -> forgeagent.v1.WorkerSettings
-	5,  // 7: forgeagent.v1.Agent.settings:type_name -> forgeagent.v1.AgentSettings
-	14, // 8: forgeagent.v1.ListAgentsResponse.agents:type_name -> forgeagent.v1.Agent
-	5,  // 9: forgeagent.v1.CreateAgentRequest.settings:type_name -> forgeagent.v1.AgentSettings
-	14, // 10: forgeagent.v1.CreateAgentResponse.agent:type_name -> forgeagent.v1.Agent
-	5,  // 11: forgeagent.v1.UpdateAgentRequest.settings:type_name -> forgeagent.v1.AgentSettings
-	14, // 12: forgeagent.v1.UpdateAgentResponse.agent:type_name -> forgeagent.v1.Agent
-	14, // 13: forgeagent.v1.RotateAgentTokenResponse.agent:type_name -> forgeagent.v1.Agent
-	14, // 14: forgeagent.v1.SetAgentDisabledResponse.agent:type_name -> forgeagent.v1.Agent
-	27, // 15: forgeagent.v1.GetStateResponse.resources:type_name -> forgeagent.v1.Resource
-	28, // 16: forgeagent.v1.GetStateResponse.pending:type_name -> forgeagent.v1.Pending
-	33, // 17: forgeagent.v1.ListRepliesResponse.replies:type_name -> forgeagent.v1.Reply
-	4,  // 18: forgeagent.v1.ListWorkersResponse.SettingsEntry.value:type_name -> forgeagent.v1.WorkerSettings
-	6,  // 19: forgeagent.v1.WorkerService.ListWorkers:input_type -> forgeagent.v1.ListWorkersRequest
-	8,  // 20: forgeagent.v1.WorkerService.DeleteWorker:input_type -> forgeagent.v1.DeleteWorkerRequest
-	10, // 21: forgeagent.v1.WorkerService.UpdateWorkerSettings:input_type -> forgeagent.v1.UpdateWorkerSettingsRequest
-	12, // 22: forgeagent.v1.WorkerService.Bootstrap:input_type -> forgeagent.v1.BootstrapRequest
-	15, // 23: forgeagent.v1.AgentService.ListAgents:input_type -> forgeagent.v1.ListAgentsRequest
-	17, // 24: forgeagent.v1.AgentService.CreateAgent:input_type -> forgeagent.v1.CreateAgentRequest
-	19, // 25: forgeagent.v1.AgentService.UpdateAgent:input_type -> forgeagent.v1.UpdateAgentRequest
-	21, // 26: forgeagent.v1.AgentService.RotateAgentToken:input_type -> forgeagent.v1.RotateAgentTokenRequest
-	23, // 27: forgeagent.v1.AgentService.SetAgentDisabled:input_type -> forgeagent.v1.SetAgentDisabledRequest
-	25, // 28: forgeagent.v1.AgentService.DeleteAgent:input_type -> forgeagent.v1.DeleteAgentRequest
-	29, // 29: forgeagent.v1.StateService.GetState:input_type -> forgeagent.v1.GetStateRequest
-	31, // 30: forgeagent.v1.StateService.ResetSession:input_type -> forgeagent.v1.ResetSessionRequest
-	34, // 31: forgeagent.v1.ReplyService.ListReplies:input_type -> forgeagent.v1.ListRepliesRequest
-	7,  // 32: forgeagent.v1.WorkerService.ListWorkers:output_type -> forgeagent.v1.ListWorkersResponse
-	9,  // 33: forgeagent.v1.WorkerService.DeleteWorker:output_type -> forgeagent.v1.DeleteWorkerResponse
-	11, // 34: forgeagent.v1.WorkerService.UpdateWorkerSettings:output_type -> forgeagent.v1.UpdateWorkerSettingsResponse
-	13, // 35: forgeagent.v1.WorkerService.Bootstrap:output_type -> forgeagent.v1.BootstrapResponse
-	16, // 36: forgeagent.v1.AgentService.ListAgents:output_type -> forgeagent.v1.ListAgentsResponse
-	18, // 37: forgeagent.v1.AgentService.CreateAgent:output_type -> forgeagent.v1.CreateAgentResponse
-	20, // 38: forgeagent.v1.AgentService.UpdateAgent:output_type -> forgeagent.v1.UpdateAgentResponse
-	22, // 39: forgeagent.v1.AgentService.RotateAgentToken:output_type -> forgeagent.v1.RotateAgentTokenResponse
-	24, // 40: forgeagent.v1.AgentService.SetAgentDisabled:output_type -> forgeagent.v1.SetAgentDisabledResponse
-	26, // 41: forgeagent.v1.AgentService.DeleteAgent:output_type -> forgeagent.v1.DeleteAgentResponse
-	30, // 42: forgeagent.v1.StateService.GetState:output_type -> forgeagent.v1.GetStateResponse
-	32, // 43: forgeagent.v1.StateService.ResetSession:output_type -> forgeagent.v1.ResetSessionResponse
-	35, // 44: forgeagent.v1.ReplyService.ListReplies:output_type -> forgeagent.v1.ListRepliesResponse
-	32, // [32:45] is the sub-list for method output_type
-	19, // [19:32] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	4,  // 3: forgeagent.v1.WorkerSettings.guardrails:type_name -> forgeagent.v1.Guardrails
+	4,  // 4: forgeagent.v1.AgentSettings.guardrails:type_name -> forgeagent.v1.Guardrails
+	3,  // 5: forgeagent.v1.ListWorkersResponse.workers:type_name -> forgeagent.v1.Worker
+	37, // 6: forgeagent.v1.ListWorkersResponse.settings:type_name -> forgeagent.v1.ListWorkersResponse.SettingsEntry
+	5,  // 7: forgeagent.v1.UpdateWorkerSettingsRequest.settings:type_name -> forgeagent.v1.WorkerSettings
+	5,  // 8: forgeagent.v1.UpdateWorkerSettingsResponse.settings:type_name -> forgeagent.v1.WorkerSettings
+	6,  // 9: forgeagent.v1.Agent.settings:type_name -> forgeagent.v1.AgentSettings
+	15, // 10: forgeagent.v1.ListAgentsResponse.agents:type_name -> forgeagent.v1.Agent
+	6,  // 11: forgeagent.v1.CreateAgentRequest.settings:type_name -> forgeagent.v1.AgentSettings
+	15, // 12: forgeagent.v1.CreateAgentResponse.agent:type_name -> forgeagent.v1.Agent
+	6,  // 13: forgeagent.v1.UpdateAgentRequest.settings:type_name -> forgeagent.v1.AgentSettings
+	15, // 14: forgeagent.v1.UpdateAgentResponse.agent:type_name -> forgeagent.v1.Agent
+	15, // 15: forgeagent.v1.RotateAgentTokenResponse.agent:type_name -> forgeagent.v1.Agent
+	15, // 16: forgeagent.v1.SetAgentDisabledResponse.agent:type_name -> forgeagent.v1.Agent
+	28, // 17: forgeagent.v1.GetStateResponse.resources:type_name -> forgeagent.v1.Resource
+	29, // 18: forgeagent.v1.GetStateResponse.pending:type_name -> forgeagent.v1.Pending
+	34, // 19: forgeagent.v1.ListRepliesResponse.replies:type_name -> forgeagent.v1.Reply
+	5,  // 20: forgeagent.v1.ListWorkersResponse.SettingsEntry.value:type_name -> forgeagent.v1.WorkerSettings
+	7,  // 21: forgeagent.v1.WorkerService.ListWorkers:input_type -> forgeagent.v1.ListWorkersRequest
+	9,  // 22: forgeagent.v1.WorkerService.DeleteWorker:input_type -> forgeagent.v1.DeleteWorkerRequest
+	11, // 23: forgeagent.v1.WorkerService.UpdateWorkerSettings:input_type -> forgeagent.v1.UpdateWorkerSettingsRequest
+	13, // 24: forgeagent.v1.WorkerService.Bootstrap:input_type -> forgeagent.v1.BootstrapRequest
+	16, // 25: forgeagent.v1.AgentService.ListAgents:input_type -> forgeagent.v1.ListAgentsRequest
+	18, // 26: forgeagent.v1.AgentService.CreateAgent:input_type -> forgeagent.v1.CreateAgentRequest
+	20, // 27: forgeagent.v1.AgentService.UpdateAgent:input_type -> forgeagent.v1.UpdateAgentRequest
+	22, // 28: forgeagent.v1.AgentService.RotateAgentToken:input_type -> forgeagent.v1.RotateAgentTokenRequest
+	24, // 29: forgeagent.v1.AgentService.SetAgentDisabled:input_type -> forgeagent.v1.SetAgentDisabledRequest
+	26, // 30: forgeagent.v1.AgentService.DeleteAgent:input_type -> forgeagent.v1.DeleteAgentRequest
+	30, // 31: forgeagent.v1.StateService.GetState:input_type -> forgeagent.v1.GetStateRequest
+	32, // 32: forgeagent.v1.StateService.ResetSession:input_type -> forgeagent.v1.ResetSessionRequest
+	35, // 33: forgeagent.v1.ReplyService.ListReplies:input_type -> forgeagent.v1.ListRepliesRequest
+	8,  // 34: forgeagent.v1.WorkerService.ListWorkers:output_type -> forgeagent.v1.ListWorkersResponse
+	10, // 35: forgeagent.v1.WorkerService.DeleteWorker:output_type -> forgeagent.v1.DeleteWorkerResponse
+	12, // 36: forgeagent.v1.WorkerService.UpdateWorkerSettings:output_type -> forgeagent.v1.UpdateWorkerSettingsResponse
+	14, // 37: forgeagent.v1.WorkerService.Bootstrap:output_type -> forgeagent.v1.BootstrapResponse
+	17, // 38: forgeagent.v1.AgentService.ListAgents:output_type -> forgeagent.v1.ListAgentsResponse
+	19, // 39: forgeagent.v1.AgentService.CreateAgent:output_type -> forgeagent.v1.CreateAgentResponse
+	21, // 40: forgeagent.v1.AgentService.UpdateAgent:output_type -> forgeagent.v1.UpdateAgentResponse
+	23, // 41: forgeagent.v1.AgentService.RotateAgentToken:output_type -> forgeagent.v1.RotateAgentTokenResponse
+	25, // 42: forgeagent.v1.AgentService.SetAgentDisabled:output_type -> forgeagent.v1.SetAgentDisabledResponse
+	27, // 43: forgeagent.v1.AgentService.DeleteAgent:output_type -> forgeagent.v1.DeleteAgentResponse
+	31, // 44: forgeagent.v1.StateService.GetState:output_type -> forgeagent.v1.GetStateResponse
+	33, // 45: forgeagent.v1.StateService.ResetSession:output_type -> forgeagent.v1.ResetSessionResponse
+	36, // 46: forgeagent.v1.ReplyService.ListReplies:output_type -> forgeagent.v1.ListRepliesResponse
+	34, // [34:47] is the sub-list for method output_type
+	21, // [21:34] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_forgeagent_v1_runtime_proto_init() }
@@ -2673,7 +2800,7 @@ func file_forgeagent_v1_runtime_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_forgeagent_v1_runtime_proto_rawDesc), len(file_forgeagent_v1_runtime_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   37,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   4,
 		},
