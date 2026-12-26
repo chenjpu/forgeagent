@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/chenjpu/forgeagent/internal/event"
 )
@@ -243,9 +244,86 @@ const (
 // managed projects (empty = all configured projects), default OpenCode model
 // and capability role.
 type AgentSettings struct {
-	Projects []string `json:"projects,omitempty"`
-	Model    string   `json:"model,omitempty"`
-	Role     string   `json:"role,omitempty"`
+	Projects   []string          `json:"projects,omitempty"`
+	Model      string            `json:"model,omitempty"`
+	Role       string            `json:"role,omitempty"`
+	Guardrails *GuardrailsConfig `json:"guardrails,omitempty"`
+}
+
+// GuardrailsConfig is the online per-agent AI risk profile (rate limits,
+// concurrency, daily budget and circuit breaker). Nil on AgentSettings means
+// inherit the worker's local defaults.
+type GuardrailsConfig struct {
+	Disable                bool   `json:"disable,omitempty"`
+	MaxConcurrentTurns     int    `json:"max_concurrent_turns,omitempty"`
+	MinTriggerInterval     string `json:"min_trigger_interval,omitempty"`
+	MaxTriggersPerMinute   int    `json:"max_triggers_per_minute,omitempty"`
+	MaxTriggersPerDay      int    `json:"max_triggers_per_day,omitempty"`
+	MaxConsecutiveFailures int    `json:"max_consecutive_failures,omitempty"`
+	Cooldown               string `json:"cooldown,omitempty"`
+}
+
+const (
+	DefaultMaxConcurrentTurns     = 2
+	DefaultMinTriggerInterval     = "30s"
+	DefaultMaxTriggersPerMinute   = 30
+	DefaultMaxTriggersPerDay      = 500
+	DefaultMaxConsecutiveFailures = 5
+	DefaultGuardrailCooldown      = "10m"
+)
+
+// NormalizeGuardrails validates and fills defaults for an agent guardrails
+// profile. Nil means "inherit worker defaults"; non-nil is fully populated.
+func NormalizeGuardrails(raw *GuardrailsConfig) (*GuardrailsConfig, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	if raw.Disable {
+		return &GuardrailsConfig{Disable: true}, nil
+	}
+	out := &GuardrailsConfig{
+		MaxConcurrentTurns:     DefaultMaxConcurrentTurns,
+		MinTriggerInterval:     DefaultMinTriggerInterval,
+		MaxTriggersPerMinute:   DefaultMaxTriggersPerMinute,
+		MaxTriggersPerDay:      DefaultMaxTriggersPerDay,
+		MaxConsecutiveFailures: DefaultMaxConsecutiveFailures,
+		Cooldown:               DefaultGuardrailCooldown,
+	}
+	if raw.MaxConcurrentTurns < 0 || raw.MaxConcurrentTurns > 64 {
+		return nil, fmt.Errorf("invalid guardrails.max_concurrent_turns %d (want 1-64)", raw.MaxConcurrentTurns)
+	} else if raw.MaxConcurrentTurns > 0 {
+		out.MaxConcurrentTurns = raw.MaxConcurrentTurns
+	}
+	if s := strings.TrimSpace(raw.MinTriggerInterval); s != "" {
+		d, err := time.ParseDuration(s)
+		if err != nil || d < 0 {
+			return nil, fmt.Errorf("invalid guardrails.min_trigger_interval %q", raw.MinTriggerInterval)
+		}
+		out.MinTriggerInterval = d.String()
+	}
+	if raw.MaxTriggersPerMinute < 0 || raw.MaxTriggersPerMinute > 100000 {
+		return nil, fmt.Errorf("invalid guardrails.max_triggers_per_minute %d", raw.MaxTriggersPerMinute)
+	} else if raw.MaxTriggersPerMinute > 0 {
+		out.MaxTriggersPerMinute = raw.MaxTriggersPerMinute
+	}
+	if raw.MaxTriggersPerDay < 0 || raw.MaxTriggersPerDay > 10000000 {
+		return nil, fmt.Errorf("invalid guardrails.max_triggers_per_day %d", raw.MaxTriggersPerDay)
+	} else if raw.MaxTriggersPerDay > 0 {
+		out.MaxTriggersPerDay = raw.MaxTriggersPerDay
+	}
+	if raw.MaxConsecutiveFailures < 0 || raw.MaxConsecutiveFailures > 1000 {
+		return nil, fmt.Errorf("invalid guardrails.max_consecutive_failures %d", raw.MaxConsecutiveFailures)
+	} else if raw.MaxConsecutiveFailures > 0 {
+		out.MaxConsecutiveFailures = raw.MaxConsecutiveFailures
+	}
+	if s := strings.TrimSpace(raw.Cooldown); s != "" {
+		d, err := time.ParseDuration(s)
+		if err != nil || d <= 0 {
+			return nil, fmt.Errorf("invalid guardrails.cooldown %q", raw.Cooldown)
+		}
+		out.Cooldown = d.String()
+	}
+	return out, nil
 }
 
 // WorkerSettings is kept as a compatibility alias for the platform document's
@@ -314,7 +392,11 @@ func NormalizeAgentSettings(ws AgentSettings) (AgentSettings, error) {
 			return AgentSettings{}, errors.New("too many worker projects (max 64)")
 		}
 	}
-	return AgentSettings{Projects: projects, Model: model, Role: role}, nil
+	guardrails, err := NormalizeGuardrails(ws.Guardrails)
+	if err != nil {
+		return AgentSettings{}, err
+	}
+	return AgentSettings{Projects: projects, Model: model, Role: role, Guardrails: guardrails}, nil
 }
 
 // NormalizeWorkerSettings is the compatibility entry point for the platform

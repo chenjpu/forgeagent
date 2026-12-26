@@ -17,7 +17,56 @@ type guardrails struct {
 	projects   map[string]*projectGuardState
 	resources  map[string]time.Time
 	deliveries map[string]time.Time
-	sem        chan struct{}
+	gate       *turnGate
+}
+
+// turnGate is a context-aware dynamic semaphore whose limit can be changed at
+// runtime when the agent's online guardrails settings are hot-reloaded.
+type turnGate struct {
+	mu     sync.Mutex
+	active int
+	limit  int
+	wake   chan struct{}
+}
+
+func newTurnGate(limit int) *turnGate {
+	return &turnGate{limit: limit, wake: make(chan struct{})}
+}
+
+func (g *turnGate) setLimit(limit int) {
+	g.mu.Lock()
+	g.limit = limit
+	close(g.wake)
+	g.wake = make(chan struct{})
+	g.mu.Unlock()
+}
+
+func (g *turnGate) acquire(ctx context.Context) error {
+	for {
+		g.mu.Lock()
+		if g.limit <= 0 || g.active < g.limit {
+			g.active++
+			g.mu.Unlock()
+			return nil
+		}
+		wake := g.wake
+		g.mu.Unlock()
+		select {
+		case <-wake:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (g *turnGate) release() {
+	g.mu.Lock()
+	if g.active > 0 {
+		g.active--
+	}
+	close(g.wake)
+	g.wake = make(chan struct{})
+	g.mu.Unlock()
 }
 
 type projectGuardState struct {
@@ -40,10 +89,38 @@ func newGuardrails(cfg guardrailsSettings, now func() time.Time) *guardrails {
 		resources:  make(map[string]time.Time),
 		deliveries: make(map[string]time.Time),
 	}
+	limit := 0
 	if !cfg.disable && cfg.maxConcurrent > 0 {
-		g.sem = make(chan struct{}, cfg.maxConcurrent)
+		limit = cfg.maxConcurrent
 	}
+	g.gate = newTurnGate(limit)
 	return g
+}
+
+// update applies hot-reloaded settings. Failure counters/cooldown are reset so
+// an operator changing limits or model settings can recover an open circuit.
+func (g *guardrails) update(cfg guardrailsSettings) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	if g.cfg == cfg {
+		g.mu.Unlock()
+		return
+	}
+	g.cfg = cfg
+	for _, st := range g.projects {
+		st.failures = 0
+		st.cooldownUntil = time.Time{}
+	}
+	g.mu.Unlock()
+	limit := 0
+	if !cfg.disable && cfg.maxConcurrent > 0 {
+		limit = cfg.maxConcurrent
+	}
+	if g.gate != nil {
+		g.gate.setLimit(limit)
+	}
 }
 
 func (g *guardrails) enabled() bool {
@@ -137,25 +214,17 @@ func (g *guardrails) pruneLocked(now time.Time) {
 }
 
 func (g *guardrails) acquire(ctx context.Context) error {
-	if !g.enabled() || g.sem == nil {
+	if !g.enabled() || g.cfg.maxConcurrent <= 0 || g.gate == nil {
 		return nil
 	}
-	select {
-	case g.sem <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return g.gate.acquire(ctx)
 }
 
 func (g *guardrails) release() {
-	if g == nil || g.sem == nil {
+	if g == nil || g.gate == nil {
 		return
 	}
-	select {
-	case <-g.sem:
-	default:
-	}
+	g.gate.release()
 }
 
 func (g *guardrails) recordSuccess(project string) {

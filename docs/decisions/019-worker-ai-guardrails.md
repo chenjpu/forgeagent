@@ -18,7 +18,7 @@ tests: [internal/worker/guardrails_test.go, internal/worker/config_test.go, inte
 
 背景：已有防自循环、同资源串行/合并、幂等、DLQ、`max_deliver` 和 `wait_timeout`，但事件量、并发和连续失败仍可能放大 token 消耗。
 
-- **配置**：`worker.json` 的 `guardrails` 字段，默认值：
+- **配置**：`worker.json` 的 `guardrails` 字段默认值：
   - `max_concurrent_turns=2`（限制同时执行的 OpenCode turn）
   - `min_trigger_interval=30s`（同资源最小触发间隔）
   - `max_triggers_per_minute=30`
@@ -26,6 +26,7 @@ tests: [internal/worker/guardrails_test.go, internal/worker/config_test.go, inte
   - `max_consecutive_failures=5`
   - `cooldown=10m`
   - `disable=true` 可显式关闭（测试/特殊场景）；测试 fixture 显式关闭避免时序耦合。
+- **虚拟员工在线配置**：`AgentSettings.Guardrails`（proto `Guardrails`、ConnectRPC、平台文档 `workers[worker_id]`）由虚拟员工创建/编辑页面维护并热加载；Agent 配置为空时继承 worker 本地配置。worker 本地配置作为硬上限（并发/频率/预算取更小，debounce/冷却取更大），Agent 只能收紧不能放宽；每次实际配置变化时刷新并发 gate 并重置失败/冷却计数。
 - **准入**：在 trigger 判定通过后、准备工作区/调用 OpenCode 前调用 `guardrails.admit(project, key, delivery, now)`；命中 `resource_interval` / `minute_limit` / `day_limit` / `circuit_open` 时记录 `worker: guardrails blocked ... reason=...`，通过 `finish` 标记 processed 并清 pending，避免 Gitea/JetStream 重试风暴。
 - **重试豁免**：同一 `project+delivery` 的重试在冷却未开启时允许继续重试，不重复消耗每分钟/每日计数和资源间隔；但熔断打开后重试也会被拦截并结算。
 - **并发**：信号量大小 `max_concurrent_turns`；`acquire` 受 worker context 控制，退出时释放。

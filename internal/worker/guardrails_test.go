@@ -73,6 +73,53 @@ func TestGuardrailsCircuitBreakerAndRecovery(t *testing.T) {
 	g.recordSuccess("demo")
 }
 
+func TestGuardrailsMergeAndHotUpdate(t *testing.T) {
+	local := guardrailsSettings{
+		maxConcurrent: 4, minTriggerInterval: 10 * time.Second, maxPerMinute: 100,
+		maxPerDay: 1000, maxFailures: 8, cooldown: 5 * time.Minute,
+	}
+	agent := guardrailsSettings{
+		maxConcurrent: 2, minTriggerInterval: 30 * time.Second, maxPerMinute: 20,
+		maxPerDay: 200, maxFailures: 3, cooldown: 10 * time.Minute,
+	}
+	eff := mergeGuardrails(local, agent)
+	if eff.maxConcurrent != 2 || eff.minTriggerInterval != 30*time.Second || eff.maxPerMinute != 20 ||
+		eff.maxPerDay != 200 || eff.maxFailures != 3 || eff.cooldown != 10*time.Minute {
+		t.Fatalf("merged guardrails = %+v", eff)
+	}
+	// Agent profile cannot loosen local hard ceiling.
+	loose := guardrailsSettings{
+		maxConcurrent: 8, minTriggerInterval: 5 * time.Second, maxPerMinute: 500,
+		maxPerDay: 5000, maxFailures: 20, cooldown: time.Minute,
+	}
+	eff = mergeGuardrails(local, loose)
+	if eff.maxConcurrent != 4 || eff.minTriggerInterval != 10*time.Second || eff.maxPerMinute != 100 ||
+		eff.maxPerDay != 1000 || eff.maxFailures != 8 || eff.cooldown != 5*time.Minute {
+		t.Fatalf("local ceiling should win: %+v", eff)
+	}
+	now := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	g := newGuardrails(eff, func() time.Time { return now })
+	if tripped, _ := g.recordFailure("demo", now); tripped {
+		t.Fatal("circuit tripped too early")
+	}
+	g.update(guardrailsSettings{maxConcurrent: 1, minTriggerInterval: time.Minute, maxPerMinute: 1, maxPerDay: 1, maxFailures: 1, cooldown: time.Minute})
+	if ok, _ := g.admit("demo", "k", "d-1", now); !ok {
+		t.Fatal("update should reset cooldown/failure state")
+	}
+	ctx := context.Background()
+	if err := g.acquire(ctx); err != nil {
+		t.Fatal(err)
+	}
+	g.update(guardrailsSettings{maxConcurrent: 2})
+	waitCtx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	if err := g.acquire(waitCtx); err != nil {
+		t.Fatalf("limit increase should allow second concurrent turn: %v", err)
+	}
+	g.release()
+	g.release()
+}
+
 func TestGuardrailsConcurrencyLimit(t *testing.T) {
 	g := newGuardrails(guardrailsSettings{maxConcurrent: 1, maxFailures: 1}, func() time.Time { return time.Now() })
 	ctx := context.Background()

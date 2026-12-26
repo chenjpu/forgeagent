@@ -79,6 +79,17 @@ message Worker {
   WorkerSummary summary = 12;
 }
 
+// Guardrails bounds AI token spend and failure storms for an agent.
+message Guardrails {
+  bool disable = 1;
+  int32 max_concurrent_turns = 2;
+  string min_trigger_interval = 3;
+  int32 max_triggers_per_minute = 4;
+  int32 max_triggers_per_day = 5;
+  int32 max_consecutive_failures = 6;
+  string cooldown = 7;
+}
+
 // WorkerSettings is the legacy per-worker configuration payload. New
 // configuration is maintained on AgentService through AgentSettings; this
 // message remains wire-compatible and carries the same fields.
@@ -86,15 +97,17 @@ message WorkerSettings {
   repeated string projects = 1;
   string model = 2;
   string role = 3;
+  Guardrails guardrails = 4;
 }
 
 // AgentSettings owns the platform-managed behavior of a digital employee:
-// managed projects (empty = all), default model and capability role
-// (viewer or committer; editor is reserved).
+// managed projects (empty = all), default model, capability role
+// (viewer or committer; editor is reserved) and AI guardrails.
 message AgentSettings {
   repeated string projects = 1;
   string model = 2;
   string role = 3;
+  Guardrails guardrails = 4;
 }
 
 message ListWorkersRequest {}

@@ -70,18 +70,8 @@ type Config struct {
 	guardrails        guardrailsSettings
 }
 
-// GuardrailsConfig bounds token spend and failure storms from event floods,
-// runaway model turns and repeated failures. Defaults are enabled; set
-// Disable=true to opt out.
-type GuardrailsConfig struct {
-	Disable                bool   `json:"disable,omitempty"`
-	MaxConcurrentTurns     int    `json:"max_concurrent_turns,omitempty"`
-	MinTriggerInterval     string `json:"min_trigger_interval,omitempty"`
-	MaxTriggersPerMinute   int    `json:"max_triggers_per_minute,omitempty"`
-	MaxTriggersPerDay      int    `json:"max_triggers_per_day,omitempty"`
-	MaxConsecutiveFailures int    `json:"max_consecutive_failures,omitempty"`
-	Cooldown               string `json:"cooldown,omitempty"`
-}
+// GuardrailsConfig is shared with the platform's per-agent settings.
+type GuardrailsConfig = settings.GuardrailsConfig
 
 type guardrailsSettings struct {
 	disable            bool
@@ -191,55 +181,75 @@ func (c *Config) DLQRetention() time.Duration { return c.dlqTTL }
 // SweepPeriod returns how often expired inflight events are swept to the DLQ.
 func (c *Config) SweepPeriod() time.Duration { return c.sweepInterval }
 
-func (c *Config) parseGuardrails() error {
-	if c.Guardrails.Disable {
-		c.guardrails = guardrailsSettings{disable: true}
-		return nil
+func parseGuardrailsSettings(raw *settings.GuardrailsConfig) (guardrailsSettings, error) {
+	if raw == nil {
+		raw = &settings.GuardrailsConfig{}
+	}
+	norm, err := settings.NormalizeGuardrails(raw)
+	if err != nil {
+		return guardrailsSettings{}, err
+	}
+	if norm == nil || norm.Disable {
+		return guardrailsSettings{disable: true}, nil
 	}
 	s := guardrailsSettings{
-		maxConcurrent:      2,
-		minTriggerInterval: 30 * time.Second,
-		maxPerMinute:       30,
-		maxPerDay:          500,
-		maxFailures:        5,
-		cooldown:           10 * time.Minute,
+		maxConcurrent: norm.MaxConcurrentTurns,
+		maxPerMinute:  norm.MaxTriggersPerMinute,
+		maxPerDay:     norm.MaxTriggersPerDay,
+		maxFailures:   norm.MaxConsecutiveFailures,
 	}
-	if v := c.Guardrails.MaxConcurrentTurns; v < 0 || v > 64 {
-		return fmt.Errorf("invalid guardrails.max_concurrent_turns %d (want 1-64)", v)
-	} else if v > 0 {
-		s.maxConcurrent = v
+	if s.minTriggerInterval, err = time.ParseDuration(norm.MinTriggerInterval); err != nil {
+		return guardrailsSettings{}, fmt.Errorf("invalid guardrails.min_trigger_interval %q", norm.MinTriggerInterval)
 	}
-	if raw := strings.TrimSpace(c.Guardrails.MinTriggerInterval); raw != "" {
-		d, err := time.ParseDuration(raw)
-		if err != nil || d < 0 {
-			return fmt.Errorf("invalid guardrails.min_trigger_interval %q", raw)
-		}
-		s.minTriggerInterval = d
+	if s.cooldown, err = time.ParseDuration(norm.Cooldown); err != nil {
+		return guardrailsSettings{}, fmt.Errorf("invalid guardrails.cooldown %q", norm.Cooldown)
 	}
-	if v := c.Guardrails.MaxTriggersPerMinute; v < 0 || v > 100000 {
-		return fmt.Errorf("invalid guardrails.max_triggers_per_minute %d", v)
-	} else if v > 0 {
-		s.maxPerMinute = v
-	}
-	if v := c.Guardrails.MaxTriggersPerDay; v < 0 || v > 10000000 {
-		return fmt.Errorf("invalid guardrails.max_triggers_per_day %d", v)
-	} else if v > 0 {
-		s.maxPerDay = v
-	}
-	if v := c.Guardrails.MaxConsecutiveFailures; v < 0 || v > 1000 {
-		return fmt.Errorf("invalid guardrails.max_consecutive_failures %d", v)
-	} else if v > 0 {
-		s.maxFailures = v
-	}
-	if raw := strings.TrimSpace(c.Guardrails.Cooldown); raw != "" {
-		d, err := time.ParseDuration(raw)
-		if err != nil || d <= 0 {
-			return fmt.Errorf("invalid guardrails.cooldown %q", raw)
-		}
-		s.cooldown = d
+	return s, nil
+}
+
+func (c *Config) parseGuardrails() error {
+	s, err := parseGuardrailsSettings(&c.Guardrails)
+	if err != nil {
+		return err
 	}
 	c.guardrails = s
 	return nil
+}
+
+// mergeGuardrails treats the local worker.json profile as a hard safety ceiling
+// and the online agent profile as an additional restriction: an agent can make
+// limits stricter, but cannot loosen the local machine ceiling.
+func mergeGuardrails(local, agent guardrailsSettings) guardrailsSettings {
+	if local.disable || agent.disable {
+		// Local disable disables guardrails for tests/special machines; an
+		// online disable is honored as the operator's explicit choice.
+		return guardrailsSettings{disable: true}
+	}
+	out := local
+	out.maxConcurrent = minPositive(local.maxConcurrent, agent.maxConcurrent)
+	out.minTriggerInterval = maxDuration(local.minTriggerInterval, agent.minTriggerInterval)
+	out.maxPerMinute = minPositive(local.maxPerMinute, agent.maxPerMinute)
+	out.maxPerDay = minPositive(local.maxPerDay, agent.maxPerDay)
+	out.maxFailures = minPositive(local.maxFailures, agent.maxFailures)
+	out.cooldown = maxDuration(local.cooldown, agent.cooldown)
+	return out
+}
+
+func minPositive(a, b int) int {
+	if a <= 0 {
+		return b
+	}
+	if b <= 0 || a < b {
+		return a
+	}
+	return b
+}
+
+func maxDuration(a, b time.Duration) time.Duration {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func parsePositiveDuration(name, raw string, def time.Duration) (time.Duration, error) {

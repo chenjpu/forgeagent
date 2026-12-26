@@ -157,8 +157,16 @@ func (s *Supervisor) applyProjects(projects []settings.Project, wsUpdate *settin
 	s.mu.RLock()
 	ws := s.workerSettings
 	s.mu.RUnlock()
+	effectiveGuardrails := s.cfg.guardrails
 	if wsUpdate != nil {
 		ws = *wsUpdate
+		if ws.Guardrails != nil {
+			agentGuardrails, err := parseGuardrailsSettings(ws.Guardrails)
+			if err != nil {
+				return fmt.Errorf("worker %s guardrails: %w", s.cfg.WorkerID, err)
+			}
+			effectiveGuardrails = mergeGuardrails(s.cfg.guardrails, agentGuardrails)
+		}
 	}
 	nextProjects := make(map[string]*ProjectConfig, len(projects))
 	nextGitea := make(map[string]*gitea.Client, len(projects))
@@ -195,6 +203,9 @@ func (s *Supervisor) applyProjects(projects []settings.Project, wsUpdate *settin
 		s.workerSettings = *wsUpdate
 	}
 	s.mu.Unlock()
+	if wsUpdate != nil {
+		s.guard.update(effectiveGuardrails)
+	}
 	s.logf("worker: applied projects=%d worker_id=%s", len(nextProjects), s.cfg.WorkerID)
 	if err := s.syncSubscriptions(); err != nil {
 		s.logf("worker: reconcile subscriptions after config change failed: %v", err)

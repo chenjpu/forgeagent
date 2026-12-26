@@ -37,11 +37,42 @@ func agentTokenEnv(workerID string) string {
 	return "FORGEAGENT_WORKER_TOKEN_" + suffix
 }
 
+func protoGuardrails(g *settings.GuardrailsConfig) *v1.Guardrails {
+	if g == nil {
+		return nil
+	}
+	return &v1.Guardrails{
+		Disable:                g.Disable,
+		MaxConcurrentTurns:     int32(g.MaxConcurrentTurns),
+		MinTriggerInterval:     g.MinTriggerInterval,
+		MaxTriggersPerMinute:   int32(g.MaxTriggersPerMinute),
+		MaxTriggersPerDay:      int32(g.MaxTriggersPerDay),
+		MaxConsecutiveFailures: int32(g.MaxConsecutiveFailures),
+		Cooldown:               g.Cooldown,
+	}
+}
+
+func guardrailsFromProto(in *v1.Guardrails) *settings.GuardrailsConfig {
+	if in == nil {
+		return nil
+	}
+	return &settings.GuardrailsConfig{
+		Disable:                in.GetDisable(),
+		MaxConcurrentTurns:     int(in.GetMaxConcurrentTurns()),
+		MinTriggerInterval:     in.GetMinTriggerInterval(),
+		MaxTriggersPerMinute:   int(in.GetMaxTriggersPerMinute()),
+		MaxTriggersPerDay:      int(in.GetMaxTriggersPerDay()),
+		MaxConsecutiveFailures: int(in.GetMaxConsecutiveFailures()),
+		Cooldown:               in.GetCooldown(),
+	}
+}
+
 func protoAgentSettings(ws settings.AgentSettings) *v1.AgentSettings {
 	return &v1.AgentSettings{
-		Projects: append([]string(nil), ws.Projects...),
-		Model:    ws.Model,
-		Role:     ws.Role,
+		Projects:   append([]string(nil), ws.Projects...),
+		Model:      ws.Model,
+		Role:       ws.Role,
+		Guardrails: protoGuardrails(ws.Guardrails),
 	}
 }
 
@@ -50,9 +81,10 @@ func settingsFromProto(in *v1.AgentSettings) settings.AgentSettings {
 		return settings.AgentSettings{}
 	}
 	return settings.AgentSettings{
-		Projects: append([]string(nil), in.GetProjects()...),
-		Model:    in.GetModel(),
-		Role:     in.GetRole(),
+		Projects:   append([]string(nil), in.GetProjects()...),
+		Model:      in.GetModel(),
+		Role:       in.GetRole(),
+		Guardrails: guardrailsFromProto(in.GetGuardrails()),
 	}
 }
 

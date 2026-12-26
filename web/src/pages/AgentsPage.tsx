@@ -8,7 +8,22 @@ import {
   PlusOutlined,
   StopOutlined,
 } from "@ant-design/icons";
-import { Alert, App, Button, Card, Form, Input, Modal, Select, Space, Table, Tag, Typography } from "antd";
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Checkbox,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Typography,
+} from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,6 +42,35 @@ interface AgentFormValues {
   role: string;
   projects?: string[];
   model?: string;
+  guardrails_enabled?: boolean;
+  guardrails_max_concurrent?: number;
+  guardrails_min_interval?: string;
+  guardrails_max_per_minute?: number;
+  guardrails_max_per_day?: number;
+  guardrails_max_failures?: number;
+  guardrails_cooldown?: string;
+}
+
+const defaultGuardrails = {
+  maxConcurrentTurns: 2,
+  minTriggerInterval: "30s",
+  maxTriggersPerMinute: 30,
+  maxTriggersPerDay: 500,
+  maxConsecutiveFailures: 5,
+  cooldown: "10m",
+};
+
+function guardrailsFromValues(input: AgentFormValues) {
+  if (input.guardrails_enabled === false) return { disable: true };
+  return {
+    disable: false,
+    maxConcurrentTurns: input.guardrails_max_concurrent ?? defaultGuardrails.maxConcurrentTurns,
+    minTriggerInterval: (input.guardrails_min_interval ?? defaultGuardrails.minTriggerInterval).trim(),
+    maxTriggersPerMinute: input.guardrails_max_per_minute ?? defaultGuardrails.maxTriggersPerMinute,
+    maxTriggersPerDay: input.guardrails_max_per_day ?? defaultGuardrails.maxTriggersPerDay,
+    maxConsecutiveFailures: input.guardrails_max_failures ?? defaultGuardrails.maxConsecutiveFailures,
+    cooldown: (input.guardrails_cooldown ?? defaultGuardrails.cooldown).trim(),
+  };
 }
 
 interface TokenReveal {
@@ -98,6 +142,7 @@ export function AgentsPage() {
           projects: input.projects ?? [],
           model: (input.model ?? "").trim(),
           role: input.role || "viewer",
+          guardrails: guardrailsFromValues(input),
         },
       }),
     onSuccess: async (res) => {
@@ -123,6 +168,7 @@ export function AgentsPage() {
           projects: input.projects ?? [],
           model: (input.model ?? "").trim(),
           role: input.role || "viewer",
+          guardrails: guardrailsFromValues(input),
         },
       }),
     onSuccess: async (res) => {
@@ -185,18 +231,37 @@ export function AgentsPage() {
   const openCreate = () => {
     setEditAgent(null);
     form.resetFields();
-    form.setFieldsValue({ role: "viewer", projects: [], model: "" });
+    form.setFieldsValue({
+      role: "viewer",
+      projects: [],
+      model: "",
+      guardrails_enabled: true,
+      guardrails_max_concurrent: defaultGuardrails.maxConcurrentTurns,
+      guardrails_min_interval: defaultGuardrails.minTriggerInterval,
+      guardrails_max_per_minute: defaultGuardrails.maxTriggersPerMinute,
+      guardrails_max_per_day: defaultGuardrails.maxTriggersPerDay,
+      guardrails_max_failures: defaultGuardrails.maxConsecutiveFailures,
+      guardrails_cooldown: defaultGuardrails.cooldown,
+    });
     setFormOpen(true);
   };
 
   const openEdit = (agent: Agent) => {
     setEditAgent(agent);
+    const g = agent.settings?.guardrails;
     form.setFieldsValue({
       worker_id: agent.workerId,
       name: agent.name ?? "",
       role: agent.settings?.role || "viewer",
       projects: [...(agent.settings?.projects ?? [])],
       model: agent.settings?.model ?? "",
+      guardrails_enabled: g ? !g.disable : true,
+      guardrails_max_concurrent: g?.maxConcurrentTurns || defaultGuardrails.maxConcurrentTurns,
+      guardrails_min_interval: g?.minTriggerInterval || defaultGuardrails.minTriggerInterval,
+      guardrails_max_per_minute: g?.maxTriggersPerMinute || defaultGuardrails.maxTriggersPerMinute,
+      guardrails_max_per_day: g?.maxTriggersPerDay || defaultGuardrails.maxTriggersPerDay,
+      guardrails_max_failures: g?.maxConsecutiveFailures || defaultGuardrails.maxConsecutiveFailures,
+      guardrails_cooldown: g?.cooldown || defaultGuardrails.cooldown,
     });
     setFormOpen(true);
   };
@@ -347,6 +412,23 @@ export function AgentsPage() {
                   render: (_: unknown, a) => a.settings?.model || "-",
                 },
                 {
+                  title: t("agents.guardrails"),
+                  dataIndex: "settings",
+                  render: (_: unknown, a) => {
+                    const g = a.settings?.guardrails;
+                    if (!g) return <Tag>{t("agents.guardrailsInherit")}</Tag>;
+                    if (g.disable) return <Tag color="warning">{t("agents.guardrailsDisabled")}</Tag>;
+                    return (
+                      <Tag color="blue">
+                        {t("agents.guardrailsSummary", {
+                          concurrency: g.maxConcurrentTurns,
+                          perDay: g.maxTriggersPerDay,
+                        })}
+                      </Tag>
+                    );
+                  },
+                },
+                {
                   title: t("agents.status"),
                   dataIndex: "disabled",
                   render: (disabled: boolean) => (
@@ -438,7 +520,7 @@ export function AgentsPage() {
       <Modal
         open={formOpen}
         title={editAgent ? t("agents.editAgent") : t("agents.newAgent")}
-        width={620}
+        width={720}
         onCancel={() => {
           setFormOpen(false);
           setEditAgent(null);
@@ -499,6 +581,33 @@ export function AgentsPage() {
           <Form.Item label={t("agents.model")} name="model" extra={t("agents.modelHint")}>
             <Input placeholder={t("agents.modelPlaceholder")} autoComplete="off" />
           </Form.Item>
+          <Typography.Text strong>{t("agents.guardrails")}</Typography.Text>
+          <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "4px 0 12px" }}>
+            {t("agents.guardrailsHint")}
+          </Typography.Paragraph>
+          <Form.Item name="guardrails_enabled" valuePropName="checked">
+            <Checkbox>{t("agents.guardrailsEnabled")}</Checkbox>
+          </Form.Item>
+          <Space wrap size={16} align="start">
+            <Form.Item label={t("agents.guardrailsMaxConcurrent")} name="guardrails_max_concurrent">
+              <InputNumber min={1} max={64} style={{ width: 180 }} />
+            </Form.Item>
+            <Form.Item label={t("agents.guardrailsMinInterval")} name="guardrails_min_interval">
+              <Input placeholder="30s" style={{ width: 180 }} />
+            </Form.Item>
+            <Form.Item label={t("agents.guardrailsMaxPerMinute")} name="guardrails_max_per_minute">
+              <InputNumber min={1} max={100000} style={{ width: 180 }} />
+            </Form.Item>
+            <Form.Item label={t("agents.guardrailsMaxPerDay")} name="guardrails_max_per_day">
+              <InputNumber min={1} max={10000000} style={{ width: 180 }} />
+            </Form.Item>
+            <Form.Item label={t("agents.guardrailsMaxFailures")} name="guardrails_max_failures">
+              <InputNumber min={1} max={1000} style={{ width: 180 }} />
+            </Form.Item>
+            <Form.Item label={t("agents.guardrailsCooldown")} name="guardrails_cooldown">
+              <Input placeholder="10m" style={{ width: 180 }} />
+            </Form.Item>
+          </Space>
         </Form>
       </Modal>
 
