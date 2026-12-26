@@ -14,7 +14,8 @@ import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
 import type { Agent } from "../gen/forgeagent/v1/runtime_pb";
-import { buildWorkerRegistrationConfig, workerConfigFileName } from "../lib/agentConfig";
+import { buildWorkerRegistrationConfig } from "../lib/agentConfig";
+import { agentPackageFileName, buildAgentPackageZip } from "../lib/agentPackage";
 import { agentClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 
@@ -45,6 +46,26 @@ export function AgentsPage() {
     await queryClient.invalidateQueries({ queryKey: ["agents"] });
   };
 
+  function downloadPackage(agent: Agent, token: string) {
+    const zip = buildAgentPackageZip({
+      workerId: agent.workerId,
+      tokenEnv: agent.tokenEnv || "FORGEAGENT_WORKER_TOKEN",
+      token,
+      controlUrl: window.location.origin,
+    });
+    const buffer = new ArrayBuffer(zip.byteLength);
+    new Uint8Array(buffer).set(zip);
+    const blob = new Blob([buffer], { type: "application/zip" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = agentPackageFileName(agent.workerId);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   const createAgent = useMutation({
     mutationFn: (input: AgentFormValues) =>
       agentClient.createAgent({
@@ -70,6 +91,18 @@ export function AgentsPage() {
       message.success(t("agents.rotated", { id: workerId }));
       if (res.agent && res.token) {
         setTokenReveal({ agent: res.agent, token: res.token });
+      }
+      await invalidate();
+    },
+    onError: (err) => message.error(t(errorMessageKey(err))),
+  });
+
+  const exportPackage = useMutation({
+    mutationFn: (workerId: string) => agentClient.rotateAgentToken({ workerId }),
+    onSuccess: async (res, workerId) => {
+      if (res.agent && res.token) {
+        downloadPackage(res.agent, res.token);
+        message.success(t("agents.packageDownloaded", { id: workerId }));
       }
       await invalidate();
     },
@@ -119,6 +152,16 @@ export function AgentsPage() {
     });
   };
 
+  const confirmExportPackage = (agent: Agent) => {
+    modal.confirm({
+      title: t("agents.exportPackage"),
+      content: t("agents.exportPackageConfirm", { id: agent.workerId }),
+      okText: t("agents.exportPackage"),
+      cancelText: t("common.cancel"),
+      onOk: () => exportPackage.mutateAsync(agent.workerId),
+    });
+  };
+
   const confirmToggle = (agent: Agent, disabled: boolean) => {
     const run = () => setDisabled.mutateAsync({ workerId: agent.workerId, disabled });
     if (!disabled) {
@@ -161,19 +204,6 @@ export function AgentsPage() {
     } catch {
       message.error(t("agents.copyFailed"));
     }
-  };
-
-  const downloadConfig = () => {
-    if (!revealAgent) return;
-    const blob = new Blob([configText], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = workerConfigFileName(revealAgent.workerId);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -257,6 +287,14 @@ export function AgentsPage() {
                     <Space size={4} wrap>
                       <Button
                         size="small"
+                        icon={<DownloadOutlined />}
+                        loading={exportPackage.isPending}
+                        onClick={() => confirmExportPackage(a)}
+                      >
+                        {t("agents.exportPackage")}
+                      </Button>
+                      <Button
+                        size="small"
                         icon={<KeyOutlined />}
                         loading={rotateToken.isPending}
                         onClick={() => confirmRotate(a)}
@@ -335,13 +373,18 @@ export function AgentsPage() {
         width={760}
         onCancel={() => setTokenReveal(null)}
         footer={[
-          <Button key="download" icon={<DownloadOutlined />} onClick={downloadConfig}>
-            {t("agents.downloadConfig")}
+          <Button
+            key="download"
+            type="primary"
+            icon={<DownloadOutlined />}
+            onClick={() => revealAgent && tokenReveal && downloadPackage(revealAgent, tokenReveal.token)}
+          >
+            {t("agents.downloadPackage")}
           </Button>,
           <Button key="copy-config" icon={<CopyOutlined />} onClick={() => void copyText(configText)}>
             {t("agents.copyConfig")}
           </Button>,
-          <Button key="close" type="primary" onClick={() => setTokenReveal(null)}>
+          <Button key="close" onClick={() => setTokenReveal(null)}>
             {t("agents.close")}
           </Button>,
         ]}

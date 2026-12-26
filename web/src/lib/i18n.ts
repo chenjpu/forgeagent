@@ -340,8 +340,12 @@ const resources = {
         tokenEnvHint: "请将 token 写入环境变量 {{env}}，不要提交到仓库或写入平台配置。",
         exportConfig: "注册配置（worker.json）",
         exportConfigHint:
-          "配置默认通过 worker_token_env 引用 token，不包含明文 token；projects 留空，由平台配置下发。",
-        downloadConfig: "下载 worker.json",
+          "运行包包含 Taskfile.yml、worker 配置、.env（仅含本次展示的 token）与 README；Taskfile 会按 Windows/Linux/macOS 自动选择启动方式，解压后执行 task start。",
+        downloadPackage: "下载运行包（.zip）",
+        exportPackage: "导出运行包",
+        exportPackageConfirm:
+          "导出 {{id}} 的运行包需要轮换 token：旧 token 会立即失效，正在运行的 worker 需要用新包内的 .env 重启。继续？",
+        packageDownloaded: "已导出 {{id}} 运行包（新 token 已写入包内 .env，旧 token 已失效）",
         copyToken: "复制 Token",
         copyConfig: "复制配置",
         copied: "已复制",
