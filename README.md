@@ -171,7 +171,7 @@ HTTP Basic Auth 也兼容脚本/旧客户端（对同一用户桶校验密码）
 
 - **触发**：评论中出现 `mention_names` 配置的提及、Gitea 原生 `@<bot_username>`（自动生效）或斜杠命令；Issue/PR 带上配置的标签（可带 `label_prompts`）；分配给 bot；PR review 请求到 bot；可选 PR open/sync、讨论串内无需提及的回复；手动重放的 event 以 `manual_replay` 强制触发。
 - **机器人账号**：`bot_username` 既用于防循环（忽略该账号发出的评论）和分配/review 触发判断，也自动作为 `@<bot_username>` 提及触发词；`bot_token`/`bot_token_env` 是 forgeagent-worker 执行所有 Gitea 后端读写的凭据（查看控制面 `PUT /api/projects/{id}` 配置，或用 `GET /api/projects/{id}/bot` / UI “Check bot” 校验账号匹配）。未配置 bot token 时回退使用 `token`/`token_env`。
-- **防循环**：忽略 `bot_username` 自己发出的评论；worker 回写的评论末尾附带隐藏标记 `<!-- forgeagent:v1 delivery=<id> msg=<messageID> -->`，拉取上下文时剥离，也会基于标记去重；已处理过的 delivery 不会重复回写。
+- **防循环与虚拟员工标注**：忽略 `bot_username` 自己发出的评论；worker 回写的评论顶部显示实际操作人 `> 🤖 虚拟员工：\`<worker_id>\``（有角色时带角色），末尾附带隐藏标记 `<!-- forgeagent:v1 delivery=<id> msg=<messageID> worker_id=<worker_id> -->`，拉取上下文时剥离，也会基于标记去重；已处理过的 delivery 不会重复回写。一个项目共用一套 Gitea bot 账号（暂不支持 Agent 级独立账号），PR 标题会追加 `[<worker_id>]`、正文和提交信息也会标注虚拟员工。
 - **串行与合并**：同一 `(provider, project, domain, number)` 同时只跑一个任务；期间到达的 event 进入 KV pending outbox，按 Seq 合并到下一次执行，不丢事件。不同资源可并行。
 - **投递语义**：JetStream WorkQueue 事件流 + durable pull consumer 提供至少一次投递：relay/control 等待 PubAck 后才接受 webhook；worker 成功显式 Ack，失败 `NakWithDelay` 重投直至 `max_deliver`，达到上限或 TTL 过期则进入 DLQ 等待控制面重放。worker 侧同时保留 KV pending outbox、processed 去重、稳定 message ID 与评论隐藏标记，保证崩溃/重启/重试不丢事件、不重复发评论、不形成自触发循环。webhook 发布失败返回 502/504 且不标记去重，由 Gitea 重试。
 - **权威数据**：worker 总是从 Gitea 拉取最新 Issue/PR/评论/diff 再判定与构造 prompt；Gitea 评论是唯一权威对话源。

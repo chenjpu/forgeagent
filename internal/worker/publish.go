@@ -85,7 +85,7 @@ func (s *Supervisor) publishChanges(ctx context.Context, gc *gitea.Client, proje
 		if _, err := s.workspace.git(ctx, pc.Worktree, project, "add", "-A"); err != nil {
 			return publishResult{}, fmt.Errorf("git add: %w", err)
 		}
-		if _, err := s.workspace.git(ctx, pc.Worktree, project, "commit", "-m", publishCommitMessage(b, res)); err != nil {
+		if _, err := s.workspace.git(ctx, pc.Worktree, project, "commit", "-m", publishCommitMessage(b, res, s.cfg.WorkerID)); err != nil {
 			return publishResult{}, fmt.Errorf("git commit: %w", err)
 		}
 		committed = true
@@ -143,7 +143,7 @@ func (s *Supervisor) ensurePullRequest(ctx context.Context, gc *gitea.Client, pr
 		}
 		return existing, false, nil
 	}
-	pr, err := gc.CreatePullRequest(ctx, publishPRTitle(b, res), publishPRBody(b, res, pc, reply), pc.Branch, pc.BaseBranch)
+	pr, err := gc.CreatePullRequest(ctx, publishPRTitle(b, res, s.cfg.WorkerID), publishPRBody(b, res, pc, reply, s.cfg.WorkerID, s.agentRole()), pc.Branch, pc.BaseBranch)
 	if err != nil {
 		if again, ferr := gc.FindOpenPullRequest(ctx, pc.Branch, pc.BaseBranch); ferr == nil && again != nil {
 			if again.HTMLURL == "" && again.Number > 0 {
@@ -170,14 +170,23 @@ func resourceTitle(b event.Event, res *resourceData) string {
 	return title
 }
 
-func publishPRTitle(b event.Event, res *resourceData) string {
-	return "forgeagent: " + truncateRunes(resourceTitle(b, res), 110)
+func publishPRTitle(b event.Event, res *resourceData, workerID string) string {
+	title := "forgeagent: " + truncateRunes(resourceTitle(b, res), 110)
+	if id := attributionWorkerID(workerID); id != "" {
+		title += " [" + id + "]"
+	}
+	return title
 }
 
-func publishPRBody(b event.Event, res *resourceData, pc *publishContext, reply string) string {
+func publishPRBody(b event.Event, res *resourceData, pc *publishContext, reply, workerID, role string) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "Automated change by ForgeAgent for %s #%d.\n\n", domainWord(b.Domain), b.Number)
 	fmt.Fprintf(&sb, "- Branch: `%s` → `%s`\n", pc.Branch, pc.BaseBranch)
+	fmt.Fprintf(&sb, "- Virtual employee: `%s`", attributionWorkerID(workerID))
+	if r := attributionRole(role); r != "" {
+		fmt.Fprintf(&sb, " (%s)", r)
+	}
+	sb.WriteString("\n")
 	fmt.Fprintf(&sb, "- Source: %s\n", b.URL)
 	fmt.Fprintf(&sb, "- Event delivery: `%s`\n", b.Delivery)
 	if summary := strings.TrimSpace(excerpt(stripHiddenMarkers(reply), 2000)); summary != "" {
@@ -189,12 +198,16 @@ func publishPRBody(b event.Event, res *resourceData, pc *publishContext, reply s
 	return sb.String()
 }
 
-func publishCommitMessage(b event.Event, res *resourceData) string {
+func publishCommitMessage(b event.Event, res *resourceData, workerID string) string {
 	subject := fmt.Sprintf("forgeagent: update %s #%d", domainWord(b.Domain), b.Number)
 	if title := truncateRunes(resourceTitle(b, res), 72); title != "" && !strings.HasPrefix(title, "changes for ") {
 		subject += " - " + title
 	}
-	return fmt.Sprintf("%s\n\nSource: %s\nDelivery: %s\n", subject, b.URL, b.Delivery)
+	agentLine := ""
+	if id := attributionWorkerID(workerID); id != "" {
+		agentLine = fmt.Sprintf("Virtual-Employee: %s\n", id)
+	}
+	return fmt.Sprintf("%s\n\nSource: %s\nDelivery: %s\n%s", subject, b.URL, b.Delivery, agentLine)
 }
 
 // publishReplySuffix appends a short human-readable publish outcome to the

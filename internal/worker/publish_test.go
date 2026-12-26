@@ -46,6 +46,7 @@ func newPublishFixture(t *testing.T, publishEnabled bool, extraProjectJSON strin
 
 	statePath := filepath.Join(t.TempDir(), "state", "worker-state.json")
 	raw := fmt.Sprintf(`{
+		"worker_id": "worker-1",
 		"nats_url": "nats://127.0.0.1:4222",
 		"state_file": %q,
 		"workspace_root": %q,
@@ -142,7 +143,7 @@ func TestSupervisorPublishFlowIdempotentRetryAndFollowUp(t *testing.T) {
 	if commits := strings.TrimSpace(runTestGit(t, bare, "rev-list", "--count", "main..forgeagent/issue-21")); commits != "1" {
 		t.Fatalf("commits after retry = %q, want 1", commits)
 	}
-	if got := runTestGit(t, bare, "log", "-1", "--format=%s%n%an", "forgeagent/issue-21"); !strings.Contains(got, "forgeagent: update issue #21 - Fix widget") || !strings.Contains(got, "botuser") {
+	if got := runTestGit(t, bare, "log", "-1", "--format=%B%n%an", "forgeagent/issue-21"); !strings.Contains(got, "forgeagent: update issue #21 - Fix widget") || !strings.Contains(got, "Virtual-Employee: worker-1") || !strings.Contains(got, "botuser") {
 		t.Fatalf("unexpected commit metadata: %q", got)
 	}
 	prs := f.g.openPullRequests()
@@ -153,7 +154,9 @@ func TestSupervisorPublishFlowIdempotentRetryAndFollowUp(t *testing.T) {
 	if pr.Head.Ref != "forgeagent/issue-21" || pr.Base.Ref != "main" {
 		t.Fatalf("PR head/base = %s -> %s", pr.Head.Ref, pr.Base.Ref)
 	}
-	if !strings.HasPrefix(pr.Title, "forgeagent: Fix widget") || !strings.Contains(pr.Body, "Refs #21") || !strings.Contains(pr.Body, "Event delivery: `pub-1`") {
+	if !strings.HasPrefix(pr.Title, "forgeagent: Fix widget") || !strings.Contains(pr.Title, "[worker-1]") ||
+		!strings.Contains(pr.Body, "Refs #21") || !strings.Contains(pr.Body, "Event delivery: `pub-1`") ||
+		!strings.Contains(pr.Body, "Virtual employee: `worker-1`") {
 		t.Fatalf("unexpected PR title/body: %q\n%s", pr.Title, pr.Body)
 	}
 	if strings.Contains(pr.Body, "gitea-token") {
@@ -166,6 +169,9 @@ func TestSupervisorPublishFlowIdempotentRetryAndFollowUp(t *testing.T) {
 	reply := comments[1].Body
 	if !strings.Contains(reply, "[ForgeAgent] 已推送分支 `forgeagent/issue-21`") || !strings.Contains(reply, "/pulls/101") {
 		t.Fatalf("reply missing publish suffix: %q", reply)
+	}
+	if !strings.HasPrefix(reply, "> 🤖 虚拟员工：`worker-1`\n\n") || !strings.Contains(reply, "worker_id=worker-1 -->") {
+		t.Fatalf("reply missing virtual employee attribution: %q", reply)
 	}
 	rec, _ := f.resource("gitea/demo/issue/21")
 	if rec.Branch != "forgeagent/issue-21" || rec.PullRequestURL == "" || !f.processed("demo:pub-1") || f.pendingCount() != 0 {

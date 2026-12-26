@@ -13,7 +13,7 @@ import (
 const (
 	// ReplyMarkerPrefix starts the hidden marker appended to every bot reply.
 	ReplyMarkerPrefix = "<!-- forgeagent:v1"
-	replyMarkerFmt    = "\n\n<!-- forgeagent:v1 delivery=%s msg=%s -->"
+	replyMarkerFmt    = "\n\n<!-- forgeagent:v1 delivery=%s msg=%s worker_id=%s -->"
 )
 
 // Decision is the outcome of trigger evaluation for one event.

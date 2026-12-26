@@ -516,6 +516,7 @@ func newFixtureWithTokens(t *testing.T, operatorToken, botToken string) *fixture
 	o := newFakeOpenCode(t, "oc-password")
 	statePath := filepath.Join(t.TempDir(), "state", "worker-state.json")
 	raw := fmt.Sprintf(`{
+		"worker_id": "worker-1",
 		"nats_url": "nats://127.0.0.1:4222",
 		"state_file": %q,
 		"opencode": {"url": %q, "password": "oc-password", "agent": "general", "wait_timeout": "5s"},
@@ -630,8 +631,11 @@ func TestSupervisorIssueFlow(t *testing.T) {
 		t.Fatalf("unexpected reply: %+v", reply)
 	}
 	msgID := opencode.StableMessageID("gitea/demo/issue/7", "d-1")
-	if !strings.Contains(reply.Body, "<!-- forgeagent:v1 delivery=d-1 msg="+msgID+" -->") {
+	if !strings.Contains(reply.Body, "<!-- forgeagent:v1 delivery=d-1 msg="+msgID+" worker_id=worker-1 -->") {
 		t.Fatalf("reply missing hidden marker: %q", reply.Body)
+	}
+	if !strings.HasPrefix(reply.Body, "> 🤖 虚拟员工：`worker-1`\n\n") {
+		t.Fatalf("reply missing virtual employee attribution: %q", reply.Body)
 	}
 
 	// 2. New human comment without mention: not triggered, nothing posted,

@@ -872,11 +872,10 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 			rec.PullRequestURL = pub.PullRequestURL
 		}
 	}
-	marker := fmt.Sprintf(replyMarkerFmt, b.Delivery, msgID)
 	if hasCommentWithDelivery(res.comments, b.Delivery) {
 		s.logf("worker: reply already posted key=%s delivery=%s; skipping duplicate", b.Key(), b.Delivery)
 	} else {
-		body := reply + marker
+		body := buildReplyBody(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, msgID)
 		if _, err := gc.CreateComment(ctx, b.Number, body); err != nil {
 			return fmt.Errorf("post gitea comment: %w", err)
 		}

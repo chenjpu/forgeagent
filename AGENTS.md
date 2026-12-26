@@ -37,7 +37,8 @@
 - **Gitea 是权威数据源**：Issue/PR、评论正文、标签、diff、会话历史以 Gitea 为准；ForgeAgent 只保存元数据、最小协调状态、会话指针与有限 TTL 的死信/观测缓存。
 - **事件只带元数据**：`forgeagent.v1` 事件不得包含评论正文、标题、diff、分支名、token/secret；正文由 worker 回查 Gitea。
 - **凭据隔离**：`token`/`token_env` 供控制面管理 webhook；`bot_token`/`bot_token_env` 供 worker 后端 Gitea 操作（缺省回退 `token`）；响应中所有 secret 字段清空，仅返回 `*_set` 与 env 名；日志不得输出 token/secret/password。Agent 注册 token 只存 SHA-256 哈希，明文仅在创建/轮换响应返回一次，导出配置默认用 `worker_token_env` 引用，禁止写入平台配置文档、日志或仓库。
-- **至少一次 + 幂等**：JetStream WorkQueue 事件流 + durable consumer；worker 成功 Ack，失败 NakWithDelay，达到 max_deliver 或事件 TTL 过期进入 DLQ。回写 Gitea 使用稳定 message ID 与隐藏标记 `<!-- forgeagent:v1 delivery=... msg=... -->`，重复重试不得重复评论。
+- **至少一次 + 幂等**：JetStream WorkQueue 事件流 + durable consumer；worker 成功 Ack，失败 NakWithDelay，达到 max_deliver 或事件 TTL 过期进入 DLQ。回写 Gitea 使用稳定 message ID 与隐藏标记 `<!-- forgeagent:v1 delivery=... msg=... worker_id=... -->`，重复重试不得重复评论。
+- **Gitea 账号与虚拟员工标注**：一个项目共用一套 Gitea bot 账号/凭据（暂不支持 Agent 级账号双模式）；worker 回写评论顶部显示虚拟员工可见标注（`> 🤖 虚拟员工：\`<worker_id>\`` + 角色）、PR 标题追加 `[<worker_id>]`、PR 正文含 `Virtual employee`、提交信息含 `Virtual-Employee: <worker_id>` trailer；隐藏 marker 含 `worker_id` 用于审计但对 `delivery`/`msg` 保持兼容。
 - **多项目隔离**：webhook 按项目路由 `/hooks/{project}`，事件 subject/consumer/KV key 都带 project；payload repo 必须匹配项目配置；禁止跨项目误投。
 - **机器人账号**：`bot_username` 忽略该账号的评论防止自循环，并自动作为 Gitea `@<bot_username>` 提及触发词；分配/审核触发也以该账号为准。
 - **回复有效性**：OpenCode 返回原始 tool-call 标记（DSML/XML invoke/function_call 等）时不得发到 Gitea，worker 必须请求纯文本修正，仍失败则报错重试/DLQ。

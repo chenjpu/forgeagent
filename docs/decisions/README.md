@@ -60,3 +60,4 @@ tests: [path/to/test]
 | [12](012-agent-registration-token-and-bootstrap.md) | Worker 注册表、一次性 token 与在线 Bootstrap | active | security |
 | [13](013-agent-centric-config-and-capability-roles.md) | Agent 集中配置、能力角色与 Gitea 权限交集 | active | security |
 | [14](014-worker-single-instance-lease.md) | Worker 单实例租约与心跳鉴权失败停机 | active | security |
+| [15](015-project-scoped-gitea-account-and-worker-attribution.md) | 项目级单一 Gitea 账号与虚拟员工操作标注 | active | security |
