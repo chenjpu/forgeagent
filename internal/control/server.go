@@ -454,10 +454,29 @@ func resolveCredential(literal, env string) (string, error) {
 	return literal, nil
 }
 
+// resolveWebhookGiteaToken picks the Gitea credential for control-plane webhook
+// operations. The operator token (token/token_env) is preferred; when it is
+// absent or its referenced env is empty, fall back to the project's bot token
+// just like worker operations do. This keeps existing configurations working
+// when only bot_token/bot_token_env is configured.
+func resolveWebhookGiteaToken(p settings.Project) (string, error) {
+	token, operatorErr := resolveCredential(p.Token, p.TokenEnv)
+	if operatorErr == nil {
+		return token, nil
+	}
+	if botToken, botErr := resolveCredential(p.BotToken, p.BotTokenEnv); botErr == nil {
+		return botToken, nil
+	} else if p.BotToken == "" && p.BotTokenEnv == "" {
+		return "", fmt.Errorf("gitea token: %w (no bot_token/bot_token_env configured as fallback)", operatorErr)
+	} else {
+		return "", fmt.Errorf("gitea token: %v; bot token: %w", operatorErr, botErr)
+	}
+}
+
 func (s *Server) projectGiteaClient(p settings.Project) (*gitea.Client, string, error) {
-	token, err := resolveCredential(p.Token, p.TokenEnv)
+	token, err := resolveWebhookGiteaToken(p)
 	if err != nil {
-		return nil, "", fmt.Errorf("gitea token: %w", err)
+		return nil, "", err
 	}
 	secret, err := resolveCredential(p.WebhookSecret, p.WebhookSecretEnv)
 	if err != nil {
