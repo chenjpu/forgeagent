@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file forgeagent/v1/runtime.proto.
  */
 export const file_forgeagent_v1_runtime: GenFile = /*@__PURE__*/
-  fileDesc("Chtmb3JnZWFnZW50L3YxL3J1bnRpbWUucHJvdG8SDWZvcmdlYWdlbnQudjEioQEKDlNlc3Npb25TdW1tYXJ5EgsKA2tleRgBIAEoCRIOCgZkb21haW4YAiABKAkSDgoGbnVtYmVyGAMgASgFEhIKCnNlc3Npb25faWQYBCABKAkSDQoFdGl0bGUYBSABKAkSEgoKZGVsaXZlcmllcxgGIAEoBRIXCg9sYXN0X2NvbW1lbnRfaWQYByABKAMSEgoKdXBkYXRlZF9hdBgIIAEoCSJACg5QZW5kaW5nU3VtbWFyeRILCgNrZXkYASABKAkSDQoFY291bnQYAiABKAUSEgoKZGVsaXZlcmllcxgDIAMoCSLkAQoNV29ya2VyU3VtbWFyeRIvCghzZXNzaW9ucxgBIAMoCzIdLmZvcmdlYWdlbnQudjEuU2Vzc2lvblN1bW1hcnkSLgoHcGVuZGluZxgCIAMoCzIdLmZvcmdlYWdlbnQudjEuUGVuZGluZ1N1bW1hcnkSFQoNcGVuZGluZ190b3RhbBgDIAEoBRIZChFsYXN0X3JlY29uY2lsZV9hdBgEIAEoCRIeChZsYXN0X3JlY29uY2lsZV9jaGVja2VkGAUgASgFEiAKGGxhc3RfcmVjb25jaWxlX3N1Ym1pdHRlZBgGIAEoBSKOAgoGV29ya2VyEhEKCXdvcmtlcl9pZBgBIAEoCRIQCghob3N0bmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgJEhAKCHByb2plY3RzGAQgAygJEhIKCnN0YXJ0ZWRfYXQYBSABKAkSGAoQaW50ZXJ2YWxfc2Vjb25kcxgGIAEoBRIKCgJ0cxgHIAEoCRIOCgZvbmxpbmUYCCABKAgSEQoJbGFzdF9zZWVuGAkgASgJEhMKC3JlbW90ZV9hZGRyGAogASgJEhsKE3N0YWxlX2FmdGVyX3NlY29uZHMYCyABKAUSLQoHc3VtbWFyeRgMIAEoCzIcLmZvcmdlYWdlbnQudjEuV29ya2VyU3VtbWFyeSIUChJMaXN0V29ya2Vyc1JlcXVlc3QiPQoTTGlzdFdvcmtlcnNSZXNwb25zZRImCgd3b3JrZXJzGAEgAygLMhUuZm9yZ2VhZ2VudC52MS5Xb3JrZXIiIQoTRGVsZXRlV29ya2VyUmVxdWVzdBIKCgJpZBgBIAEoCSInChREZWxldGVXb3JrZXJSZXNwb25zZRIPCgdkZWxldGVkGAEgASgJIuoBCghSZXNvdXJjZRILCgNrZXkYASABKAkSDwoHcHJvamVjdBgCIAEoCRIOCgZkb21haW4YAyABKAkSDgoGbnVtYmVyGAQgASgFEhIKCnNlc3Npb25faWQYBSABKAkSDQoFdGl0bGUYBiABKAkSEgoKZGVsaXZlcmllcxgHIAEoBRIXCg9sYXN0X2NvbW1lbnRfaWQYCCABKAMSEgoKY3JlYXRlZF9hdBgJIAEoCRISCgp1cGRhdGVkX2F0GAogASgJEg4KBmJyYW5jaBgLIAEoCRIYChBwdWxsX3JlcXVlc3RfdXJsGAwgASgJIqgBCgdQZW5kaW5nEgsKA2tleRgBIAEoCRIPCgdwcm9qZWN0GAIgASgJEg4KBmRvbWFpbhgDIAEoCRIOCgZudW1iZXIYBCABKAUSEAoIZGVsaXZlcnkYBSABKAkSDAoEa2luZBgGIAEoCRIOCgZhY3Rpb24YByABKAkSDQoFYWN0b3IYCCABKAkSEwoLcmVjZWl2ZWRfYXQYCSABKAkSCwoDc2VxGAogASgEIhEKD0dldFN0YXRlUmVxdWVzdCJnChBHZXRTdGF0ZVJlc3BvbnNlEioKCXJlc291cmNlcxgBIAMoCzIXLmZvcmdlYWdlbnQudjEuUmVzb3VyY2USJwoHcGVuZGluZxgCIAMoCzIWLmZvcmdlYWdlbnQudjEuUGVuZGluZyJTChNSZXNldFNlc3Npb25SZXF1ZXN0EgsKA2tleRgBIAEoCRIPCgdwcm9qZWN0GAIgASgJEg4KBmRvbWFpbhgDIAEoCRIOCgZudW1iZXIYBCABKAUiMwoUUmVzZXRTZXNzaW9uUmVzcG9uc2USDgoGc3RhdHVzGAEgASgJEgsKA2tleRgCIAEoCSKsAQoFUmVwbHkSDAoEdGltZRgBIAEoCRIRCgl3b3JrZXJfaWQYAiABKAkSDwoHcHJvamVjdBgDIAEoCRILCgNrZXkYBCABKAkSDgoGZG9tYWluGAUgASgJEg4KBm51bWJlchgGIAEoBRIQCghkZWxpdmVyeRgHIAEoCRISCgpzZXNzaW9uX2lkGAggASgJEg0KBWJ5dGVzGAkgASgFEg8KB2V4Y2VycHQYCiABKAkiIwoSTGlzdFJlcGxpZXNSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFIjwKE0xpc3RSZXBsaWVzUmVzcG9uc2USJQoHcmVwbGllcxgBIAMoCzIULmZvcmdlYWdlbnQudjEuUmVwbHkyvgEKDVdvcmtlclNlcnZpY2USVAoLTGlzdFdvcmtlcnMSIS5mb3JnZWFnZW50LnYxLkxpc3RXb3JrZXJzUmVxdWVzdBoiLmZvcmdlYWdlbnQudjEuTGlzdFdvcmtlcnNSZXNwb25zZRJXCgxEZWxldGVXb3JrZXISIi5mb3JnZWFnZW50LnYxLkRlbGV0ZVdvcmtlclJlcXVlc3QaIy5mb3JnZWFnZW50LnYxLkRlbGV0ZVdvcmtlclJlc3BvbnNlMrQBCgxTdGF0ZVNlcnZpY2USSwoIR2V0U3RhdGUSHi5mb3JnZWFnZW50LnYxLkdldFN0YXRlUmVxdWVzdBofLmZvcmdlYWdlbnQudjEuR2V0U3RhdGVSZXNwb25zZRJXCgxSZXNldFNlc3Npb24SIi5mb3JnZWFnZW50LnYxLlJlc2V0U2Vzc2lvblJlcXVlc3QaIy5mb3JnZWFnZW50LnYxLlJlc2V0U2Vzc2lvblJlc3BvbnNlMmQKDFJlcGx5U2VydmljZRJUCgtMaXN0UmVwbGllcxIhLmZvcmdlYWdlbnQudjEuTGlzdFJlcGxpZXNSZXF1ZXN0GiIuZm9yZ2VhZ2VudC52MS5MaXN0UmVwbGllc1Jlc3BvbnNlQj5aPGdpdGh1Yi5jb20vY2hlbmpwdS9mb3JnZWFnZW50L2dlbi9mb3JnZWFnZW50L3YxO2ZvcmdlYWdlbnR2MWIGcHJvdG8z");
+  fileDesc("Chtmb3JnZWFnZW50L3YxL3J1bnRpbWUucHJvdG8SDWZvcmdlYWdlbnQudjEioQEKDlNlc3Npb25TdW1tYXJ5EgsKA2tleRgBIAEoCRIOCgZkb21haW4YAiABKAkSDgoGbnVtYmVyGAMgASgFEhIKCnNlc3Npb25faWQYBCABKAkSDQoFdGl0bGUYBSABKAkSEgoKZGVsaXZlcmllcxgGIAEoBRIXCg9sYXN0X2NvbW1lbnRfaWQYByABKAMSEgoKdXBkYXRlZF9hdBgIIAEoCSJACg5QZW5kaW5nU3VtbWFyeRILCgNrZXkYASABKAkSDQoFY291bnQYAiABKAUSEgoKZGVsaXZlcmllcxgDIAMoCSLkAQoNV29ya2VyU3VtbWFyeRIvCghzZXNzaW9ucxgBIAMoCzIdLmZvcmdlYWdlbnQudjEuU2Vzc2lvblN1bW1hcnkSLgoHcGVuZGluZxgCIAMoCzIdLmZvcmdlYWdlbnQudjEuUGVuZGluZ1N1bW1hcnkSFQoNcGVuZGluZ190b3RhbBgDIAEoBRIZChFsYXN0X3JlY29uY2lsZV9hdBgEIAEoCRIeChZsYXN0X3JlY29uY2lsZV9jaGVja2VkGAUgASgFEiAKGGxhc3RfcmVjb25jaWxlX3N1Ym1pdHRlZBgGIAEoBSKOAgoGV29ya2VyEhEKCXdvcmtlcl9pZBgBIAEoCRIQCghob3N0bmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgJEhAKCHByb2plY3RzGAQgAygJEhIKCnN0YXJ0ZWRfYXQYBSABKAkSGAoQaW50ZXJ2YWxfc2Vjb25kcxgGIAEoBRIKCgJ0cxgHIAEoCRIOCgZvbmxpbmUYCCABKAgSEQoJbGFzdF9zZWVuGAkgASgJEhMKC3JlbW90ZV9hZGRyGAogASgJEhsKE3N0YWxlX2FmdGVyX3NlY29uZHMYCyABKAUSLQoHc3VtbWFyeRgMIAEoCzIcLmZvcmdlYWdlbnQudjEuV29ya2VyU3VtbWFyeSIxCg5Xb3JrZXJTZXR0aW5ncxIQCghwcm9qZWN0cxgBIAMoCRINCgVtb2RlbBgCIAEoCSIUChJMaXN0V29ya2Vyc1JlcXVlc3Qi0QEKE0xpc3RXb3JrZXJzUmVzcG9uc2USJgoHd29ya2VycxgBIAMoCzIVLmZvcmdlYWdlbnQudjEuV29ya2VyEkIKCHNldHRpbmdzGAIgAygLMjAuZm9yZ2VhZ2VudC52MS5MaXN0V29ya2Vyc1Jlc3BvbnNlLlNldHRpbmdzRW50cnkaTgoNU2V0dGluZ3NFbnRyeRILCgNrZXkYASABKAkSLAoFdmFsdWUYAiABKAsyHS5mb3JnZWFnZW50LnYxLldvcmtlclNldHRpbmdzOgI4ASIhChNEZWxldGVXb3JrZXJSZXF1ZXN0EgoKAmlkGAEgASgJIicKFERlbGV0ZVdvcmtlclJlc3BvbnNlEg8KB2RlbGV0ZWQYASABKAkiYQobVXBkYXRlV29ya2VyU2V0dGluZ3NSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCRIvCghzZXR0aW5ncxgCIAEoCzIdLmZvcmdlYWdlbnQudjEuV29ya2VyU2V0dGluZ3MidQocVXBkYXRlV29ya2VyU2V0dGluZ3NSZXNwb25zZRIvCghzZXR0aW5ncxgBIAEoCzIdLmZvcmdlYWdlbnQudjEuV29ya2VyU2V0dGluZ3MSEAoIcmV2aXNpb24YAiABKAMSEgoKdXBkYXRlZF9hdBgDIAEoCSLqAQoIUmVzb3VyY2USCwoDa2V5GAEgASgJEg8KB3Byb2plY3QYAiABKAkSDgoGZG9tYWluGAMgASgJEg4KBm51bWJlchgEIAEoBRISCgpzZXNzaW9uX2lkGAUgASgJEg0KBXRpdGxlGAYgASgJEhIKCmRlbGl2ZXJpZXMYByABKAUSFwoPbGFzdF9jb21tZW50X2lkGAggASgDEhIKCmNyZWF0ZWRfYXQYCSABKAkSEgoKdXBkYXRlZF9hdBgKIAEoCRIOCgZicmFuY2gYCyABKAkSGAoQcHVsbF9yZXF1ZXN0X3VybBgMIAEoCSKoAQoHUGVuZGluZxILCgNrZXkYASABKAkSDwoHcHJvamVjdBgCIAEoCRIOCgZkb21haW4YAyABKAkSDgoGbnVtYmVyGAQgASgFEhAKCGRlbGl2ZXJ5GAUgASgJEgwKBGtpbmQYBiABKAkSDgoGYWN0aW9uGAcgASgJEg0KBWFjdG9yGAggASgJEhMKC3JlY2VpdmVkX2F0GAkgASgJEgsKA3NlcRgKIAEoBCIRCg9HZXRTdGF0ZVJlcXVlc3QiZwoQR2V0U3RhdGVSZXNwb25zZRIqCglyZXNvdXJjZXMYASADKAsyFy5mb3JnZWFnZW50LnYxLlJlc291cmNlEicKB3BlbmRpbmcYAiADKAsyFi5mb3JnZWFnZW50LnYxLlBlbmRpbmciUwoTUmVzZXRTZXNzaW9uUmVxdWVzdBILCgNrZXkYASABKAkSDwoHcHJvamVjdBgCIAEoCRIOCgZkb21haW4YAyABKAkSDgoGbnVtYmVyGAQgASgFIjMKFFJlc2V0U2Vzc2lvblJlc3BvbnNlEg4KBnN0YXR1cxgBIAEoCRILCgNrZXkYAiABKAkirAEKBVJlcGx5EgwKBHRpbWUYASABKAkSEQoJd29ya2VyX2lkGAIgASgJEg8KB3Byb2plY3QYAyABKAkSCwoDa2V5GAQgASgJEg4KBmRvbWFpbhgFIAEoCRIOCgZudW1iZXIYBiABKAUSEAoIZGVsaXZlcnkYByABKAkSEgoKc2Vzc2lvbl9pZBgIIAEoCRINCgVieXRlcxgJIAEoBRIPCgdleGNlcnB0GAogASgJIiMKEkxpc3RSZXBsaWVzUmVxdWVzdBINCgVsaW1pdBgBIAEoBSI8ChNMaXN0UmVwbGllc1Jlc3BvbnNlEiUKB3JlcGxpZXMYASADKAsyFC5mb3JnZWFnZW50LnYxLlJlcGx5Mq8CCg1Xb3JrZXJTZXJ2aWNlElQKC0xpc3RXb3JrZXJzEiEuZm9yZ2VhZ2VudC52MS5MaXN0V29ya2Vyc1JlcXVlc3QaIi5mb3JnZWFnZW50LnYxLkxpc3RXb3JrZXJzUmVzcG9uc2USVwoMRGVsZXRlV29ya2VyEiIuZm9yZ2VhZ2VudC52MS5EZWxldGVXb3JrZXJSZXF1ZXN0GiMuZm9yZ2VhZ2VudC52MS5EZWxldGVXb3JrZXJSZXNwb25zZRJvChRVcGRhdGVXb3JrZXJTZXR0aW5ncxIqLmZvcmdlYWdlbnQudjEuVXBkYXRlV29ya2VyU2V0dGluZ3NSZXF1ZXN0GisuZm9yZ2VhZ2VudC52MS5VcGRhdGVXb3JrZXJTZXR0aW5nc1Jlc3BvbnNlMrQBCgxTdGF0ZVNlcnZpY2USSwoIR2V0U3RhdGUSHi5mb3JnZWFnZW50LnYxLkdldFN0YXRlUmVxdWVzdBofLmZvcmdlYWdlbnQudjEuR2V0U3RhdGVSZXNwb25zZRJXCgxSZXNldFNlc3Npb24SIi5mb3JnZWFnZW50LnYxLlJlc2V0U2Vzc2lvblJlcXVlc3QaIy5mb3JnZWFnZW50LnYxLlJlc2V0U2Vzc2lvblJlc3BvbnNlMmQKDFJlcGx5U2VydmljZRJUCgtMaXN0UmVwbGllcxIhLmZvcmdlYWdlbnQudjEuTGlzdFJlcGxpZXNSZXF1ZXN0GiIuZm9yZ2VhZ2VudC52MS5MaXN0UmVwbGllc1Jlc3BvbnNlQj5aPGdpdGh1Yi5jb20vY2hlbmpwdS9mb3JnZWFnZW50L2dlbi9mb3JnZWFnZW50L3YxO2ZvcmdlYWdlbnR2MWIGcHJvdG8z");
 
 /**
  * @generated from message forgeagent.v1.SessionSummary
@@ -206,6 +206,31 @@ export const WorkerSchema: GenMessage<Worker> = /*@__PURE__*/
   messageDesc(file_forgeagent_v1_runtime, 3);
 
 /**
+ * WorkerSettings is the online per-worker configuration: which projects it
+ * manages (empty = all) and its default OpenCode model.
+ *
+ * @generated from message forgeagent.v1.WorkerSettings
+ */
+export type WorkerSettings = Message<"forgeagent.v1.WorkerSettings"> & {
+  /**
+   * @generated from field: repeated string projects = 1;
+   */
+  projects: string[];
+
+  /**
+   * @generated from field: string model = 2;
+   */
+  model: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.WorkerSettings.
+ * Use `create(WorkerSettingsSchema)` to create a new message.
+ */
+export const WorkerSettingsSchema: GenMessage<WorkerSettings> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_runtime, 4);
+
+/**
  * @generated from message forgeagent.v1.ListWorkersRequest
  */
 export type ListWorkersRequest = Message<"forgeagent.v1.ListWorkersRequest"> & {
@@ -216,7 +241,7 @@ export type ListWorkersRequest = Message<"forgeagent.v1.ListWorkersRequest"> & {
  * Use `create(ListWorkersRequestSchema)` to create a new message.
  */
 export const ListWorkersRequestSchema: GenMessage<ListWorkersRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_runtime, 4);
+  messageDesc(file_forgeagent_v1_runtime, 5);
 
 /**
  * @generated from message forgeagent.v1.ListWorkersResponse
@@ -226,6 +251,11 @@ export type ListWorkersResponse = Message<"forgeagent.v1.ListWorkersResponse"> &
    * @generated from field: repeated forgeagent.v1.Worker workers = 1;
    */
   workers: Worker[];
+
+  /**
+   * @generated from field: map<string, forgeagent.v1.WorkerSettings> settings = 2;
+   */
+  settings: { [key: string]: WorkerSettings };
 };
 
 /**
@@ -233,7 +263,7 @@ export type ListWorkersResponse = Message<"forgeagent.v1.ListWorkersResponse"> &
  * Use `create(ListWorkersResponseSchema)` to create a new message.
  */
 export const ListWorkersResponseSchema: GenMessage<ListWorkersResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_runtime, 5);
+  messageDesc(file_forgeagent_v1_runtime, 6);
 
 /**
  * @generated from message forgeagent.v1.DeleteWorkerRequest
@@ -250,7 +280,7 @@ export type DeleteWorkerRequest = Message<"forgeagent.v1.DeleteWorkerRequest"> &
  * Use `create(DeleteWorkerRequestSchema)` to create a new message.
  */
 export const DeleteWorkerRequestSchema: GenMessage<DeleteWorkerRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_runtime, 6);
+  messageDesc(file_forgeagent_v1_runtime, 7);
 
 /**
  * @generated from message forgeagent.v1.DeleteWorkerResponse
@@ -267,7 +297,56 @@ export type DeleteWorkerResponse = Message<"forgeagent.v1.DeleteWorkerResponse">
  * Use `create(DeleteWorkerResponseSchema)` to create a new message.
  */
 export const DeleteWorkerResponseSchema: GenMessage<DeleteWorkerResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_runtime, 7);
+  messageDesc(file_forgeagent_v1_runtime, 8);
+
+/**
+ * @generated from message forgeagent.v1.UpdateWorkerSettingsRequest
+ */
+export type UpdateWorkerSettingsRequest = Message<"forgeagent.v1.UpdateWorkerSettingsRequest"> & {
+  /**
+   * @generated from field: string worker_id = 1;
+   */
+  workerId: string;
+
+  /**
+   * @generated from field: forgeagent.v1.WorkerSettings settings = 2;
+   */
+  settings?: WorkerSettings | undefined;
+};
+
+/**
+ * Describes the message forgeagent.v1.UpdateWorkerSettingsRequest.
+ * Use `create(UpdateWorkerSettingsRequestSchema)` to create a new message.
+ */
+export const UpdateWorkerSettingsRequestSchema: GenMessage<UpdateWorkerSettingsRequest> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_runtime, 9);
+
+/**
+ * @generated from message forgeagent.v1.UpdateWorkerSettingsResponse
+ */
+export type UpdateWorkerSettingsResponse = Message<"forgeagent.v1.UpdateWorkerSettingsResponse"> & {
+  /**
+   * @generated from field: forgeagent.v1.WorkerSettings settings = 1;
+   */
+  settings?: WorkerSettings | undefined;
+
+  /**
+   * @generated from field: int64 revision = 2;
+   */
+  revision: bigint;
+
+  /**
+   * @generated from field: string updated_at = 3;
+   */
+  updatedAt: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.UpdateWorkerSettingsResponse.
+ * Use `create(UpdateWorkerSettingsResponseSchema)` to create a new message.
+ */
+export const UpdateWorkerSettingsResponseSchema: GenMessage<UpdateWorkerSettingsResponse> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_runtime, 10);
 
 /**
  * @generated from message forgeagent.v1.Resource
@@ -339,7 +418,7 @@ export type Resource = Message<"forgeagent.v1.Resource"> & {
  * Use `create(ResourceSchema)` to create a new message.
  */
 export const ResourceSchema: GenMessage<Resource> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_runtime, 8);
+  messageDesc(file_forgeagent_v1_runtime, 11);
 
 /**
  * @generated from message forgeagent.v1.Pending
@@ -401,7 +480,7 @@ export type Pending = Message<"forgeagent.v1.Pending"> & {
  * Use `create(PendingSchema)` to create a new message.
  */
 export const PendingSchema: GenMessage<Pending> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_runtime, 9);
+  messageDesc(file_forgeagent_v1_runtime, 12);
 
 /**
  * @generated from message forgeagent.v1.GetStateRequest
@@ -414,7 +493,7 @@ export type GetStateRequest = Message<"forgeagent.v1.GetStateRequest"> & {
  * Use `create(GetStateRequestSchema)` to create a new message.
  */
 export const GetStateRequestSchema: GenMessage<GetStateRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_runtime, 10);
+  messageDesc(file_forgeagent_v1_runtime, 13);
 
 /**
  * @generated from message forgeagent.v1.GetStateResponse
@@ -436,7 +515,7 @@ export type GetStateResponse = Message<"forgeagent.v1.GetStateResponse"> & {
  * Use `create(GetStateResponseSchema)` to create a new message.
  */
 export const GetStateResponseSchema: GenMessage<GetStateResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_runtime, 11);
+  messageDesc(file_forgeagent_v1_runtime, 14);
 
 /**
  * @generated from message forgeagent.v1.ResetSessionRequest
@@ -468,7 +547,7 @@ export type ResetSessionRequest = Message<"forgeagent.v1.ResetSessionRequest"> &
  * Use `create(ResetSessionRequestSchema)` to create a new message.
  */
 export const ResetSessionRequestSchema: GenMessage<ResetSessionRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_runtime, 12);
+  messageDesc(file_forgeagent_v1_runtime, 15);
 
 /**
  * @generated from message forgeagent.v1.ResetSessionResponse
@@ -490,7 +569,7 @@ export type ResetSessionResponse = Message<"forgeagent.v1.ResetSessionResponse">
  * Use `create(ResetSessionResponseSchema)` to create a new message.
  */
 export const ResetSessionResponseSchema: GenMessage<ResetSessionResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_runtime, 13);
+  messageDesc(file_forgeagent_v1_runtime, 16);
 
 /**
  * @generated from message forgeagent.v1.Reply
@@ -552,7 +631,7 @@ export type Reply = Message<"forgeagent.v1.Reply"> & {
  * Use `create(ReplySchema)` to create a new message.
  */
 export const ReplySchema: GenMessage<Reply> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_runtime, 14);
+  messageDesc(file_forgeagent_v1_runtime, 17);
 
 /**
  * @generated from message forgeagent.v1.ListRepliesRequest
@@ -569,7 +648,7 @@ export type ListRepliesRequest = Message<"forgeagent.v1.ListRepliesRequest"> & {
  * Use `create(ListRepliesRequestSchema)` to create a new message.
  */
 export const ListRepliesRequestSchema: GenMessage<ListRepliesRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_runtime, 15);
+  messageDesc(file_forgeagent_v1_runtime, 18);
 
 /**
  * @generated from message forgeagent.v1.ListRepliesResponse
@@ -586,7 +665,7 @@ export type ListRepliesResponse = Message<"forgeagent.v1.ListRepliesResponse"> &
  * Use `create(ListRepliesResponseSchema)` to create a new message.
  */
 export const ListRepliesResponseSchema: GenMessage<ListRepliesResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_runtime, 16);
+  messageDesc(file_forgeagent_v1_runtime, 19);
 
 /**
  * WorkerService reports worker heartbeats and lets operators forget stale
@@ -610,6 +689,14 @@ export const WorkerService: GenService<{
     methodKind: "unary";
     input: typeof DeleteWorkerRequestSchema;
     output: typeof DeleteWorkerResponseSchema;
+  },
+  /**
+   * @generated from rpc forgeagent.v1.WorkerService.UpdateWorkerSettings
+   */
+  updateWorkerSettings: {
+    methodKind: "unary";
+    input: typeof UpdateWorkerSettingsRequestSchema;
+    output: typeof UpdateWorkerSettingsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_forgeagent_v1_runtime, 0);

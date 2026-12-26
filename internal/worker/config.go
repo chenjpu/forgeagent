@@ -5,6 +5,8 @@
 package worker
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +28,7 @@ type Config struct {
 	KVPrefix          string          `json:"kv_prefix,omitempty"`
 	RelayURL          string          `json:"relay_url,omitempty"`
 	WorkerID          string          `json:"worker_id,omitempty"`
+	WorkerIDFile      string          `json:"-"`
 	HeartbeatInterval string          `json:"heartbeat_interval,omitempty"`
 	StateStore        string          `json:"state_store,omitempty"`
 	StateFile         string          `json:"state_file,omitempty"`
@@ -62,6 +65,7 @@ type OpenCodeConfig struct {
 	Password    string                    `json:"password,omitempty"`
 	PasswordEnv string                    `json:"password_env,omitempty"`
 	Agent       string                    `json:"agent,omitempty"`
+	Model       string                    `json:"model,omitempty"`
 	WaitTimeout string                    `json:"wait_timeout,omitempty"`
 	ToolProfile string                    `json:"tool_profile,omitempty"`
 	Permissions []settings.PermissionRule `json:"permissions,omitempty"`
@@ -130,13 +134,109 @@ func parsePositiveDuration(name, raw string, def time.Duration) (time.Duration, 
 	return d, nil
 }
 
-// LoadConfig reads and validates a worker config file.
+// WorkerIDFileName is the local identity file created in the worker's launch
+// directory (its working directory) when worker.json does not set worker_id.
+// Keeping the id in the launch directory makes online worker settings in the
+// platform document survive process restarts.
+const WorkerIDFileName = ".forgeagent-worker-id"
+
+// LoadConfig reads and validates a worker config file. When worker_id is not
+// set explicitly, a stable id is read from (or generated and persisted to)
+// WorkerIDFileName in the current working directory, i.e. the directory the
+// worker command was started from.
 func LoadConfig(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read worker config %s: %w", path, err)
 	}
-	return ParseConfig(data)
+	cfg, err := ParseConfig(data)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.WorkerID == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return nil, fmt.Errorf("resolve worker working directory: %w", err)
+		}
+		id, file, err := loadOrCreateWorkerID(wd)
+		if err != nil {
+			return nil, err
+		}
+		cfg.WorkerID = id
+		cfg.WorkerIDFile = file
+	}
+	return cfg, nil
+}
+
+// loadOrCreateWorkerID reads the persisted worker id from dir, generating and
+// atomically creating the file on first start.
+func loadOrCreateWorkerID(dir string) (id, path string, err error) {
+	path = filepath.Join(dir, WorkerIDFileName)
+	data, err := os.ReadFile(path)
+	if err == nil {
+		id, nerr := settings.NormalizeWorkerID(string(data))
+		if nerr != nil {
+			return "", path, fmt.Errorf("invalid worker id in %s: %w", path, nerr)
+		}
+		return id, path, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", path, fmt.Errorf("read worker id file %s: %w", path, err)
+	}
+	id, err = generateWorkerID()
+	if err != nil {
+		return "", path, err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		// Another worker starting in the same directory won the race; use its id.
+		data, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return "", path, fmt.Errorf("read worker id file %s: %w", path, rerr)
+		}
+		id, nerr := settings.NormalizeWorkerID(string(data))
+		if nerr != nil {
+			return "", path, fmt.Errorf("invalid worker id in %s: %w", path, nerr)
+		}
+		return id, path, nil
+	}
+	if err != nil {
+		return "", path, fmt.Errorf("create worker id file %s (set worker_id explicitly if the working directory is read-only): %w", path, err)
+	}
+	if _, err := f.WriteString(id + "\n"); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return "", path, fmt.Errorf("write worker id file %s: %w", path, err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", path, fmt.Errorf("close worker id file %s: %w", path, err)
+	}
+	return id, path, nil
+}
+
+// generateWorkerID returns a host-scoped id with random suffix, e.g.
+// "desktop-9c1f4e2a7b3d".
+func generateWorkerID() (string, error) {
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("generate worker id: %w", err)
+	}
+	host, _ := os.Hostname()
+	host = strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {
+			return r
+		}
+		return '-'
+	}, strings.TrimSpace(host))
+	host = strings.Trim(host, "-.")
+	if host == "" {
+		host = "worker"
+	}
+	if len(host) > 48 {
+		host = host[:48]
+	}
+	return fmt.Sprintf("%s-%s", host, hex.EncodeToString(b[:])), nil
 }
 
 // ParseConfig parses and validates worker config JSON.
@@ -199,12 +299,12 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("invalid relay_url %q", c.RelayURL)
 		}
 	}
-	if strings.TrimSpace(c.WorkerID) == "" {
-		host, _ := os.Hostname()
-		if host == "" {
-			host = "worker"
+	if strings.TrimSpace(c.WorkerID) != "" {
+		id, err := settings.NormalizeWorkerID(c.WorkerID)
+		if err != nil {
+			return fmt.Errorf("worker_id: %w", err)
 		}
-		c.WorkerID = fmt.Sprintf("%s-%d", host, os.Getpid())
+		c.WorkerID = id
 	}
 	if c.heartbeatInterval, err = parsePositiveDuration("heartbeat_interval", c.HeartbeatInterval, 15*time.Second); err != nil {
 		return err
@@ -248,6 +348,9 @@ func (c *Config) Validate() error {
 	}
 	if strings.TrimSpace(c.OpenCode.Agent) == "" {
 		c.OpenCode.Agent = "general"
+	}
+	if c.OpenCode.Model, err = settings.NormalizeModel(c.OpenCode.Model); err != nil {
+		return fmt.Errorf("opencode.model: %w", err)
 	}
 	c.waitTimeout = 3 * time.Minute
 	if s := strings.TrimSpace(c.OpenCode.WaitTimeout); s != "" {
@@ -324,6 +427,11 @@ func normalizeProjectWorkspace(p *ProjectConfig, workspaceRoot string, opencode 
 	if p.Workdir != "" && !filepath.IsAbs(p.Workdir) && workspaceRoot == "" {
 		return fmt.Errorf("project %q: relative workdir %q requires workspace_root", p.ID, p.Workdir)
 	}
+	model, err := settings.NormalizeModel(p.Model)
+	if err != nil {
+		return fmt.Errorf("project %q: model: %w", p.ID, err)
+	}
+	p.Model = model
 	profile, rules, err := settings.NormalizeToolPolicy(p.ToolProfile, p.Permissions)
 	if err != nil {
 		return fmt.Errorf("project %q: tool policy: %w", p.ID, err)

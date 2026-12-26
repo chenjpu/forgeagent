@@ -44,9 +44,10 @@ type Supervisor struct {
 	nc       *nats.Conn
 	ownsConn bool
 
-	mu       sync.RWMutex
-	projects map[string]*ProjectConfig
-	gitea    map[string]*gitea.Client
+	mu             sync.RWMutex
+	projects       map[string]*ProjectConfig
+	gitea          map[string]*gitea.Client
+	workerSettings settings.WorkerSettings
 
 	subMu      sync.Mutex
 	js         nats.JetStreamContext
@@ -121,13 +122,49 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 // backing the JetStream KV store). The supervisor does not close it.
 func (s *Supervisor) SetNATSConn(nc *nats.Conn) { s.nc = nc }
 
-// ApplyProjects validates and atomically applies a new project list (from the
-// shared KV platform document) and reconciles NATS queue subscriptions.
+// ApplyPlatform atomically applies the shared KV platform document: this
+// worker's online settings (managed projects and default model) plus the
+// project list. Either everything validates and applies, or nothing changes.
+func (s *Supervisor) ApplyPlatform(doc settings.Document) error {
+	ws, err := settings.NormalizeWorkerSettings(doc.WorkerConfig(s.cfg.WorkerID))
+	if err != nil {
+		return fmt.Errorf("worker %s settings: %w", s.cfg.WorkerID, err)
+	}
+	return s.applyProjects(doc.Projects, &ws)
+}
+
+func workerManagesProject(projectID string, ws settings.WorkerSettings) bool {
+	if len(ws.Projects) == 0 {
+		return true
+	}
+	for _, id := range ws.Projects {
+		if id == projectID {
+			return true
+		}
+	}
+	return false
+}
+
+// ApplyProjects validates and atomically applies a new project list using the
+// current worker settings and reconciles NATS queue subscriptions.
 func (s *Supervisor) ApplyProjects(projects []settings.Project) error {
+	return s.applyProjects(projects, nil)
+}
+
+func (s *Supervisor) applyProjects(projects []settings.Project, wsUpdate *settings.WorkerSettings) error {
+	s.mu.RLock()
+	ws := s.workerSettings
+	s.mu.RUnlock()
+	if wsUpdate != nil {
+		ws = *wsUpdate
+	}
 	nextProjects := make(map[string]*ProjectConfig, len(projects))
 	nextGitea := make(map[string]*gitea.Client, len(projects))
 	for i := range projects {
 		p := projects[i]
+		if !workerManagesProject(p.ID, ws) {
+			continue
+		}
 		if err := validateWorkerProject(&p, s.cfg.WorkspaceRootPath(), s.cfg.OpenCode); err != nil {
 			return err
 		}
@@ -145,8 +182,11 @@ func (s *Supervisor) ApplyProjects(projects []settings.Project) error {
 	s.mu.Lock()
 	s.projects = nextProjects
 	s.gitea = nextGitea
+	if wsUpdate != nil {
+		s.workerSettings = *wsUpdate
+	}
 	s.mu.Unlock()
-	s.logf("worker: applied projects=%d", len(nextProjects))
+	s.logf("worker: applied projects=%d worker_id=%s", len(nextProjects), s.cfg.WorkerID)
 	if err := s.syncSubscriptions(); err != nil {
 		s.logf("worker: reconcile subscriptions after config change failed: %v", err)
 		return err
@@ -285,6 +325,17 @@ func (s *Supervisor) unsubscribeAll() {
 	s.subMu.Unlock()
 	// Wait for pull loops to exit so no new work is submitted after shutdown.
 	s.subWg.Wait()
+}
+
+// workerDefaultModel returns the worker's default model: online worker
+// settings first, then the worker.json opencode.model fallback.
+func (s *Supervisor) workerDefaultModel() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if m := strings.TrimSpace(s.workerSettings.Model); m != "" {
+		return m
+	}
+	return strings.TrimSpace(s.cfg.OpenCode.Model)
 }
 
 func (s *Supervisor) project(id string) (*ProjectConfig, *gitea.Client) {
@@ -718,8 +769,16 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 	if agent == "" {
 		agent = s.cfg.OpenCode.Agent
 	}
+	modelRaw := strings.TrimSpace(project.Model)
+	if modelRaw == "" {
+		modelRaw = s.workerDefaultModel()
+	}
+	modelRef, err := opencode.ParseModelRef(modelRaw)
+	if err != nil {
+		return fmt.Errorf("resolve model: %w", err)
+	}
 	perms := s.sessionPermissions(project, wsDir)
-	policy := sessionPolicyFingerprint(agent, wsDir, perms)
+	policy := sessionPolicyFingerprint(agent, modelRaw, wsDir, perms)
 	sessionID := rec.SessionID
 	fresh := !hasSession
 	if sessionID != "" && rec.SessionPolicy != policy {
@@ -741,6 +800,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 			sid, err := s.oc.CreateSessionWithOptions(ctx, opencode.SessionOptions{
 				Title:       title,
 				Agent:       agent,
+				Model:       modelRef,
 				Directory:   wsDir,
 				Metadata:    meta,
 				Permissions: perms,
@@ -869,12 +929,13 @@ func (s *Supervisor) sessionPermissions(project *ProjectConfig, wsDir string) []
 // sessionPolicyFingerprint hashes the session-affecting policy so a change to
 // the workspace directory, agent or tool permissions recreates existing
 // sessions instead of silently keeping the old location/rules.
-func sessionPolicyFingerprint(agent, wsDir string, perms []opencode.PermissionRule) string {
+func sessionPolicyFingerprint(agent, model, wsDir string, perms []opencode.PermissionRule) string {
 	payload, _ := json.Marshal(struct {
 		Agent       string                    `json:"agent"`
+		Model       string                    `json:"model"`
 		Directory   string                    `json:"directory"`
 		Permissions []opencode.PermissionRule `json:"permissions"`
-	}{Agent: agent, Directory: wsDir, Permissions: perms})
+	}{Agent: agent, Model: model, Directory: wsDir, Permissions: perms})
 	sum := sha256.Sum256(payload)
 	return hex.EncodeToString(sum[:16])
 }

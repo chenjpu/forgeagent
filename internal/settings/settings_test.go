@@ -106,6 +106,46 @@ func TestNormalizePublishConfig(t *testing.T) {
 	}
 }
 
+func TestNormalizeModelAndWorkerIDs(t *testing.T) {
+	if got, err := NormalizeModel(" agnes/agnes-2.0-flash "); err != nil || got != "agnes/agnes-2.0-flash" {
+		t.Fatalf("NormalizeModel = %q, %v", got, err)
+	}
+	if got, err := NormalizeModel(""); err != nil || got != "" {
+		t.Fatalf("empty model = %q, %v", got, err)
+	}
+	for _, bad := range []string{"no-slash", "/id", "provider/", "bad model/id", "a/b c"} {
+		if _, err := NormalizeModel(bad); err == nil {
+			t.Errorf("NormalizeModel(%q) accepted invalid value", bad)
+		}
+	}
+	if _, err := NormalizeWorkerID("bad,id"); err == nil {
+		t.Fatal("expected comma in worker id to be rejected")
+	}
+	if id, err := NormalizeWorkerID(" local-ronglabel-1 "); err != nil || id != "local-ronglabel-1" {
+		t.Fatalf("NormalizeWorkerID = %q, %v", id, err)
+	}
+	ws, err := NormalizeWorkerSettings(WorkerSettings{
+		Projects: []string{" demo ", "zuoke", "demo", ""},
+		Model:    " agnes/agnes-2.0-flash ",
+	})
+	if err != nil || len(ws.Projects) != 2 || ws.Projects[0] != "demo" || ws.Model != "agnes/agnes-2.0-flash" {
+		t.Fatalf("NormalizeWorkerSettings = %+v, %v", ws, err)
+	}
+	if _, err := NormalizeWorkerSettings(WorkerSettings{Projects: []string{"Bad ID"}}); err == nil {
+		t.Fatal("expected invalid project id to be rejected")
+	}
+	if _, err := NormalizeWorkerSettings(WorkerSettings{Model: "nope"}); err == nil {
+		t.Fatal("expected invalid worker model to be rejected")
+	}
+	doc := Document{Workers: map[string]WorkerSettings{"worker-1": ws}}
+	if got := doc.WorkerConfig("worker-1"); len(got.Projects) != 2 || got.Model != ws.Model {
+		t.Fatalf("WorkerConfig = %+v", got)
+	}
+	if got := doc.WorkerConfig("worker-2"); len(got.Projects) != 0 || got.Model != "" {
+		t.Fatalf("missing worker config = %+v", got)
+	}
+}
+
 func TestValidateWorkdir(t *testing.T) {
 	abs := filepath.Join(t.TempDir(), "repo")
 	for _, ok := range []string{"", "repo", "team/repo", "repo-one", abs} {

@@ -13,6 +13,7 @@ web/test-results/
 # Runtime state and local secrets
 /var/
 /state/
+.forgeagent-worker-id
 *.local.json
 .env
 .env.*

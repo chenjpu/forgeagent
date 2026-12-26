@@ -33,6 +33,11 @@ func run(configPath string) error {
 		return err
 	}
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
+	identitySource := "worker.json"
+	if cfg.WorkerIDFile != "" {
+		identitySource = cfg.WorkerIDFile
+	}
+	logger.Printf("worker: config=%s worker_id=%s identity_source=%s", configPath, cfg.WorkerID, identitySource)
 
 	var (
 		store state.Store
@@ -88,7 +93,7 @@ func run(configPath string) error {
 		go kv.RunEventSweeper(ctx, cfg.SweepPeriod(), logger.Printf)
 		if err := kv.WatchPlatformConfig(ctx, func(doc settings.Document) {
 			logger.Printf("worker: platform config revision=%d projects=%d", doc.Revision, len(doc.Projects))
-			if err := sup.ApplyProjects(doc.Projects); err != nil {
+			if err := sup.ApplyPlatform(doc); err != nil {
 				logger.Printf("worker: apply platform config revision=%d failed: %v", doc.Revision, err)
 			}
 		}); err != nil {

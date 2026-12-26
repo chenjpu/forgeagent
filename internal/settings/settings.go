@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/chenjpu/forgeagent/internal/event"
 )
 
 // maxPermissionRules bounds the per-project / global tool permission list.
@@ -180,9 +182,99 @@ type Project struct {
 	// project; they are appended after the profile preset. Empty falls back to
 	// the worker-level opencode.tool_profile / opencode.permissions.
 	Permissions []PermissionRule `json:"permissions,omitempty"`
+	// Model overrides the OpenCode model for this project as
+	// "<providerID>/<modelID>" (for example "agnes/agnes-2.0-flash"). Empty
+	// inherits the worker-level model (online workers map, then
+	// opencode.model, then the agent default).
+	Model string `json:"model,omitempty"`
 	// Publish enables the optional commit/push/PR workflow for workspace edits.
 	Publish  PublishConfig `json:"publish,omitempty"`
 	Triggers Triggers      `json:"triggers"`
+}
+
+// NormalizeModel trims and validates an OpenCode model reference in
+// "<providerID>/<modelID>" form. Model IDs may contain additional slashes.
+func NormalizeModel(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", nil
+	}
+	if len(s) > 200 {
+		return "", fmt.Errorf("model %q is too long", raw)
+	}
+	for _, r := range s {
+		if r <= 0x20 || r == 0x7f {
+			return "", fmt.Errorf("invalid model %q (expected providerID/modelID)", raw)
+		}
+	}
+	provider, id, ok := strings.Cut(s, "/")
+	if !ok || strings.TrimSpace(provider) == "" || strings.TrimSpace(id) == "" {
+		return "", fmt.Errorf("invalid model %q (expected providerID/modelID)", raw)
+	}
+	return s, nil
+}
+
+// WorkerSettings is online per-worker configuration stored in the platform
+// document under "workers". Projects empty means the worker manages every
+// configured project; Model is the worker's default OpenCode model (project
+// model still takes precedence).
+type WorkerSettings struct {
+	Projects []string `json:"projects,omitempty"`
+	Model    string   `json:"model,omitempty"`
+}
+
+// NormalizeWorkerID trims and validates a worker id key.
+func NormalizeWorkerID(raw string) (string, error) {
+	id := strings.TrimSpace(raw)
+	if id == "" {
+		return "", errors.New("worker id is required")
+	}
+	if len(id) > 128 {
+		return "", fmt.Errorf("worker id %q is too long", id)
+	}
+	for _, r := range id {
+		if r <= 0x20 || r == 0x7f || r == ',' {
+			return "", fmt.Errorf("invalid worker id %q", id)
+		}
+	}
+	return id, nil
+}
+
+// NormalizeWorkerSettings trims, deduplicates and validates worker settings.
+func NormalizeWorkerSettings(ws WorkerSettings) (WorkerSettings, error) {
+	model, err := NormalizeModel(ws.Model)
+	if err != nil {
+		return WorkerSettings{}, err
+	}
+	seen := map[string]bool{}
+	var projects []string
+	for _, raw := range ws.Projects {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if !event.ValidProject(id) {
+			return WorkerSettings{}, fmt.Errorf("invalid project id %q", id)
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		projects = append(projects, id)
+		if len(projects) > 64 {
+			return WorkerSettings{}, errors.New("too many worker projects (max 64)")
+		}
+	}
+	return WorkerSettings{Projects: projects, Model: model}, nil
+}
+
+// WorkerConfig returns the online settings for workerID (zero value when the
+// worker has no explicit record; empty Projects then means all projects).
+func (d Document) WorkerConfig(workerID string) WorkerSettings {
+	if len(d.Workers) == 0 {
+		return WorkerSettings{}
+	}
+	return d.Workers[strings.TrimSpace(workerID)]
 }
 
 // NormalizePermissions trims and validates ordered permission rules. An empty
@@ -241,9 +333,10 @@ func ValidateWorkdir(raw string) error {
 // Document is the single platform configuration object persisted in KV under
 // the key "platform" of the <prefix>_config bucket.
 type Document struct {
-	Revision  int64     `json:"revision"`
-	UpdatedAt string    `json:"updated_at,omitempty"`
-	Projects  []Project `json:"projects"`
+	Revision  int64                     `json:"revision"`
+	UpdatedAt string                    `json:"updated_at,omitempty"`
+	Projects  []Project                 `json:"projects"`
+	Workers   map[string]WorkerSettings `json:"workers,omitempty"`
 }
 
 // NormalizeTriggers canonicalises trigger rules (lower-case mentions and

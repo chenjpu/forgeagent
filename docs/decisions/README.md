@@ -54,5 +54,6 @@ tests: [path/to/test]
 | [6](006-project-workspace-and-runtime-evolution.md) | 项目工作区与 Agent Runtime 适配器作为演进边界 | amended | architecture |
 | [7](007-user-auth-rbac.md) | 控制台多用户会话认证与四级角色（owner/admin/operator/viewer） | active | security |
 | [8](008-project-workspace-clone-and-session-permissions.md) | 项目工作区 clone/fetch 与会话级工具权限 | amended | security |
-| [9](009-tool-permission-profiles-and-default-read-only.md) | 工具权限 Profile 与工作区默认只读策略 | active | security |
+| [9](009-tool-permission-profiles-and-default-read-only.md) | 工具权限 Profile 与工作区默认只读策略 | amended | security |
 | [10](010-workspace-publish-workflow-pr.md) | 工作区修改发布闭环：按资源 worktree 分支、提交、推送与创建 PR | active | security |
+| [11](011-online-model-selection-and-worker-scope.md) | 在线模型选择与项目 Worker 归属 | active | api |

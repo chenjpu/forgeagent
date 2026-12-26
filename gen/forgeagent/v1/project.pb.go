@@ -282,7 +282,10 @@ type Project struct {
 	// (read_only when a workspace is enabled, deny_all otherwise).
 	ToolProfile string `protobuf:"bytes,19,opt,name=tool_profile,json=toolProfile,proto3" json:"tool_profile,omitempty"`
 	// publish enables committing workspace edits to a branch and opening a PR.
-	Publish       *PublishConfig `protobuf:"bytes,20,opt,name=publish,proto3" json:"publish,omitempty"`
+	Publish *PublishConfig `protobuf:"bytes,20,opt,name=publish,proto3" json:"publish,omitempty"`
+	// model overrides the OpenCode model as "<providerID>/<modelID>". Empty
+	// inherits the worker-level model (online workers map, then opencode.model).
+	Model         string `protobuf:"bytes,21,opt,name=model,proto3" json:"model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -455,6 +458,13 @@ func (x *Project) GetPublish() *PublishConfig {
 		return x.Publish
 	}
 	return nil
+}
+
+func (x *Project) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
 }
 
 type ListProjectsRequest struct {
@@ -1369,7 +1379,7 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1f\n" +
 	"\vbase_branch\x18\x02 \x01(\tR\n" +
 	"baseBranch\x12#\n" +
-	"\rbranch_prefix\x18\x03 \x01(\tR\fbranchPrefix\"\xba\x05\n" +
+	"\rbranch_prefix\x18\x03 \x01(\tR\fbranchPrefix\"\xd0\x05\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -1391,7 +1401,8 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\aworkdir\x18\x11 \x01(\tR\aworkdir\x12?\n" +
 	"\vpermissions\x18\x12 \x03(\v2\x1d.forgeagent.v1.PermissionRuleR\vpermissions\x12!\n" +
 	"\ftool_profile\x18\x13 \x01(\tR\vtoolProfile\x126\n" +
-	"\apublish\x18\x14 \x01(\v2\x1c.forgeagent.v1.PublishConfigR\apublish\"\x15\n" +
+	"\apublish\x18\x14 \x01(\v2\x1c.forgeagent.v1.PublishConfigR\apublish\x12\x14\n" +
+	"\x05model\x18\x15 \x01(\tR\x05model\"\x15\n" +
 	"\x13ListProjectsRequest\"\x85\x01\n" +
 	"\x14ListProjectsResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x03R\brevision\x12\x1d\n" +

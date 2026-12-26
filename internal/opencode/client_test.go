@@ -125,6 +125,49 @@ func TestCreateSessionWithOptionsPinsLocationAndPermissions(t *testing.T) {
 	}
 }
 
+func TestCreateSessionWithModelAndParseModelRef(t *testing.T) {
+	ref, err := ParseModelRef(" agnes/agnes-2.0-flash ")
+	if err != nil || ref == nil || ref.ProviderID != "agnes" || ref.ID != "agnes-2.0-flash" {
+		t.Fatalf("ParseModelRef = %+v, %v", ref, err)
+	}
+	// Model IDs may contain slashes.
+	if ref, err := ParseModelRef("WorkBuddy2API/workbuddy/deepseek-v4.1-flash"); err != nil || ref.ProviderID != "WorkBuddy2API" || ref.ID != "workbuddy/deepseek-v4.1-flash" {
+		t.Fatalf("nested model id = %+v, %v", ref, err)
+	}
+	if ref, err := ParseModelRef("  "); err != nil || ref != nil {
+		t.Fatalf("empty model ref = %+v, %v", ref, err)
+	}
+	for _, bad := range []string{"no-slash", "/id", "provider/", "provider id/model"} {
+		if _, err := ParseModelRef(bad); err == nil {
+			t.Errorf("ParseModelRef(%q) accepted invalid ref", bad)
+		}
+	}
+
+	var created map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&created)
+		_, _ = w.Write([]byte(`{"data":{"id":"ses_model"}}`))
+	}))
+	defer srv.Close()
+	model, _ := ParseModelRef("agnes/agnes-2.0-flash")
+	if _, err := NewClient(srv.URL, "", "general").CreateSessionWithOptions(context.Background(), SessionOptions{
+		Title: "with model", Model: model,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := created["model"].(map[string]any)
+	if m["providerID"] != "agnes" || m["id"] != "agnes-2.0-flash" {
+		t.Fatalf("model payload = %v", created["model"])
+	}
+	created = nil
+	if _, err := NewClient(srv.URL, "", "general").CreateSessionWithOptions(context.Background(), SessionOptions{Title: "default"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := created["model"]; present {
+		t.Fatalf("nil model should not be sent: %v", created["model"])
+	}
+}
+
 func TestNoPasswordFailsAuth(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, _, ok := r.BasicAuth(); !ok {

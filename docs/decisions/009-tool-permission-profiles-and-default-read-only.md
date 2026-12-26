@@ -2,10 +2,10 @@
 id: 9
 title: "工具权限 Profile 与工作区默认只读策略"
 area: security
-status: active
+status: amended
 tags: [permissions, profile, read_only, read_write, sandbox, opencode, secrets]
 related: [8, 7]
-changed_by: []
+changed_by: [11]
 code: [internal/settings/settings.go, internal/worker/supervisor.go, internal/worker/config.go, internal/control/backend.go, internal/control/connect.go, internal/worker/prompt.go, proto/forgeagent/v1/project.proto]
 tests: [internal/settings/settings_test.go, internal/worker/config_test.go, internal/worker/supervisor_test.go, internal/control/project_workspace_test.go, internal/opencode/client_test.go]
 ---

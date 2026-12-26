@@ -80,6 +80,37 @@ func TestControlConnectRPCSystemAndProjects(t *testing.T) {
 		t.Fatalf("connect list projects = %d %s", resp.StatusCode, body)
 	}
 
+	// Worker online settings: managed project list + default model.
+	resp, body = connectPost(t, ts.URL, "/forgeagent.v1.WorkerService/UpdateWorkerSettings", map[string]any{
+		"workerId": "worker-1",
+		"settings": map[string]any{"projects": []string{" remote ", "remote"}, "model": "agnes/agnes-2.0-flash"},
+	}, true)
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"agnes/agnes-2.0-flash"`) {
+		t.Fatalf("update worker settings = %d %s", resp.StatusCode, body)
+	}
+	if ws := mem.doc.Workers["worker-1"]; len(ws.Projects) != 1 || ws.Projects[0] != "remote" || ws.Model != "agnes/agnes-2.0-flash" {
+		t.Fatalf("stored worker settings = %+v", mem.doc.Workers)
+	}
+	resp, body = connectPost(t, ts.URL, "/forgeagent.v1.WorkerService/ListWorkers", map[string]any{}, true)
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"worker-1"`) || !strings.Contains(string(body), `"agnes/agnes-2.0-flash"`) {
+		t.Fatalf("list workers settings = %d %s", resp.StatusCode, body)
+	}
+	resp, body = connectPost(t, ts.URL, "/forgeagent.v1.WorkerService/UpdateWorkerSettings", map[string]any{
+		"workerId": "worker-1", "settings": map[string]any{"model": "bad-model"},
+	}, true)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), `"invalid_argument"`) {
+		t.Fatalf("invalid worker settings = %d %s", resp.StatusCode, body)
+	}
+	resp, body = connectPost(t, ts.URL, "/forgeagent.v1.WorkerService/UpdateWorkerSettings", map[string]any{
+		"workerId": "worker-1", "settings": map[string]any{},
+	}, true)
+	if resp.StatusCode != 200 {
+		t.Fatalf("clear worker settings = %d %s", resp.StatusCode, body)
+	}
+	if _, ok := mem.doc.Workers["worker-1"]; ok {
+		t.Fatalf("empty worker settings should be removed: %+v", mem.doc.Workers)
+	}
+
 	resp, body = connectPost(t, ts.URL, "/forgeagent.v1.SystemService/GetOverview", map[string]any{}, true)
 	if resp.StatusCode != 200 || !strings.Contains(string(body), `"projects":1`) {
 		t.Fatalf("connect overview = %d %s", resp.StatusCode, body)

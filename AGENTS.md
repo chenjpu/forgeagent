@@ -48,6 +48,8 @@
 - **前端**：React 19 + TypeScript + Ant Design + TanStack Query + Connect-Web；用户文案统一走 `src/lib/i18n.ts` 的 zh-CN 资源，Connect 错误码经 `src/lib/errors.ts` 映射（不回显服务端原文）；加载/错误/空态使用共享 `PageLoading`/`PageError`/`EmptyState`/`AsyncView`；不要引入 Tailwind 或第二套样式体系。
 - **凭据只走环境变量/密钥管理**；配置文件示例只能引用 env 名。
 
+- **身份与本地配置边界**：worker 工作目录即启动命令所在目录（cwd）；显式 `worker_id` 优先，否则在 cwd 生成/复用 `.forgeagent-worker-id`（0600），重启后仍能匹配平台文档 `workers[worker_id]`，不再使用 `主机名-pid`。`worker.json` 只保留进程/机器级 bootstrap 参数与凭据，控制面只改共享平台文档，不回写 `worker.json`。
+
 ## 目录布局
 
 | 路径 | 放什么 |
