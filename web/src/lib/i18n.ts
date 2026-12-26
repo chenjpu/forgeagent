@@ -157,6 +157,12 @@ const resources = {
         webhookMissing: "未找到该项目的 Webhook：{{url}}",
         webhookRegistered: "Webhook {{action}}：hook #{{id}} → {{url}}",
         // form
+        formTabs: {
+          basic: "基础配置",
+          credentials: "凭据与 Webhook",
+          tools: "工具与发布",
+          triggers: "触发规则",
+        },
         id: "Project ID",
         idPlaceholder: "小写字母、数字、_、-",
         name: "显示名称",

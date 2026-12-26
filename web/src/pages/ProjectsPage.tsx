@@ -1,5 +1,5 @@
 import { CheckCircleOutlined, DeleteOutlined, EditOutlined, LinkOutlined, PlusOutlined } from "@ant-design/icons";
-import { App, Button, Card, Checkbox, Form, Input, Modal, Select, Space, Table, Tag, Typography } from "antd";
+import { App, Button, Card, Checkbox, Form, Input, Modal, Select, Space, Table, Tabs, Tag, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "@bufbuild/protobuf";
 import { useEffect, useState } from "react";
@@ -99,6 +99,7 @@ export function ProjectsPage() {
   const [form] = Form.useForm<ProjectFormValues>();
   const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  const [formTab, setFormTab] = useState("basic");
   const me = useMe();
   const role = me.data?.user?.role ?? "viewer";
   const canAdmin = role === "owner" || role === "admin";
@@ -212,20 +213,40 @@ export function ProjectsPage() {
 
   const openCreate = () => {
     setEditId(null);
+    setFormTab("basic");
     setFormOpen(true);
   };
 
   const openEdit = (id: string) => {
     setEditId(id);
+    setFormTab("basic");
     setFormOpen(true);
   };
 
   const handleSave = async () => {
-    const values = await form.validateFields();
+    let values: ProjectFormValues;
+    try {
+      values = await form.validateFields();
+    } catch (err) {
+      const first = (err as { errorFields?: { name: (string | number)[] }[] })?.errorFields?.[0]?.name?.[0];
+      if (typeof first === "string") {
+        if (["id", "name", "gitea_url", "repo", "bot_username", "agent", "model", "workdir"].includes(first)) {
+          setFormTab("basic");
+        } else if (["bot_token", "webhook_secret"].includes(first)) {
+          setFormTab("credentials");
+        } else if (["tool_profile", "permissions", "publish_enabled", "publish_base_branch", "publish_branch_prefix"].includes(first)) {
+          setFormTab("tools");
+        } else {
+          setFormTab("triggers");
+        }
+      }
+      return;
+    }
     let permissions: PermissionRule[];
     try {
       permissions = parsePermissions(values.permissions);
     } catch {
+      setFormTab("tools");
       message.error(t("projects.permissionsInvalid"));
       return;
     }
@@ -416,7 +437,7 @@ export function ProjectsPage() {
       <Modal
         open={formOpen}
         title={editId ? t("projects.editProject") : t("projects.newProject")}
-        width={860}
+        width={980}
         onCancel={() => {
           setFormOpen(false);
           setEditId(null);
@@ -428,109 +449,150 @@ export function ProjectsPage() {
         destroyOnHidden
       >
         <Form form={form} layout="vertical" requiredMark={false}>
-          <Form.Item label={t("projects.id")} name="id" rules={[{ required: true, message: t("projects.requiredId") }]}>
-            <Input disabled={Boolean(editId)} placeholder={t("projects.idPlaceholder")} />
-          </Form.Item>
-          <Form.Item label={t("projects.name")} name="name">
-            <Input />
-          </Form.Item>
-          <Form.Item
-            label={t("projects.giteaUrl")}
-            name="gitea_url"
-            rules={[{ required: true, message: t("projects.requiredGiteaUrl") }]}
-          >
-            <Input placeholder="https://git.example.com" />
-          </Form.Item>
-          <Form.Item label={t("projects.repo")} name="repo" rules={[{ required: true, message: t("projects.requiredRepo") }]}>
-            <Input placeholder={t("projects.repoPlaceholder")} />
-          </Form.Item>
-          <Space style={{ width: "100%" }} size={16} align="start">
-            <Form.Item label={t("projects.botUsername")} name="bot_username" style={{ width: 380 }}>
-              <Input placeholder={t("projects.botUsernamePlaceholder")} />
-            </Form.Item>
-            <Form.Item label={t("projects.agent")} name="agent" style={{ width: 380 }}>
-              <Input placeholder={t("projects.agentPlaceholder")} />
-            </Form.Item>
-          </Space>
-          <Form.Item label={t("projects.model")} name="model" extra={t("projects.modelHint")}>
-            <Input placeholder={t("projects.modelPlaceholder")} />
-          </Form.Item>
-          <Form.Item label={t("projects.workdir")} name="workdir">
-            <Input placeholder={t("projects.workdirPlaceholder")} />
-          </Form.Item>
-          <Form.Item label={t("projects.toolProfile")} name="tool_profile" extra={t("projects.toolProfileHint")}>
-            <Select
-              options={[
-                { value: "", label: t("projects.toolProfileInherit") },
-                { value: "deny_all", label: t("projects.toolProfileDenyAll") },
-                { value: "read_only", label: t("projects.toolProfileReadOnly") },
-                { value: "read_write", label: t("projects.toolProfileReadWrite") },
-                { value: "custom", label: t("projects.toolProfileCustom") },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item
-            label={t("projects.permissions")}
-            name="permissions"
-            extra={t("projects.permissionsHint")}
-          >
-            <Input.TextArea rows={4} placeholder={t("projects.permissionsPlaceholder")} />
-          </Form.Item>
-          <Form.Item name="publish_enabled" valuePropName="checked" extra={t("projects.publishHint")}>
-            <Checkbox>{t("projects.publishEnabled")}</Checkbox>
-          </Form.Item>
-          <Space style={{ width: "100%" }} size={16} align="start">
-            <Form.Item label={t("projects.publishBaseBranch")} name="publish_base_branch" style={{ width: 380 }}>
-              <Input placeholder={t("projects.publishBaseBranchPlaceholder")} />
-            </Form.Item>
-            <Form.Item label={t("projects.publishBranchPrefix")} name="publish_branch_prefix" style={{ width: 380 }}>
-              <Input placeholder="forgeagent/" />
-            </Form.Item>
-          </Space>
-          <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-            {t("projects.secretsHint")}
-          </Typography.Paragraph>
-          <Space style={{ width: "100%" }} size={16} align="start">
-            <Form.Item label={t("projects.botToken")} name="bot_token" style={{ width: 380 }}>
-              <Input.Password autoComplete="new-password" placeholder={t("projects.botTokenPlaceholder")} />
-            </Form.Item>
-            <Form.Item label={t("projects.webhookSecret")} name="webhook_secret" style={{ width: 380 }}>
-              <Input.Password autoComplete="new-password" placeholder={t("projects.webhookSecretPlaceholder")} />
-            </Form.Item>
-          </Space>
-          <Form.Item label={t("projects.mentions")} name="mention_names">
-            <Input placeholder={t("projects.mentionsPlaceholder")} />
-          </Form.Item>
-          <Form.Item label={t("projects.commands")} name="slash_commands">
-            <Input placeholder={t("projects.commandsPlaceholder")} />
-          </Form.Item>
-          <Form.Item label={t("projects.labels")} name="labels">
-            <Input placeholder={t("projects.labelsPlaceholder")} />
-          </Form.Item>
-          <Form.Item
-            label={t("projects.labelPrompts")}
-            name="label_prompts"
-            extra={t("projects.labelPromptsHint")}
-          >
-            <Input.TextArea rows={3} />
-          </Form.Item>
-          <Space wrap size={16}>
-            <Form.Item name="on_assign" valuePropName="checked" style={{ marginBottom: 0 }}>
-              <Checkbox>{t("projects.onAssign")}</Checkbox>
-            </Form.Item>
-            <Form.Item name="on_review_request" valuePropName="checked" style={{ marginBottom: 0 }}>
-              <Checkbox>{t("projects.onReview")}</Checkbox>
-            </Form.Item>
-            <Form.Item name="on_pr_open" valuePropName="checked" style={{ marginBottom: 0 }}>
-              <Checkbox>{t("projects.onPROpen")}</Checkbox>
-            </Form.Item>
-            <Form.Item name="on_pr_sync" valuePropName="checked" style={{ marginBottom: 0 }}>
-              <Checkbox>{t("projects.onPRSync")}</Checkbox>
-            </Form.Item>
-            <Form.Item name="reply_without_mention" valuePropName="checked" style={{ marginBottom: 0 }}>
-              <Checkbox>{t("projects.onReply")}</Checkbox>
-            </Form.Item>
-          </Space>
+          <Tabs
+            tabPosition="left"
+            activeKey={formTab}
+            onChange={setFormTab}
+            items={[
+              {
+                key: "basic",
+                label: t("projects.formTabs.basic"),
+                forceRender: true,
+                children: (
+                  <>
+                    <Form.Item label={t("projects.id")} name="id" rules={[{ required: true, message: t("projects.requiredId") }]}>
+                      <Input disabled={Boolean(editId)} placeholder={t("projects.idPlaceholder")} />
+                    </Form.Item>
+                    <Form.Item label={t("projects.name")} name="name">
+                      <Input />
+                    </Form.Item>
+                    <Form.Item
+                      label={t("projects.giteaUrl")}
+                      name="gitea_url"
+                      rules={[{ required: true, message: t("projects.requiredGiteaUrl") }]}
+                    >
+                      <Input placeholder="https://git.example.com" />
+                    </Form.Item>
+                    <Form.Item label={t("projects.repo")} name="repo" rules={[{ required: true, message: t("projects.requiredRepo") }]}>
+                      <Input placeholder={t("projects.repoPlaceholder")} />
+                    </Form.Item>
+                    <Space style={{ width: "100%" }} size={16} align="start" wrap>
+                      <Form.Item label={t("projects.botUsername")} name="bot_username" style={{ width: 360 }}>
+                        <Input placeholder={t("projects.botUsernamePlaceholder")} />
+                      </Form.Item>
+                      <Form.Item label={t("projects.agent")} name="agent" style={{ width: 360 }}>
+                        <Input placeholder={t("projects.agentPlaceholder")} />
+                      </Form.Item>
+                    </Space>
+                    <Form.Item label={t("projects.model")} name="model" extra={t("projects.modelHint")}>
+                      <Input placeholder={t("projects.modelPlaceholder")} />
+                    </Form.Item>
+                    <Form.Item label={t("projects.workdir")} name="workdir">
+                      <Input placeholder={t("projects.workdirPlaceholder")} />
+                    </Form.Item>
+                  </>
+                ),
+              },
+              {
+                key: "credentials",
+                label: t("projects.formTabs.credentials"),
+                forceRender: true,
+                children: (
+                  <>
+                    <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+                      {t("projects.secretsHint")}
+                    </Typography.Paragraph>
+                    <Form.Item label={t("projects.botToken")} name="bot_token">
+                      <Input.Password autoComplete="new-password" placeholder={t("projects.botTokenPlaceholder")} />
+                    </Form.Item>
+                    <Form.Item label={t("projects.webhookSecret")} name="webhook_secret">
+                      <Input.Password autoComplete="new-password" placeholder={t("projects.webhookSecretPlaceholder")} />
+                    </Form.Item>
+                  </>
+                ),
+              },
+              {
+                key: "tools",
+                label: t("projects.formTabs.tools"),
+                forceRender: true,
+                children: (
+                  <>
+                    <Form.Item label={t("projects.toolProfile")} name="tool_profile" extra={t("projects.toolProfileHint")}>
+                      <Select
+                        options={[
+                          { value: "", label: t("projects.toolProfileInherit") },
+                          { value: "deny_all", label: t("projects.toolProfileDenyAll") },
+                          { value: "read_only", label: t("projects.toolProfileReadOnly") },
+                          { value: "read_write", label: t("projects.toolProfileReadWrite") },
+                          { value: "custom", label: t("projects.toolProfileCustom") },
+                        ]}
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      label={t("projects.permissions")}
+                      name="permissions"
+                      extra={t("projects.permissionsHint")}
+                    >
+                      <Input.TextArea rows={4} placeholder={t("projects.permissionsPlaceholder")} />
+                    </Form.Item>
+                    <Form.Item name="publish_enabled" valuePropName="checked" extra={t("projects.publishHint")}>
+                      <Checkbox>{t("projects.publishEnabled")}</Checkbox>
+                    </Form.Item>
+                    <Space style={{ width: "100%" }} size={16} align="start" wrap>
+                      <Form.Item label={t("projects.publishBaseBranch")} name="publish_base_branch" style={{ width: 360 }}>
+                        <Input placeholder={t("projects.publishBaseBranchPlaceholder")} />
+                      </Form.Item>
+                      <Form.Item label={t("projects.publishBranchPrefix")} name="publish_branch_prefix" style={{ width: 360 }}>
+                        <Input placeholder="forgeagent/" />
+                      </Form.Item>
+                    </Space>
+                  </>
+                ),
+              },
+              {
+                key: "triggers",
+                label: t("projects.formTabs.triggers"),
+                forceRender: true,
+                children: (
+                  <>
+                    <Form.Item label={t("projects.mentions")} name="mention_names">
+                      <Input placeholder={t("projects.mentionsPlaceholder")} />
+                    </Form.Item>
+                    <Form.Item label={t("projects.commands")} name="slash_commands">
+                      <Input placeholder={t("projects.commandsPlaceholder")} />
+                    </Form.Item>
+                    <Form.Item label={t("projects.labels")} name="labels">
+                      <Input placeholder={t("projects.labelsPlaceholder")} />
+                    </Form.Item>
+                    <Form.Item
+                      label={t("projects.labelPrompts")}
+                      name="label_prompts"
+                      extra={t("projects.labelPromptsHint")}
+                    >
+                      <Input.TextArea rows={3} />
+                    </Form.Item>
+                    <Space wrap size={16}>
+                      <Form.Item name="on_assign" valuePropName="checked" style={{ marginBottom: 0 }}>
+                        <Checkbox>{t("projects.onAssign")}</Checkbox>
+                      </Form.Item>
+                      <Form.Item name="on_review_request" valuePropName="checked" style={{ marginBottom: 0 }}>
+                        <Checkbox>{t("projects.onReview")}</Checkbox>
+                      </Form.Item>
+                      <Form.Item name="on_pr_open" valuePropName="checked" style={{ marginBottom: 0 }}>
+                        <Checkbox>{t("projects.onPROpen")}</Checkbox>
+                      </Form.Item>
+                      <Form.Item name="on_pr_sync" valuePropName="checked" style={{ marginBottom: 0 }}>
+                        <Checkbox>{t("projects.onPRSync")}</Checkbox>
+                      </Form.Item>
+                      <Form.Item name="reply_without_mention" valuePropName="checked" style={{ marginBottom: 0 }}>
+                        <Checkbox>{t("projects.onReply")}</Checkbox>
+                      </Form.Item>
+                    </Space>
+                  </>
+                ),
+              },
+            ]}
+          />
         </Form>
       </Modal>
     </div>
