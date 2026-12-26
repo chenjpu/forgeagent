@@ -59,6 +59,7 @@ type Supervisor struct {
 	sched     *scheduler.Scheduler
 	hb        *http.Client
 	workspace *workspaceManager
+	guard     *guardrails
 
 	reconcileMu sync.Mutex
 	statsMu     sync.Mutex
@@ -104,6 +105,7 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 		projects:  make(map[string]*ProjectConfig, len(cfg.Projects)),
 		hb:        &http.Client{Timeout: 5 * time.Second},
 		workspace: newWorkspaceManager(cfg.WorkspaceRootPath(), logf),
+		guard:     newGuardrails(cfg.guardrails, nil),
 	}
 	for i := range cfg.Projects {
 		p := &cfg.Projects[i]
@@ -715,7 +717,7 @@ func (s *Supervisor) fetchResource(ctx context.Context, gc *gitea.Client, b even
 	return res, nil
 }
 
-func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
+func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	if err := b.Validate(); err != nil {
 		s.logf("worker: dropping invalid event delivery=%s: %v", b.Delivery, err)
 		return nil
@@ -775,6 +777,27 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 	}
 	s.logf("worker: triggered key=%s delivery=%s reasons=%v new_human_comments=%d",
 		b.Key(), b.Delivery, decision.Reasons, len(decision.NewComments))
+
+	if allowed, reason := s.guard.admit(b.Project, b.Key(), b.Delivery, s.now()); !allowed {
+		s.logf("worker: guardrails blocked key=%s delivery=%s project=%s reason=%s", b.Key(), b.Delivery, b.Project, reason)
+		return s.finish(b, recID)
+	}
+	if err := s.guard.acquire(ctx); err != nil {
+		return err
+	}
+	defer s.guard.release()
+	defer func() {
+		if ctx.Err() != nil {
+			return
+		}
+		if retErr != nil {
+			if tripped, cooldown := s.guard.recordFailure(b.Project, s.now()); tripped {
+				s.logf("worker: guardrails circuit opened project=%s cooldown=%s after failure: %v", b.Project, cooldown, retErr)
+			}
+			return
+		}
+		s.guard.recordSuccess(b.Project)
+	}()
 
 	wsDir, pubCtx, err := s.prepareSessionWorkspace(ctx, gc, project, b, res)
 	if err != nil {

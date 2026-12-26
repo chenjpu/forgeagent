@@ -521,6 +521,7 @@ func newFixtureWithTokens(t *testing.T, operatorToken, botToken string) *fixture
 		"state_file": %q,
 		"opencode": {"url": %q, "password": "oc-password", "agent": "general", "wait_timeout": "5s"},
 		"retry": {"max_attempts": 2, "backoff": "1ms"},
+		"guardrails": {"disable": true},
 		"projects": [{
 			"id": "demo", "name": "Demo", "gitea_url": %q, "repo": "o/r",
 			"token": %q, "bot_token": %q, "bot_username": "botuser", "agent": "",
@@ -771,6 +772,30 @@ func TestSupervisorLabelTriggerAndDrops(t *testing.T) {
 	}
 	if !f.processed("demo:nf-1") || f.pendingCount() != 0 {
 		t.Fatalf("after nf-1: processed=%v pending=%d", f.processed("demo:nf-1"), f.pendingCount())
+	}
+}
+
+func TestSupervisorGuardrailsBlockRapidRepeatedTriggers(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.sup.guard = newGuardrails(guardrailsSettings{
+		maxConcurrent: 1, minTriggerInterval: time.Hour, maxPerMinute: 10,
+		maxPerDay: 10, maxFailures: 5, cooldown: time.Minute,
+	}, f.sup.now)
+	f.g.seedIssue(30, gitea.Issue{Title: "Guard", Body: "Body", State: "open"})
+	f.g.addHumanComment(30, "alice", "@agent first")
+	if err := f.sup.handle(ctx, issueCommentEvent("guard-1", 30)); err != nil {
+		t.Fatalf("first handle: %v", err)
+	}
+	f.g.addHumanComment(30, "bob", "@agent second")
+	if err := f.sup.handle(ctx, issueCommentEvent("guard-2", 30)); err != nil {
+		t.Fatalf("second handle: %v", err)
+	}
+	if got := len(f.o.prompts("ses_1")); got != 1 {
+		t.Fatalf("blocked trigger should not call OpenCode; prompts=%d", got)
+	}
+	if !f.processed("demo:guard-2") || f.pendingCount() != 0 {
+		t.Fatalf("blocked delivery should be settled safely: processed=%v pending=%d", f.processed("demo:guard-2"), f.pendingCount())
 	}
 }
 
@@ -1230,6 +1255,7 @@ func newWorkspaceFixture(t *testing.T) (*fixture, string) {
 		"workspace_root": %q,
 		"opencode": {"url": %q, "password": "oc-password", "agent": "general", "wait_timeout": "5s"},
 		"retry": {"max_attempts": 2, "backoff": "1ms"},
+		"guardrails": {"disable": true},
 		"projects": [{
 			"id": "demo", "name": "Demo", "gitea_url": %q, "repo": "o/r",
 			"token": "gitea-token", "bot_username": "botuser", "workdir": "",

@@ -75,6 +75,7 @@ func workerJSConfig(t *testing.T, prefix, giteaURL string) *Config {
 		SweepInterval: "30s",
 		OpenCode:      OpenCodeConfig{URL: "http://127.0.0.1:28899", Password: "pw"},
 		Retry:         RetryConfig{MaxAttempts: 1, Backoff: "10ms"},
+		Guardrails:    GuardrailsConfig{Disable: true},
 		Projects: []ProjectConfig{{
 			ID: "demo", GiteaURL: giteaURL, Repo: "o/r", Token: "t",
 			Triggers: Triggers{MentionNames: []string{"@agent"}},

@@ -24,32 +24,33 @@ import (
 
 // Config is the worker JSON configuration.
 type Config struct {
-	ControlURL        string          `json:"control_url,omitempty"`
-	WorkerToken       string          `json:"worker_token,omitempty"`
-	WorkerTokenEnv    string          `json:"worker_token_env,omitempty"`
-	NATSURL           string          `json:"nats_url"`
-	NATSUsername      string          `json:"nats_username,omitempty"`
-	NATSPassword      string          `json:"nats_password,omitempty"`
-	NATSPasswordEnv   string          `json:"nats_password_env,omitempty"`
-	KVPrefix          string          `json:"kv_prefix,omitempty"`
-	RelayURL          string          `json:"relay_url,omitempty"`
-	WorkerID          string          `json:"worker_id,omitempty"`
-	WorkerIDFile      string          `json:"-"`
-	HeartbeatInterval string          `json:"heartbeat_interval,omitempty"`
-	StateStore        string          `json:"state_store,omitempty"`
-	StateFile         string          `json:"state_file,omitempty"`
-	ReconcileInterval string          `json:"reconcile_interval,omitempty"`
-	ReconcileLookback string          `json:"reconcile_lookback,omitempty"`
-	ReconcileOnStart  bool            `json:"reconcile_on_start,omitempty"`
-	EventTTL          string          `json:"event_ttl,omitempty"`
-	AckWait           string          `json:"ack_wait,omitempty"`
-	MaxDeliver        int             `json:"max_deliver,omitempty"`
-	DLQTTL            string          `json:"dlq_ttl,omitempty"`
-	SweepInterval     string          `json:"sweep_interval,omitempty"`
-	WorkspaceRoot     string          `json:"workspace_root,omitempty"`
-	OpenCode          OpenCodeConfig  `json:"opencode"`
-	Retry             RetryConfig     `json:"retry"`
-	Projects          []ProjectConfig `json:"projects"`
+	ControlURL        string           `json:"control_url,omitempty"`
+	WorkerToken       string           `json:"worker_token,omitempty"`
+	WorkerTokenEnv    string           `json:"worker_token_env,omitempty"`
+	NATSURL           string           `json:"nats_url"`
+	NATSUsername      string           `json:"nats_username,omitempty"`
+	NATSPassword      string           `json:"nats_password,omitempty"`
+	NATSPasswordEnv   string           `json:"nats_password_env,omitempty"`
+	KVPrefix          string           `json:"kv_prefix,omitempty"`
+	RelayURL          string           `json:"relay_url,omitempty"`
+	WorkerID          string           `json:"worker_id,omitempty"`
+	WorkerIDFile      string           `json:"-"`
+	HeartbeatInterval string           `json:"heartbeat_interval,omitempty"`
+	StateStore        string           `json:"state_store,omitempty"`
+	StateFile         string           `json:"state_file,omitempty"`
+	ReconcileInterval string           `json:"reconcile_interval,omitempty"`
+	ReconcileLookback string           `json:"reconcile_lookback,omitempty"`
+	ReconcileOnStart  bool             `json:"reconcile_on_start,omitempty"`
+	EventTTL          string           `json:"event_ttl,omitempty"`
+	AckWait           string           `json:"ack_wait,omitempty"`
+	MaxDeliver        int              `json:"max_deliver,omitempty"`
+	DLQTTL            string           `json:"dlq_ttl,omitempty"`
+	SweepInterval     string           `json:"sweep_interval,omitempty"`
+	WorkspaceRoot     string           `json:"workspace_root,omitempty"`
+	OpenCode          OpenCodeConfig   `json:"opencode"`
+	Retry             RetryConfig      `json:"retry"`
+	Guardrails        GuardrailsConfig `json:"guardrails,omitempty"`
+	Projects          []ProjectConfig  `json:"projects"`
 
 	heartbeatInterval time.Duration
 	waitTimeout       time.Duration
@@ -66,6 +67,30 @@ type Config struct {
 	workspaceRoot     string
 	workerToken       string
 	natsPassword      string
+	guardrails        guardrailsSettings
+}
+
+// GuardrailsConfig bounds token spend and failure storms from event floods,
+// runaway model turns and repeated failures. Defaults are enabled; set
+// Disable=true to opt out.
+type GuardrailsConfig struct {
+	Disable                bool   `json:"disable,omitempty"`
+	MaxConcurrentTurns     int    `json:"max_concurrent_turns,omitempty"`
+	MinTriggerInterval     string `json:"min_trigger_interval,omitempty"`
+	MaxTriggersPerMinute   int    `json:"max_triggers_per_minute,omitempty"`
+	MaxTriggersPerDay      int    `json:"max_triggers_per_day,omitempty"`
+	MaxConsecutiveFailures int    `json:"max_consecutive_failures,omitempty"`
+	Cooldown               string `json:"cooldown,omitempty"`
+}
+
+type guardrailsSettings struct {
+	disable            bool
+	maxConcurrent      int
+	minTriggerInterval time.Duration
+	maxPerMinute       int
+	maxPerDay          int
+	maxFailures        int
+	cooldown           time.Duration
 }
 
 // WorkerTokenValue returns the resolved agent token. Callers must never log it.
@@ -165,6 +190,57 @@ func (c *Config) DLQRetention() time.Duration { return c.dlqTTL }
 
 // SweepPeriod returns how often expired inflight events are swept to the DLQ.
 func (c *Config) SweepPeriod() time.Duration { return c.sweepInterval }
+
+func (c *Config) parseGuardrails() error {
+	if c.Guardrails.Disable {
+		c.guardrails = guardrailsSettings{disable: true}
+		return nil
+	}
+	s := guardrailsSettings{
+		maxConcurrent:      2,
+		minTriggerInterval: 30 * time.Second,
+		maxPerMinute:       30,
+		maxPerDay:          500,
+		maxFailures:        5,
+		cooldown:           10 * time.Minute,
+	}
+	if v := c.Guardrails.MaxConcurrentTurns; v < 0 || v > 64 {
+		return fmt.Errorf("invalid guardrails.max_concurrent_turns %d (want 1-64)", v)
+	} else if v > 0 {
+		s.maxConcurrent = v
+	}
+	if raw := strings.TrimSpace(c.Guardrails.MinTriggerInterval); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d < 0 {
+			return fmt.Errorf("invalid guardrails.min_trigger_interval %q", raw)
+		}
+		s.minTriggerInterval = d
+	}
+	if v := c.Guardrails.MaxTriggersPerMinute; v < 0 || v > 100000 {
+		return fmt.Errorf("invalid guardrails.max_triggers_per_minute %d", v)
+	} else if v > 0 {
+		s.maxPerMinute = v
+	}
+	if v := c.Guardrails.MaxTriggersPerDay; v < 0 || v > 10000000 {
+		return fmt.Errorf("invalid guardrails.max_triggers_per_day %d", v)
+	} else if v > 0 {
+		s.maxPerDay = v
+	}
+	if v := c.Guardrails.MaxConsecutiveFailures; v < 0 || v > 1000 {
+		return fmt.Errorf("invalid guardrails.max_consecutive_failures %d", v)
+	} else if v > 0 {
+		s.maxFailures = v
+	}
+	if raw := strings.TrimSpace(c.Guardrails.Cooldown); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d <= 0 {
+			return fmt.Errorf("invalid guardrails.cooldown %q", raw)
+		}
+		s.cooldown = d
+	}
+	c.guardrails = s
+	return nil
+}
 
 func parsePositiveDuration(name, raw string, def time.Duration) (time.Duration, error) {
 	s := strings.TrimSpace(raw)
@@ -451,6 +527,9 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("invalid retry.backoff %q", c.Retry.Backoff)
 		}
 		c.retryBackoff = d
+	}
+	if err := c.parseGuardrails(); err != nil {
+		return err
 	}
 
 	if len(c.Projects) == 0 && !c.IsRegistrationMode() {
