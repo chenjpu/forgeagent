@@ -42,6 +42,22 @@ tasks:
       - npm run typecheck
       - npm run build
 
+  services:
+    desc: 同时前台启动 relay 和控制端
+    deps:
+      - relay
+      - control
+
+  relay:
+    desc: 启动 forgeagent-relay（RELAY_CONFIG 默认 config/relay.json）
+    cmds:
+      - go run ./cmd/forgeagent-relay -config "${RELAY_CONFIG:-config/relay.json}"
+
+  control:
+    desc: 启动 forgeagent-control（CONTROL_CONFIG 默认 config/control.json）
+    cmds:
+      - go run ./cmd/forgeagent-control -config "${CONTROL_CONFIG:-config/control.json}"
+
   lint:
     desc: proto lint + breaking + go vet（同 make lint）
     cmds:
