@@ -1,5 +1,6 @@
 import {
   AppstoreOutlined,
+  BarChartOutlined,
   BugOutlined,
   CommentOutlined,
   InboxOutlined,
@@ -31,6 +32,7 @@ export function AppLayout() {
     { key: "/deliveries", icon: <ThunderboltOutlined />, label: t("nav.deliveries") },
     { key: "/sessions", icon: <InboxOutlined />, label: t("nav.sessions") },
     { key: "/replies", icon: <CommentOutlined />, label: t("nav.replies") },
+    { key: "/usage", icon: <BarChartOutlined />, label: t("nav.usage") },
     { key: "/dlq", icon: <BugOutlined />, label: t("nav.dlq") },
     ...(user?.role === "owner" || user?.role === "admin"
       ? [{ key: "/agents", icon: <RobotOutlined />, label: t("nav.agents") }]

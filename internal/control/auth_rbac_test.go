@@ -137,6 +137,11 @@ func TestControlDefaultOwnerLoginUsersAndRBAC(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("viewer overview = %d", resp.StatusCode)
 	}
+	// NATS-only mode reports usage querying as unavailable instead of failing.
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.UsageService/ListUsage", viewerAuth, map[string]any{})
+	if resp.StatusCode != 200 || strings.Contains(string(body), `"available":true`) {
+		t.Fatalf("viewer usage = %d %s", resp.StatusCode, body)
+	}
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.ProjectService/PutProject", viewerAuth, map[string]any{
 		"project": map[string]any{"id": "demo", "giteaUrl": "http://127.0.0.1:1", "repo": "o/r", "token": "op", "webhookSecret": "sec"},
 	})

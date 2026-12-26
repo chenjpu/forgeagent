@@ -37,6 +37,7 @@ var (
 	_ forgeagentv1connect.StateServiceHandler   = (*connectService)(nil)
 	_ forgeagentv1connect.ReplyServiceHandler   = (*connectService)(nil)
 	_ forgeagentv1connect.AgentServiceHandler   = (*connectService)(nil)
+	_ forgeagentv1connect.UsageServiceHandler   = (*connectService)(nil)
 )
 
 func connectErr(code connect.Code, msg string) error {

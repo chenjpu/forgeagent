@@ -121,6 +121,31 @@ func TestStoreUsersAgentsAndSnapshotsSQLite(t *testing.T) {
 	if err != nil || len(usage) != 1 || usage[0].OutputTokens != 25 || usage[0].Model != "m/x" || usage[0].DurationMS != 150 {
 		t.Fatalf("ListUsage = %+v err=%v", usage, err)
 	}
+	// QueryUsage filters rows and aggregates totals over the whole match.
+	if err := st.AddUsage(UsageRecord{Project: "demo", WorkerID: "0002", Delivery: "d-2", InputTokens: 5, OutputTokens: 7, DurationMS: 100}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddUsage(UsageRecord{Project: "other", WorkerID: "0001", Delivery: "d-3", InputTokens: 8, OutputTokens: 9, DurationMS: 50}); err != nil {
+		t.Fatal(err)
+	}
+	rows, totals, err := st.QueryUsage(UsageFilter{Project: "demo"}, 1)
+	if err != nil || len(rows) != 1 || rows[0].Delivery != "d-2" ||
+		totals.Records != 2 || totals.InputTokens != 17 || totals.OutputTokens != 32 || totals.DurationMS != 250 {
+		t.Fatalf("QueryUsage project = %+v totals=%+v err=%v", rows, totals, err)
+	}
+	rows, totals, err = st.QueryUsage(UsageFilter{WorkerID: "0001"}, 10)
+	if err != nil || len(rows) != 2 || rows[0].Delivery != "d-3" || rows[1].Delivery != "d-1" ||
+		totals.Records != 2 || totals.InputTokens != 20 || totals.OutputTokens != 34 || totals.DurationMS != 200 {
+		t.Fatalf("QueryUsage worker = %+v totals=%+v err=%v", rows, totals, err)
+	}
+	rows, totals, err = st.QueryUsage(UsageFilter{}, 10)
+	if err != nil || len(rows) != 3 || totals.Records != 3 || totals.InputTokens != 25 || totals.OutputTokens != 41 || totals.DurationMS != 300 {
+		t.Fatalf("QueryUsage all = %+v totals=%+v err=%v", rows, totals, err)
+	}
+	rows, totals, err = st.QueryUsage(UsageFilter{Project: "missing"}, 10)
+	if err != nil || len(rows) != 0 || totals.Records != 0 || totals.InputTokens != 0 {
+		t.Fatalf("QueryUsage missing = %+v totals=%+v err=%v", rows, totals, err)
+	}
 }
 
 func TestStoreSyncPlatformConfigSQLite(t *testing.T) {
@@ -333,6 +358,14 @@ func TestStorePostgresOptional(t *testing.T) {
 	}
 	if !foundUsage {
 		t.Fatal("usage row not found")
+	}
+	if err := st.AddUsage(UsageRecord{Project: "pg-filter", WorkerID: workerID, Delivery: suffix + "-b", InputTokens: 5, OutputTokens: 7, DurationMS: 9}); err != nil {
+		t.Fatalf("AddUsage filtered: %v", err)
+	}
+	pgRows, pgTotals, err := st.QueryUsage(UsageFilter{Project: "pg-filter", WorkerID: workerID}, 10)
+	if err != nil || len(pgRows) != 1 || pgRows[0].Delivery != suffix+"-b" ||
+		pgTotals.Records != 1 || pgTotals.InputTokens != 5 || pgTotals.OutputTokens != 7 || pgTotals.DurationMS != 9 {
+		t.Fatalf("QueryUsage = %+v totals=%+v err=%v", pgRows, pgTotals, err)
 	}
 	projectID := "pg-project-" + suffix
 	cfgDoc := settings.Document{

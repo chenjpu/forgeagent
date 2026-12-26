@@ -145,6 +145,7 @@ func (s *Server) Handler() http.Handler {
 	forgeagentv1connect.RegisterAuthServiceHandler(connectServer, connectSvc)
 	forgeagentv1connect.RegisterUserServiceHandler(connectServer, connectSvc)
 	forgeagentv1connect.RegisterAgentServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterUsageServiceHandler(connectServer, connectSvc)
 	connecthttp.Mount(mux, connectServer)
 
 	// Optional React static SPA hosting: when web_dir points at the Vite build
@@ -152,7 +153,7 @@ func (s *Server) Handler() http.Handler {
 	// In production Nginx/object storage can serve the same dist externally.
 	if s.cfg.WebDir != "" {
 		mux.Handle("GET /assets/", http.FileServer(http.Dir(s.cfg.WebDir)))
-		for _, route := range []string{"/login", "/projects", "/deliveries", "/sessions", "/replies", "/dlq", "/users", "/agents"} {
+		for _, route := range []string{"/login", "/projects", "/deliveries", "/sessions", "/replies", "/usage", "/dlq", "/users", "/agents"} {
 			mux.HandleFunc("GET "+route, s.handleUI)
 		}
 	}

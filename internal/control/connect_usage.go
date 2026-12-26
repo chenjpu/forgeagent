@@ -7,6 +7,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	v1 "github.com/chenjpu/forgeagent/gen/forgeagent/v1"
+	"github.com/chenjpu/forgeagent/internal/auth"
 )
 
 // ReportUsage records one completed model turn reported by a registered
@@ -48,4 +49,41 @@ func (h *connectService) ReportUsage(ctx context.Context, req *v1.ReportUsageReq
 		return nil, connectErr(connect.CodeUnavailable, "failed to record usage")
 	}
 	return &v1.ReportUsageResponse{Recorded: true}, nil
+}
+
+// ListUsage returns persisted usage rows and filtered totals. Read-only roles
+// (viewer and above) may query; NATS-only backends report available=false.
+func (h *connectService) ListUsage(ctx context.Context, req *v1.ListUsageRequest) (*v1.ListUsageResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
+		return nil, err
+	}
+	project := strings.TrimSpace(req.GetProject())
+	workerID := strings.TrimSpace(req.GetWorkerId())
+	if len(project) > 128 || len(workerID) > 128 {
+		return nil, connectErr(connect.CodeInvalidArgument, "usage filter is too long")
+	}
+	backend, ok := h.s.backend.(UsageQueryBackend)
+	if !ok {
+		return &v1.ListUsageResponse{Available: false}, nil
+	}
+	rows, totals, err := backend.QueryUsage(UsageQuery{Project: project, WorkerID: workerID}, clampLimit(req.GetLimit(), 100, 500))
+	if err != nil {
+		h.s.logf("control: list usage failed: %v", err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to list usage")
+	}
+	resp := &v1.ListUsageResponse{
+		Available: true,
+		Totals: &v1.UsageTotals{
+			Records: totals.Records, InputTokens: totals.InputTokens,
+			OutputTokens: totals.OutputTokens, DurationMs: totals.DurationMS,
+		},
+	}
+	for _, r := range rows {
+		resp.Records = append(resp.Records, &v1.UsageRecord{
+			Time: r.Time, Project: r.Project, WorkerId: r.WorkerID, Delivery: r.Delivery,
+			SessionId: r.SessionID, Model: r.Model, InputTokens: r.InputTokens,
+			OutputTokens: r.OutputTokens, DurationMs: r.DurationMS,
+		})
+	}
+	return resp, nil
 }

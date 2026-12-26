@@ -690,16 +690,49 @@ func (s *Store) AddUsage(u UsageRecord) error {
 }
 
 func (s *Store) ListUsage(limit int) ([]UsageRecord, error) {
+	rows, _, err := s.QueryUsage(UsageFilter{}, limit)
+	return rows, err
+}
+
+// QueryUsage returns usage rows newest first plus totals across every row
+// matching filter (not just the returned page).
+func (s *Store) QueryUsage(filter UsageFilter, limit int) ([]UsageRecord, UsageTotals, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	rows, err := s.db.UsageRecords.OrderByDesc(&UsageRecords.ID).Limit(limit).All(context.Background())
+	ctx := context.Background()
+	var conds []ant.Cond
+	if p := strings.TrimSpace(filter.Project); p != "" {
+		conds = append(conds, ant.Eq(&UsageRecords.Project, p))
+	}
+	if w := strings.TrimSpace(filter.WorkerID); w != "" {
+		conds = append(conds, ant.Eq(&UsageRecords.WorkerID, w))
+	}
+	q := s.db.UsageRecords.Query()
+	if len(conds) > 0 {
+		q = q.Where(conds...)
+	}
+	var totals UsageTotals
+	var err error
+	if totals.Records, err = q.Count(ctx); err != nil {
+		return nil, UsageTotals{}, fmt.Errorf("count usage records: %w", err)
+	}
+	if totals.InputTokens, err = ant.SumOf(ctx, q, &UsageRecords.InputTokens); err != nil {
+		return nil, UsageTotals{}, fmt.Errorf("sum usage input tokens: %w", err)
+	}
+	if totals.OutputTokens, err = ant.SumOf(ctx, q, &UsageRecords.OutputTokens); err != nil {
+		return nil, UsageTotals{}, fmt.Errorf("sum usage output tokens: %w", err)
+	}
+	if totals.DurationMS, err = ant.SumOf(ctx, q, &UsageRecords.DurationMS); err != nil {
+		return nil, UsageTotals{}, fmt.Errorf("sum usage duration: %w", err)
+	}
+	rows, err := q.OrderByDesc(&UsageRecords.ID).Limit(limit).All(ctx)
 	if err != nil {
-		return nil, err
+		return nil, UsageTotals{}, fmt.Errorf("list usage records: %w", err)
 	}
 	out := make([]UsageRecord, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, *r)
 	}
-	return out, nil
+	return out, totals, nil
 }

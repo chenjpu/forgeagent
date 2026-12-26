@@ -107,6 +107,20 @@ type UsageRecord struct {
 	DurationMS   int64
 }
 
+// UsageFilter narrows usage queries by project and/or worker.
+type UsageFilter struct {
+	Project  string
+	WorkerID string
+}
+
+// UsageTotals aggregates metrics over every usage row matching a filter.
+type UsageTotals struct {
+	Records      int64
+	InputTokens  int64
+	OutputTokens int64
+	DurationMS   int64
+}
+
 // AppDB is the ant database context holding all relational tables.
 type AppDB struct {
 	ant.Context

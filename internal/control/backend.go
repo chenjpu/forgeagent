@@ -82,6 +82,40 @@ type UsageEntry struct {
 	DurationMS   int64
 }
 
+// UsageQueryBackend is the optional usage read surface. The relational backend
+// answers from usage_records; NATS-only deployments omit it and the console
+// reports available=false.
+type UsageQueryBackend interface {
+	QueryUsage(filter UsageQuery, limit int) ([]UsageRow, UsageSummary, error)
+}
+
+// UsageQuery narrows usage rows by project and/or worker.
+type UsageQuery struct {
+	Project  string
+	WorkerID string
+}
+
+// UsageRow is one usage record returned to the console.
+type UsageRow struct {
+	Time         string
+	Project      string
+	WorkerID     string
+	Delivery     string
+	SessionID    string
+	Model        string
+	InputTokens  int64
+	OutputTokens int64
+	DurationMS   int64
+}
+
+// UsageSummary aggregates every usage row matching a filter.
+type UsageSummary struct {
+	Records      int64
+	InputTokens  int64
+	OutputTokens int64
+	DurationMS   int64
+}
+
 // AuditBackend is the optional control-plane audit sink. The relational
 // backend persists audit rows; KV-only deployments skip audit recording while
 // keeping the rest of the control API unchanged.

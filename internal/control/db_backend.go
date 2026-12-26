@@ -268,6 +268,29 @@ func (b *DBBackend) RecordUsage(entry UsageEntry) error {
 	})
 }
 
+// QueryUsage returns persisted usage rows and totals matching filter.
+func (b *DBBackend) QueryUsage(filter UsageQuery, limit int) ([]UsageRow, UsageSummary, error) {
+	rows, totals, err := b.db.QueryUsage(database.UsageFilter{
+		Project: filter.Project, WorkerID: filter.WorkerID,
+	}, limit)
+	if err != nil {
+		return nil, UsageSummary{}, err
+	}
+	out := make([]UsageRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, UsageRow{
+			Time: r.CreatedAt.UTC().Format(time.RFC3339), Project: r.Project,
+			WorkerID: r.WorkerID, Delivery: r.Delivery, SessionID: r.SessionID,
+			Model: r.Model, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
+			DurationMS: r.DurationMS,
+		})
+	}
+	return out, UsageSummary{
+		Records: totals.Records, InputTokens: totals.InputTokens,
+		OutputTokens: totals.OutputTokens, DurationMS: totals.DurationMS,
+	}, nil
+}
+
 // DLQBackend delegation.
 func (b *DBBackend) ListDLQ(limit int) ([]state.DLQRecord, error) {
 	if d, ok := b.kv.(DLQBackend); ok {

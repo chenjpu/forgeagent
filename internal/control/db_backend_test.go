@@ -311,4 +311,29 @@ func TestDBBackendReportUsageHTTP(t *testing.T) {
 	if resp, body := call(workerToken, map[string]any{"workerId": "0001"}); resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), `"invalid_argument"`) {
 		t.Fatalf("missing project = %d %s", resp.StatusCode, body)
 	}
+	// The console queries persisted usage through UsageService.ListUsage.
+	ownerToken := loginTestUser(t, ts.URL, "admin", "test-password")
+	ownerAuth := "Bearer " + ownerToken
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.UsageService/ListUsage", ownerAuth, map[string]any{
+		"limit": 10, "project": "demo", "workerId": "0001",
+	})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"available":true`) ||
+		!strings.Contains(string(body), `"model":"agnes/agnes-2.0-flash"`) ||
+		!strings.Contains(string(body), `"delivery":"d-1"`) ||
+		!strings.Contains(string(body), `"inputTokens":"130"`) ||
+		!strings.Contains(string(body), `"records":"1"`) {
+		t.Fatalf("list usage = %d %s", resp.StatusCode, body)
+	}
+	// Filters that match no rows return totals zero rather than failing.
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.UsageService/ListUsage", ownerAuth, map[string]any{
+		"project": "other",
+	})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"available":true`) ||
+		strings.Contains(string(body), `"delivery":"d-1"`) || strings.Contains(string(body), `"records":[]`) {
+		t.Fatalf("list usage filter = %d %s", resp.StatusCode, body)
+	}
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.UsageService/ListUsage", "", map[string]any{})
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), `"unauthenticated"`) {
+		t.Fatalf("list usage unauth = %d %s", resp.StatusCode, body)
+	}
 }
