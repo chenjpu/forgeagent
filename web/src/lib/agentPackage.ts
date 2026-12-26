@@ -52,29 +52,29 @@ vars:
 
 tasks:
   default:
-    desc: 后台启动数字员工 ${input.workerId}
+    desc: 后台启动虚拟员工 ${input.workerId}
     cmds:
       - task: start
 
   start:
-    desc: 后台启动数字员工 ${input.workerId}
+    desc: 后台启动虚拟员工 ${input.workerId}
     cmds:
       - >-
         {{if eq .OS "Windows_NT"}}pwsh -NoProfile -Command "New-Item -ItemType Directory -Force run | Out-Null; (Start-Process forgeagent-worker -ArgumentList '-config','{{.CFG}}' -WorkingDirectory (Get-Location).Path -RedirectStandardOutput '{{.LOG}}' -RedirectStandardError '{{.ERR}}' -WindowStyle Hidden -PassThru).Id | Set-Content '{{.PID}}'"{{else}}mkdir -p run; nohup forgeagent-worker -config {{.CFG}} > {{.LOG}} 2> {{.ERR}} < /dev/null & echo $! > {{.PID}}{{end}}
 
   run:
-    desc: 前台启动数字员工 ${input.workerId}（Ctrl+C 停止）
+    desc: 前台启动虚拟员工 ${input.workerId}（Ctrl+C 停止）
     cmds:
       - forgeagent-worker -config {{.CFG}}
 
   stop:
-    desc: 停止数字员工 ${input.workerId}
+    desc: 停止虚拟员工 ${input.workerId}
     cmds:
       - >-
         {{if eq .OS "Windows_NT"}}pwsh -NoProfile -Command "if (Test-Path '{{.PID}}') { Stop-Process -Id (Get-Content '{{.PID}}') -Force -ErrorAction SilentlyContinue; Remove-Item '{{.PID}}' -Force }"{{else}}if [ -f {{.PID}} ]; then kill "$(cat {{.PID}})" 2>/dev/null || true; rm -f {{.PID}}; fi{{end}}
 
   restart:
-    desc: 重启数字员工 ${input.workerId}
+    desc: 重启虚拟员工 ${input.workerId}
     cmds:
       - task: stop
       - task: start
@@ -86,7 +86,7 @@ tasks:
         {{if eq .OS "Windows_NT"}}curl.exe{{else}}curl{{end}} -s {{.STATUS_URL}}
 
   logs:
-    desc: 跟踪数字员工 ${input.workerId} 日志
+    desc: 跟踪虚拟员工 ${input.workerId} 日志
     cmds:
       - >-
         {{if eq .OS "Windows_NT"}}pwsh -NoProfile -Command "if (Test-Path '{{.LOG}}') { Get-Content '{{.LOG}}' -Wait -Tail 50 } else { 'no log yet' }"{{else}}tail -n 50 -f {{.LOG}}{{end}}
@@ -96,7 +96,7 @@ tasks:
 function buildReadme(input: AgentRuntimePackageInput, hasToken: boolean): string {
   const configName = workerConfigFileName(input.workerId);
   const lines = [
-    `# 数字员工 ${input.workerId} 运行包`,
+    `# 虚拟员工 ${input.workerId} 运行包`,
     "",
     "## 启动",
     "",
@@ -125,9 +125,9 @@ function buildReadme(input: AgentRuntimePackageInput, hasToken: boolean): string
     "## 说明",
     "",
     `- 控制面地址：${input.controlUrl}`,
-    "- 项目范围、默认模型与能力角色（viewer / committer）统一在控制台「Agent 注册」里维护，worker 本地不再需要配置这些字段。",
-    "- 该 worker token 只应写入本机 `.env` 或环境变量；如泄露请在控制台 Agent 页面轮换。",
-    "- 平台未给该 worker 配置负责项目时，默认参与所有项目；可在「Agent 注册」里编辑负责项目。",
+    "- 项目范围、默认模型与能力角色（viewer / committer）统一在控制台「虚拟员工」页面维护，运行节点本地不再需要配置这些字段。",
+    "- 该 Agent Token 只应写入本机 `.env` 或环境变量；如泄露请在控制台虚拟员工页面轮换。",
+    "- 平台未给该虚拟员工配置负责项目时，默认参与所有项目；可在「虚拟员工」页面编辑负责项目。",
     "",
   ];
   return `${lines.join("\n")}`;

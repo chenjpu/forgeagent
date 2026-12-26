@@ -12,11 +12,11 @@ tests: [internal/settings/settings_test.go, internal/gitea/gitea_test.go, intern
 
 # 13. Agent 集中配置、能力角色与 Gitea 权限交集
 
-**In short:** 数字员工的负责项目、默认模型与能力角色统一在 `AgentService`（Agent 创建/编辑）维护；worker 本地不再配置这些字段；角色映射到现有 `tool_profile`/`permissions`/`publish`，并在保存时校验项目 bot token 的 Gitea 实际权限，同一项目上的 worker 角色必须一致。
+**In short:** 虚拟员工的负责项目、默认模型与能力角色统一在 `AgentService`（Agent 创建/编辑）维护；worker 本地不再配置这些字段；角色映射到现有 `tool_profile`/`permissions`/`publish`，并在保存时校验项目 bot token 的 Gitea 实际权限，同一项目上的 worker 角色必须一致。
 
 ## Decision
 
-背景：阶段 A 引入了 Agent 注册表与一次性 token，但负责项目与默认模型仍在平台配置文档的 `workers` map（总览页编辑），角色能力也尚未建模。为了让“数字员工”成为唯一的配置实体，并避免 worker 本地配置与平台配置漂移，需要把行为配置收敛到 Agent，同时保证能力角色不是展示标签。
+背景：阶段 A 引入了 Agent 注册表与一次性 token，但负责项目与默认模型仍在平台配置文档的 `workers` map（总览页编辑），角色能力也尚未建模。为了让“虚拟员工”成为唯一的配置实体，并避免 worker 本地配置与平台配置漂移，需要把行为配置收敛到 Agent，同时保证能力角色不是展示标签。
 
 - **Agent 为唯一维护入口**：新增 proto `AgentSettings{projects, model, role}`，`Agent.settings = 10`、`CreateAgentRequest.settings = 3`，并新增 `UpdateAgent` RPC。Agent 创建/编辑时校验项目 ID 存在，并将规范化后的设置投影到平台配置 `Document.Workers[worker_id]` 供 worker 通过 `WatchPlatformConfig` 热加载；`DeleteAgent` 同步移除该投影。worker.json 只保留机器级信息（`control_url`、`worker_id`、token env、OpenCode/工作区/重试等），不再需要维护项目/模型/角色；总览页移除 Worker 配置编辑入口，仅展示当前配置。
 - **能力角色**：首期 `viewer`（只读、不发布）与 `committer`（可 edit 并发布分支/PR，永不自动合并）；`editor` 在常量和 proto 语义中预留，但当前配置校验会拒绝。空角色默认 `viewer`（最小权限），禁用/重启用会重新校验一致性。
