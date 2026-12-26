@@ -7,6 +7,7 @@ import { AsyncView } from "../components/AsyncView";
 import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { eventClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
+import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import type { HookEvent } from "../gen/forgeagent/v1/delivery_pb";
 
 function statusColor(status: string): string {
@@ -25,6 +26,7 @@ export function DeliveriesPage() {
   const events = useQuery({
     queryKey: ["events"],
     queryFn: () => eventClient.listEvents({ limit: 200 }),
+    ...pollQuery(POLL_FAST_MS),
   });
   const replay = useMutation({
     mutationFn: (ev: HookEvent) =>

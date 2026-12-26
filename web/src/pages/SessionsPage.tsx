@@ -7,6 +7,7 @@ import { AsyncView } from "../components/AsyncView";
 import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { stateClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
+import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import type { Pending, Resource } from "../gen/forgeagent/v1/runtime_pb";
 
 export function SessionsPage() {
@@ -19,6 +20,7 @@ export function SessionsPage() {
   const state = useQuery({
     queryKey: ["state"],
     queryFn: () => stateClient.getState({}),
+    ...pollQuery(POLL_FAST_MS),
   });
   const resetSession = useMutation({
     mutationFn: (key: string) => stateClient.resetSession({ key }),

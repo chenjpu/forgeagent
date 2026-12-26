@@ -19,6 +19,7 @@ import { buildWorkerRegistrationConfig } from "../lib/agentConfig";
 import { agentPackageFileName, buildAgentPackageZip } from "../lib/agentPackage";
 import { agentClient, projectClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
+import { POLL_SLOW_MS, pollQuery } from "../lib/polling";
 
 interface AgentFormValues {
   worker_id: string;
@@ -45,10 +46,12 @@ export function AgentsPage() {
   const agents = useQuery({
     queryKey: ["agents"],
     queryFn: () => agentClient.listAgents({}),
+    ...pollQuery(POLL_SLOW_MS),
   });
   const projects = useQuery({
     queryKey: ["projects"],
     queryFn: () => projectClient.listProjects({}),
+    ...pollQuery(POLL_SLOW_MS),
   });
 
   const roleText = (role: string) => {

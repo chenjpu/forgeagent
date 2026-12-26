@@ -5,6 +5,7 @@ import { MeResponseSchema, type MeResponse } from "../../gen/forgeagent/v1/auth_
 import { authClient, systemClient } from "../../lib/clients";
 import { clearToken, hasToken, setToken } from "../../lib/auth";
 import { isUnauthenticated } from "../../lib/errors";
+import { POLL_FAST_MS, pollQuery } from "../../lib/polling";
 
 export const overviewQueryKey = ["system", "overview"] as const;
 export const authQueryKey = ["auth", "me"] as const;
@@ -16,6 +17,7 @@ export function useOverview(options?: { enabled?: boolean }) {
     queryFn: () => systemClient.getOverview({}),
     retry: false,
     enabled: options?.enabled ?? true,
+    ...pollQuery(POLL_FAST_MS),
   });
 }
 

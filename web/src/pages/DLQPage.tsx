@@ -7,6 +7,7 @@ import { AsyncView } from "../components/AsyncView";
 import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { dlqClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
+import { POLL_MEDIUM_MS, pollQuery } from "../lib/polling";
 import type { DLQRecord } from "../gen/forgeagent/v1/delivery_pb";
 
 export function DLQPage() {
@@ -19,6 +20,7 @@ export function DLQPage() {
   const dlq = useQuery({
     queryKey: ["dlq"],
     queryFn: () => dlqClient.listDLQ({ limit: 200 }),
+    ...pollQuery(POLL_MEDIUM_MS),
   });
 
   const invalidate = async () => {

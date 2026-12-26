@@ -9,6 +9,7 @@ import { AsyncView } from "../components/AsyncView";
 import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { projectClient, webhookClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
+import { POLL_SLOW_MS, pollQuery } from "../lib/polling";
 import {
   PermissionRuleSchema,
   ProjectSchema,
@@ -112,6 +113,7 @@ export function ProjectsPage() {
   const projects = useQuery({
     queryKey: ["projects"],
     queryFn: () => projectClient.listProjects({}),
+    ...pollQuery(POLL_SLOW_MS),
   });
 
   const invalidate = async () => {

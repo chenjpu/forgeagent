@@ -19,6 +19,7 @@ import { AsyncView } from "../components/AsyncView";
 import { overviewQueryKey, useMe, useOverview } from "../features/auth/hooks";
 import { workerClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
+import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import type { Worker } from "../gen/forgeagent/v1/runtime_pb";
 
 export function OverviewPage() {
@@ -32,6 +33,7 @@ export function OverviewPage() {
   const workers = useQuery({
     queryKey: ["workers"],
     queryFn: () => workerClient.listWorkers({}),
+    ...pollQuery(POLL_FAST_MS),
   });
   const deleteWorker = useMutation({
     mutationFn: (id: string) => workerClient.deleteWorker({ id }),

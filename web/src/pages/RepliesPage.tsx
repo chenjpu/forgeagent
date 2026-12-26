@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
 import { replyClient } from "../lib/clients";
+import { POLL_MEDIUM_MS, pollQuery } from "../lib/polling";
 import type { Reply } from "../gen/forgeagent/v1/runtime_pb";
 
 export function RepliesPage() {
@@ -12,6 +13,7 @@ export function RepliesPage() {
   const replies = useQuery({
     queryKey: ["replies"],
     queryFn: () => replyClient.listReplies({ limit: 100 }),
+    ...pollQuery(POLL_MEDIUM_MS),
   });
 
   return (
