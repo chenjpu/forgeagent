@@ -110,6 +110,29 @@ func TestStoreUsersAgentsAndSnapshotsSQLite(t *testing.T) {
 	if err != nil || len(audits) != 1 || audits[0].Action != "update_project" {
 		t.Fatalf("ListAudit = %+v err=%v", audits, err)
 	}
+	// QueryAudit filters by exact actor/action and returns newest first.
+	if err := st.AddAudit(AuditRecord{Actor: "alice", Action: "user.create", Resource: "user:bob"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddAudit(AuditRecord{Actor: "alice", Action: "agent.update", Resource: "agent:0001"}); err != nil {
+		t.Fatal(err)
+	}
+	byActor, err := st.QueryAudit(AuditFilter{Actor: "alice"}, 10)
+	if err != nil || len(byActor) != 2 || byActor[0].Action != "agent.update" || byActor[1].Action != "user.create" {
+		t.Fatalf("QueryAudit actor = %+v err=%v", byActor, err)
+	}
+	byAction, err := st.QueryAudit(AuditFilter{Action: "user.create"}, 10)
+	if err != nil || len(byAction) != 1 || byAction[0].Actor != "alice" || byAction[0].Resource != "user:bob" {
+		t.Fatalf("QueryAudit action = %+v err=%v", byAction, err)
+	}
+	limited, err := st.QueryAudit(AuditFilter{Actor: "alice"}, 1)
+	if err != nil || len(limited) != 1 || limited[0].Action != "agent.update" {
+		t.Fatalf("QueryAudit limit = %+v err=%v", limited, err)
+	}
+	none, err := st.QueryAudit(AuditFilter{Actor: "nobody"}, 10)
+	if err != nil || len(none) != 0 {
+		t.Fatalf("QueryAudit missing = %+v err=%v", none, err)
+	}
 	if err := st.AddUsage(UsageRecord{Project: "demo", WorkerID: "0001", Delivery: "d-1", SessionID: "s-1", Model: "m/x", InputTokens: 10, OutputTokens: 20, DurationMS: 100}); err != nil {
 		t.Fatal(err)
 	}
@@ -120,6 +143,92 @@ func TestStoreUsersAgentsAndSnapshotsSQLite(t *testing.T) {
 	usage, err := st.ListUsage(10)
 	if err != nil || len(usage) != 1 || usage[0].OutputTokens != 25 || usage[0].Model != "m/x" || usage[0].DurationMS != 150 {
 		t.Fatalf("ListUsage = %+v err=%v", usage, err)
+	}
+	// QueryUsage filters rows and aggregates totals over the whole match.
+	if err := st.AddUsage(UsageRecord{Project: "demo", WorkerID: "0002", Delivery: "d-2", InputTokens: 5, OutputTokens: 7, DurationMS: 100}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddUsage(UsageRecord{Project: "other", WorkerID: "0001", Delivery: "d-3", InputTokens: 8, OutputTokens: 9, DurationMS: 50}); err != nil {
+		t.Fatal(err)
+	}
+	rows, totals, err := st.QueryUsage(UsageFilter{Project: "demo"}, 1)
+	if err != nil || len(rows) != 1 || rows[0].Delivery != "d-2" ||
+		totals.Records != 2 || totals.InputTokens != 17 || totals.OutputTokens != 32 || totals.DurationMS != 250 {
+		t.Fatalf("QueryUsage project = %+v totals=%+v err=%v", rows, totals, err)
+	}
+	rows, totals, err = st.QueryUsage(UsageFilter{WorkerID: "0001"}, 10)
+	if err != nil || len(rows) != 2 || rows[0].Delivery != "d-3" || rows[1].Delivery != "d-1" ||
+		totals.Records != 2 || totals.InputTokens != 20 || totals.OutputTokens != 34 || totals.DurationMS != 200 {
+		t.Fatalf("QueryUsage worker = %+v totals=%+v err=%v", rows, totals, err)
+	}
+	rows, totals, err = st.QueryUsage(UsageFilter{}, 10)
+	if err != nil || len(rows) != 3 || totals.Records != 3 || totals.InputTokens != 25 || totals.OutputTokens != 41 || totals.DurationMS != 300 {
+		t.Fatalf("QueryUsage all = %+v totals=%+v err=%v", rows, totals, err)
+	}
+	rows, totals, err = st.QueryUsage(UsageFilter{Project: "missing"}, 10)
+	if err != nil || len(rows) != 0 || totals.Records != 0 || totals.InputTokens != 0 {
+		t.Fatalf("QueryUsage missing = %+v totals=%+v err=%v", rows, totals, err)
+	}
+}
+
+func TestStoreSyncPlatformConfigSQLite(t *testing.T) {
+	st := openTestSQLite(t)
+	doc := settings.Document{
+		Revision: 5,
+		Projects: []settings.Project{{
+			ID: "demo", Name: "Demo", Provider: "gitea", GiteaURL: "https://git.example", Repo: "o/r",
+			BotUsername: "bot", Agent: "general", Workdir: "work", ToolProfile: "read_only", Model: "p/m",
+			Token: "operator-secret", BotToken: "bot-secret", WebhookSecret: "hook-secret", Paused: true,
+			Permissions: []settings.PermissionRule{{Action: "read", Resource: "*", Effect: "allow"}},
+			Publish:     settings.PublishConfig{Enabled: true, BaseBranch: "main", BranchPrefix: "fa/"},
+			Guardrails:  &settings.GuardrailsConfig{MaxConcurrentTurns: 1},
+			Triggers:    settings.Triggers{MentionNames: []string{"@agent"}, Labels: []string{"ai"}},
+		}},
+		Workers: map[string]settings.WorkerSettings{
+			"0001": {Projects: []string{"demo"}, Model: "p/m", Role: "committer", Guardrails: &settings.GuardrailsConfig{MaxTriggersPerDay: 100}},
+		},
+	}
+	if err := st.SyncPlatformConfig(doc); err != nil {
+		t.Fatalf("SyncPlatformConfig: %v", err)
+	}
+	projects, err := st.ListProjectConfigs()
+	if err != nil || len(projects) != 1 {
+		t.Fatalf("ListProjectConfigs = %+v err=%v", projects, err)
+	}
+	p := projects[0]
+	if p.ProjectID != "demo" || p.Name != "Demo" || p.Provider != "gitea" || p.Repo != "o/r" || p.Paused != true ||
+		p.Revision != 5 || !p.TokenSet || !p.BotTokenSet || !p.WebhookSecretSet || p.Model != "p/m" ||
+		!strings.Contains(p.TriggersJSON, "@agent") || !strings.Contains(p.PermissionsJSON, "read") ||
+		!strings.Contains(p.PublishJSON, `"enabled":true`) || !strings.Contains(p.GuardrailsJSON, `"max_concurrent_turns":1`) {
+		t.Fatalf("project config row = %+v", p)
+	}
+	if rendered := fmt.Sprintf("%+v", p); strings.Contains(rendered, "operator-secret") || strings.Contains(rendered, "bot-secret") || strings.Contains(rendered, "hook-secret") {
+		t.Fatalf("project config row leaked secret: %+v", p)
+	}
+	agents, err := st.ListAgentConfigs()
+	if err != nil || len(agents) != 1 {
+		t.Fatalf("ListAgentConfigs = %+v err=%v", agents, err)
+	}
+	a := agents[0]
+	if a.WorkerID != "0001" || a.Revision != 5 || a.Model != "p/m" || a.Role != "committer" ||
+		!strings.Contains(a.ProjectsJSON, "demo") || !strings.Contains(a.GuardrailsJSON, `"max_triggers_per_day":100`) {
+		t.Fatalf("agent config row = %+v", a)
+	}
+	// A later sync replaces stale rows and removes deleted projects/agents.
+	doc.Revision = 6
+	doc.Projects[0].Name = "Renamed"
+	doc.Projects[0].Paused = false
+	doc.Projects[0].BotToken = ""
+	doc.Workers = nil
+	if err := st.SyncPlatformConfig(doc); err != nil {
+		t.Fatalf("SyncPlatformConfig second: %v", err)
+	}
+	projects, _ = st.ListProjectConfigs()
+	if len(projects) != 1 || projects[0].Name != "Renamed" || projects[0].Paused || projects[0].BotTokenSet || projects[0].Revision != 6 {
+		t.Fatalf("updated project configs = %+v", projects)
+	}
+	if agents, err := st.ListAgentConfigs(); err != nil || len(agents) != 0 {
+		t.Fatalf("agent configs after clear = %+v err=%v", agents, err)
 	}
 }
 
@@ -251,6 +360,14 @@ func TestStorePostgresOptional(t *testing.T) {
 	if err := st.AddAudit(AuditRecord{Actor: "test", Action: "pg_integration", Resource: workerID}); err != nil {
 		t.Fatalf("AddAudit: %v", err)
 	}
+	pgAction := "pg_integration_" + suffix
+	if err := st.AddAudit(AuditRecord{Actor: "pg-actor-" + suffix, Action: pgAction, Resource: workerID}); err != nil {
+		t.Fatalf("AddAudit filtered: %v", err)
+	}
+	pgAudits, err := st.QueryAudit(AuditFilter{Actor: "pg-actor-" + suffix, Action: pgAction}, 10)
+	if err != nil || len(pgAudits) != 1 || pgAudits[0].Action != pgAction || pgAudits[0].Resource != workerID {
+		t.Fatalf("QueryAudit = %+v err=%v", pgAudits, err)
+	}
 	if err := st.AddUsage(UsageRecord{Project: "pg", WorkerID: workerID, Delivery: suffix, Model: "m/pg", InputTokens: 1}); err != nil {
 		t.Fatalf("AddUsage: %v", err)
 	}
@@ -272,6 +389,52 @@ func TestStorePostgresOptional(t *testing.T) {
 	}
 	if !foundUsage {
 		t.Fatal("usage row not found")
+	}
+	if err := st.AddUsage(UsageRecord{Project: "pg-filter", WorkerID: workerID, Delivery: suffix + "-b", InputTokens: 5, OutputTokens: 7, DurationMS: 9}); err != nil {
+		t.Fatalf("AddUsage filtered: %v", err)
+	}
+	pgRows, pgTotals, err := st.QueryUsage(UsageFilter{Project: "pg-filter", WorkerID: workerID}, 10)
+	if err != nil || len(pgRows) != 1 || pgRows[0].Delivery != suffix+"-b" ||
+		pgTotals.Records != 1 || pgTotals.InputTokens != 5 || pgTotals.OutputTokens != 7 || pgTotals.DurationMS != 9 {
+		t.Fatalf("QueryUsage = %+v totals=%+v err=%v", pgRows, pgTotals, err)
+	}
+	projectID := "pg-project-" + suffix
+	cfgDoc := settings.Document{
+		Revision: 9001,
+		Projects: []settings.Project{{ID: projectID, GiteaURL: "https://git.example", Repo: "o/r", Token: "pg-secret"}},
+		Workers:  map[string]settings.WorkerSettings{workerID: {Projects: []string{projectID}, Role: "viewer"}},
+	}
+	if err := st.SyncPlatformConfig(cfgDoc); err != nil {
+		t.Fatalf("SyncPlatformConfig: %v", err)
+	}
+	projects, err := st.ListProjectConfigs()
+	if err != nil || len(projects) != 1 || projects[0].ProjectID != projectID || !projects[0].TokenSet || projects[0].Revision != 9001 {
+		t.Fatalf("ListProjectConfigs = %+v err=%v", projects, err)
+	}
+	agents, err := st.ListAgentConfigs()
+	if err != nil || len(agents) != 1 || agents[0].WorkerID != workerID || agents[0].Role != "viewer" {
+		t.Fatalf("ListAgentConfigs = %+v err=%v", agents, err)
+	}
+	snap, err := st.SavePlatformSnapshot(settings.Document{
+		UpdatedAt: "2026-12-25T00:00:00Z",
+		Projects:  []settings.Project{{ID: projectID, Name: "PG", Token: "pg-secret"}},
+		Workers:   map[string]settings.WorkerSettings{workerID: {Projects: []string{projectID}, Role: "viewer"}},
+	})
+	if err != nil || snap.Revision <= 0 {
+		t.Fatalf("SavePlatformSnapshot = %+v err=%v", snap, err)
+	}
+	pgRevs, err := st.ListPlatformRevisions(50)
+	if err != nil {
+		t.Fatalf("ListPlatformRevisions: %v", err)
+	}
+	foundRev := false
+	for _, r := range pgRevs {
+		if r.Revision == snap.Revision {
+			foundRev = true
+		}
+	}
+	if !foundRev {
+		t.Fatalf("ListPlatformRevisions missing revision %d: %+v", snap.Revision, pgRevs)
 	}
 }
 

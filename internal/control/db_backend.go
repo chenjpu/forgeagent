@@ -1,8 +1,11 @@
 package control
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/chenjpu/forgeagent/internal/database"
@@ -83,6 +86,26 @@ func (b *DBBackend) MigrateFromKV() error {
 			b.log("control: migrated platform config revision %d from NATS KV to DB", doc.Revision)
 		}
 	}
+	// Backfill normalized project/agent config projections from the latest DB
+	// snapshot (covers upgrades from phase-1 snapshot-only databases).
+	if doc, found, err := b.db.LatestPlatformConfig(); err != nil {
+		return err
+	} else if found {
+		projects, err := b.db.ListProjectConfigs()
+		if err != nil {
+			return err
+		}
+		agents, err := b.db.ListAgentConfigs()
+		if err != nil {
+			return err
+		}
+		if len(projects) == 0 && len(agents) == 0 && (len(doc.Projects) > 0 || len(doc.Workers) > 0) {
+			if err := b.db.SyncPlatformConfig(doc); err != nil {
+				return fmt.Errorf("backfill normalized platform config: %w", err)
+			}
+			b.log("control: backfilled normalized project/agent config from platform revision %d", doc.Revision)
+		}
+	}
 	// Sessions migrate once when the DB has none. KV sessions are purged after
 	// migration so a logged-out session cannot be resurrected on a later boot.
 	if count, err := b.db.CountSessions(); err != nil {
@@ -132,6 +155,8 @@ func (b *DBBackend) LoadPlatformConfig() (settings.Document, bool, error) {
 	if kvFound && (!dbFound || kvDoc.Revision > dbDoc.Revision) {
 		if _, err := b.db.SavePlatformSnapshot(kvDoc); err != nil {
 			b.log("control: backfill platform config snapshot failed: %v", err)
+		} else if err := b.db.SyncPlatformConfig(kvDoc); err != nil {
+			b.log("control: sync normalized platform config failed: %v", err)
 		}
 		return kvDoc, true, nil
 	}
@@ -150,6 +175,10 @@ func (b *DBBackend) SavePlatformConfig(doc settings.Document) (settings.Document
 		// duplicate as already-persisted.
 		b.log("control: persist platform snapshot revision %d failed: %v", saved.Revision, err)
 		return saved, fmt.Errorf("persist platform config snapshot: %w", err)
+	}
+	if err := b.db.SyncPlatformConfig(saved); err != nil {
+		b.log("control: sync normalized platform config revision %d failed: %v", saved.Revision, err)
+		return saved, fmt.Errorf("sync normalized platform config: %w", err)
 	}
 	return saved, nil
 }
@@ -233,6 +262,80 @@ func (b *DBBackend) AddAudit(actor, action, resource, detail string) error {
 	})
 }
 
+// QueryConfigRevisions returns sanitized metadata for the newest platform
+// configuration snapshots. Secret values stay in the stored snapshot and are
+// exposed only as per-project *_set flags.
+func (b *DBBackend) QueryConfigRevisions(limit int) ([]ConfigRevisionRow, error) {
+	rows, err := b.db.ListPlatformRevisions(limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ConfigRevisionRow, 0, len(rows))
+	for _, row := range rows {
+		var doc settings.Document
+		if strings.TrimSpace(row.Document) != "" {
+			if err := json.Unmarshal([]byte(row.Document), &doc); err != nil {
+				return nil, fmt.Errorf("decode platform config revision %d: %w", row.Revision, err)
+			}
+		}
+		updatedAt := strings.TrimSpace(doc.UpdatedAt)
+		if updatedAt == "" {
+			fallback := row.UpdatedAt
+			if fallback.IsZero() {
+				fallback = row.CreatedAt
+			}
+			if !fallback.IsZero() {
+				updatedAt = fallback.UTC().Format(time.RFC3339)
+			}
+		}
+		rev := ConfigRevisionRow{
+			Revision:  row.Revision,
+			UpdatedAt: updatedAt,
+			Projects:  make([]ConfigRevisionProject, 0, len(doc.Projects)),
+		}
+		for _, p := range doc.Projects {
+			rev.Projects = append(rev.Projects, ConfigRevisionProject{
+				ID: p.ID, Name: p.Name, Repo: p.Repo, BotUsername: p.BotUsername,
+				Agent: p.Agent, Model: p.Model, Paused: p.Paused,
+				TokenSet: p.Token != "", BotTokenSet: p.BotToken != "", WebhookSecretSet: p.WebhookSecret != "",
+			})
+		}
+		workerIDs := make([]string, 0, len(doc.Workers))
+		for id := range doc.Workers {
+			workerIDs = append(workerIDs, id)
+		}
+		sort.Strings(workerIDs)
+		rev.Workers = make([]ConfigRevisionWorker, 0, len(workerIDs))
+		for _, id := range workerIDs {
+			ws := doc.Workers[id]
+			rev.Workers = append(rev.Workers, ConfigRevisionWorker{
+				WorkerID: id, Model: ws.Model, Role: ws.Role,
+				Projects: append([]string(nil), ws.Projects...),
+			})
+		}
+		out = append(out, rev)
+	}
+	return out, nil
+}
+
+// QueryAudit returns persisted audit rows newest first matching filter.
+func (b *DBBackend) QueryAudit(filter AuditQuery, limit int) ([]AuditRow, error) {
+	rows, err := b.db.QueryAudit(database.AuditFilter{
+		Actor: filter.Actor, Action: filter.Action,
+	}, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AuditRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, AuditRow{
+			Time: r.CreatedAt.UTC().Format(time.RFC3339), Actor: r.Actor,
+			Action: r.Action, Resource: r.Resource, Detail: r.Detail,
+		})
+	}
+	return out, nil
+}
+
 // RecordUsage persists a worker-reported per-turn usage record.
 func (b *DBBackend) RecordUsage(entry UsageEntry) error {
 	return b.db.AddUsage(database.UsageRecord{
@@ -240,6 +343,29 @@ func (b *DBBackend) RecordUsage(entry UsageEntry) error {
 		SessionID: entry.SessionID, Model: entry.Model,
 		InputTokens: entry.InputTokens, OutputTokens: entry.OutputTokens, DurationMS: entry.DurationMS,
 	})
+}
+
+// QueryUsage returns persisted usage rows and totals matching filter.
+func (b *DBBackend) QueryUsage(filter UsageQuery, limit int) ([]UsageRow, UsageSummary, error) {
+	rows, totals, err := b.db.QueryUsage(database.UsageFilter{
+		Project: filter.Project, WorkerID: filter.WorkerID,
+	}, limit)
+	if err != nil {
+		return nil, UsageSummary{}, err
+	}
+	out := make([]UsageRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, UsageRow{
+			Time: r.CreatedAt.UTC().Format(time.RFC3339), Project: r.Project,
+			WorkerID: r.WorkerID, Delivery: r.Delivery, SessionID: r.SessionID,
+			Model: r.Model, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
+			DurationMS: r.DurationMS,
+		})
+	}
+	return out, UsageSummary{
+		Records: totals.Records, InputTokens: totals.InputTokens,
+		OutputTokens: totals.OutputTokens, DurationMS: totals.DurationMS,
+	}, nil
 }
 
 // DLQBackend delegation.

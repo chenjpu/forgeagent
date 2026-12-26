@@ -104,6 +104,12 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, out any) error {
 	return nil
 }
 
+// spaRoutes are the client-side routes of the React console. They are public
+// SPA entry points (the app authenticates through Connect bearer tokens) and
+// are also served by the static index.html when control.web_dir is set.
+// Keep in sync with web/src/router.tsx.
+var spaRoutes = []string{"/login", "/projects", "/deliveries", "/sessions", "/replies", "/usage", "/audit", "/revisions", "/dlq", "/users", "/agents"}
+
 // Handler returns the authenticated HTTP handler (UI + Connect + legacy REST).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -145,6 +151,9 @@ func (s *Server) Handler() http.Handler {
 	forgeagentv1connect.RegisterAuthServiceHandler(connectServer, connectSvc)
 	forgeagentv1connect.RegisterUserServiceHandler(connectServer, connectSvc)
 	forgeagentv1connect.RegisterAgentServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterUsageServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterAuditServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterConfigServiceHandler(connectServer, connectSvc)
 	connecthttp.Mount(mux, connectServer)
 
 	// Optional React static SPA hosting: when web_dir points at the Vite build
@@ -152,7 +161,7 @@ func (s *Server) Handler() http.Handler {
 	// In production Nginx/object storage can serve the same dist externally.
 	if s.cfg.WebDir != "" {
 		mux.Handle("GET /assets/", http.FileServer(http.Dir(s.cfg.WebDir)))
-		for _, route := range []string{"/login", "/projects", "/deliveries", "/sessions", "/replies", "/dlq", "/users", "/agents"} {
+		for _, route := range spaRoutes {
 			mux.HandleFunc("GET "+route, s.handleUI)
 		}
 	}
@@ -193,7 +202,7 @@ func (s *Server) isPublicSPA(path string) bool {
 	if path == "/" || strings.HasPrefix(path, "/assets/") {
 		return true
 	}
-	for _, route := range []string{"/login", "/projects", "/deliveries", "/sessions", "/replies", "/dlq", "/users", "/agents"} {
+	for _, route := range spaRoutes {
 		if path == route {
 			return true
 		}

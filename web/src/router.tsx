@@ -26,6 +26,17 @@ const RepliesPage = lazy(() =>
 const DLQPage = lazy(() =>
   import("./pages/DLQPage").then((module) => ({ default: module.DLQPage })),
 );
+const UsagePage = lazy(() =>
+  import("./pages/UsagePage").then((module) => ({ default: module.UsagePage })),
+);
+const AuditPage = lazy(() =>
+  import("./pages/AuditPage").then((module) => ({ default: module.AuditPage })),
+);
+const ConfigRevisionsPage = lazy(() =>
+  import("./pages/ConfigRevisionsPage").then((module) => ({
+    default: module.ConfigRevisionsPage,
+  })),
+);
 const UsersPage = lazy(() =>
   import("./pages/UsersPage").then((module) => ({ default: module.UsersPage })),
 );
@@ -50,6 +61,9 @@ export const router = createBrowserRouter([
           { path: "/deliveries", element: lazyNode(<DeliveriesPage />) },
           { path: "/sessions", element: lazyNode(<SessionsPage />) },
           { path: "/replies", element: lazyNode(<RepliesPage />) },
+          { path: "/usage", element: lazyNode(<UsagePage />) },
+          { path: "/audit", element: lazyNode(<AuditPage />) },
+          { path: "/revisions", element: lazyNode(<ConfigRevisionsPage />) },
           { path: "/dlq", element: lazyNode(<DLQPage />) },
           { path: "/agents", element: lazyNode(<AgentsPage />) },
           { path: "/users", element: lazyNode(<UsersPage />) },

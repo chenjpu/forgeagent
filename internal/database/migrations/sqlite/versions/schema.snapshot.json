@@ -1,8 +1,64 @@
 {
   "format": 1,
   "dialect": "sqlite",
-  "latest": "0003_add_usage_model",
+  "latest": "0004_add_config_tables",
   "tables": [
+    {
+      "name": "agent_configs",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "datetime"
+        },
+        {
+          "name": "updated_at",
+          "type": "datetime"
+        },
+        {
+          "name": "worker_id",
+          "type": "text"
+        },
+        {
+          "name": "revision",
+          "type": "integer"
+        },
+        {
+          "name": "projects_json",
+          "type": "text"
+        },
+        {
+          "name": "model",
+          "type": "text"
+        },
+        {
+          "name": "role",
+          "type": "text"
+        },
+        {
+          "name": "guardrails_json",
+          "type": "text"
+        }
+      ],
+      "primaryKey": {
+        "name": "agent_configs_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "uniques": [
+        {
+          "name": "agent_configs_worker_id_key",
+          "columns": [
+            "worker_id"
+          ]
+        }
+      ]
+    },
     {
       "name": "agent_records",
       "columns": [
@@ -142,6 +198,114 @@
           "name": "platform_revisions_revision_key",
           "columns": [
             "revision"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "project_configs",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "datetime"
+        },
+        {
+          "name": "updated_at",
+          "type": "datetime"
+        },
+        {
+          "name": "project_id",
+          "type": "text"
+        },
+        {
+          "name": "revision",
+          "type": "integer"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "provider",
+          "type": "text"
+        },
+        {
+          "name": "gitea_url",
+          "type": "text"
+        },
+        {
+          "name": "repo",
+          "type": "text"
+        },
+        {
+          "name": "bot_username",
+          "type": "text"
+        },
+        {
+          "name": "agent",
+          "type": "text"
+        },
+        {
+          "name": "workdir",
+          "type": "text"
+        },
+        {
+          "name": "tool_profile",
+          "type": "text"
+        },
+        {
+          "name": "model",
+          "type": "text"
+        },
+        {
+          "name": "paused",
+          "type": "boolean"
+        },
+        {
+          "name": "token_set",
+          "type": "boolean"
+        },
+        {
+          "name": "bot_token_set",
+          "type": "boolean"
+        },
+        {
+          "name": "webhook_secret_set",
+          "type": "boolean"
+        },
+        {
+          "name": "triggers_json",
+          "type": "text"
+        },
+        {
+          "name": "permissions_json",
+          "type": "text"
+        },
+        {
+          "name": "publish_json",
+          "type": "text"
+        },
+        {
+          "name": "guardrails_json",
+          "type": "text"
+        }
+      ],
+      "primaryKey": {
+        "name": "project_configs_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "uniques": [
+        {
+          "name": "project_configs_project_id_key",
+          "columns": [
+            "project_id"
           ]
         }
       ]

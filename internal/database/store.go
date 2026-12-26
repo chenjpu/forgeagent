@@ -479,6 +479,136 @@ func (s *Store) SavePlatformSnapshot(doc settings.Document) (settings.Document, 
 	return doc, errors.New("save platform snapshot: too much revision contention")
 }
 
+func encodeJSONField(v any) (string, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+// SyncPlatformConfig replaces the normalized project_configs/agent_configs
+// projections with the given platform document in one transaction. Secrets
+// are not duplicated into the normalized rows; only *_set flags are stored.
+func (s *Store) SyncPlatformConfig(doc settings.Document) error {
+	ctx := context.Background()
+	return s.db.Tx[AppDB](ctx, func(tx *AppDB) error {
+		now := s.now()
+		existingProjects, err := tx.ProjectConfigs.All(ctx)
+		if err != nil {
+			return fmt.Errorf("list project configs: %w", err)
+		}
+		for _, row := range existingProjects {
+			if err := tx.ProjectConfigs.DeleteByID(ctx, row.ID); err != nil {
+				return fmt.Errorf("clear project config %s: %w", row.ProjectID, err)
+			}
+		}
+		for i := range doc.Projects {
+			p := &doc.Projects[i]
+			id := strings.TrimSpace(p.ID)
+			if id == "" {
+				continue
+			}
+			triggersJSON, err := encodeJSONField(p.Triggers)
+			if err != nil {
+				return fmt.Errorf("encode project %s triggers: %w", id, err)
+			}
+			permissionsJSON, err := encodeJSONField(p.Permissions)
+			if err != nil {
+				return fmt.Errorf("encode project %s permissions: %w", id, err)
+			}
+			publishJSON, err := encodeJSONField(p.Publish)
+			if err != nil {
+				return fmt.Errorf("encode project %s publish: %w", id, err)
+			}
+			guardrailsJSON := ""
+			if p.Guardrails != nil {
+				guardrailsJSON, err = encodeJSONField(p.Guardrails)
+				if err != nil {
+					return fmt.Errorf("encode project %s guardrails: %w", id, err)
+				}
+			}
+			row := &ProjectConfig{
+				ProjectID: id, Revision: doc.Revision, Name: p.Name, Provider: p.Provider,
+				GiteaURL: p.GiteaURL, Repo: p.Repo, BotUsername: p.BotUsername, Agent: p.Agent,
+				Workdir: p.Workdir, ToolProfile: p.ToolProfile, Model: p.Model, Paused: p.Paused,
+				TokenSet: strings.TrimSpace(p.Token) != "", BotTokenSet: strings.TrimSpace(p.BotToken) != "",
+				WebhookSecretSet: strings.TrimSpace(p.WebhookSecret) != "",
+				TriggersJSON:     triggersJSON, PermissionsJSON: permissionsJSON,
+				PublishJSON: publishJSON, GuardrailsJSON: guardrailsJSON,
+			}
+			row.CreatedAt = now
+			row.UpdatedAt = now
+			if err := tx.ProjectConfigs.Insert(ctx, row); err != nil {
+				return fmt.Errorf("insert project config %s: %w", id, err)
+			}
+		}
+
+		existingAgents, err := tx.AgentConfigs.All(ctx)
+		if err != nil {
+			return fmt.Errorf("list agent configs: %w", err)
+		}
+		for _, row := range existingAgents {
+			if err := tx.AgentConfigs.DeleteByID(ctx, row.ID); err != nil {
+				return fmt.Errorf("clear agent config %s: %w", row.WorkerID, err)
+			}
+		}
+		for workerID, ws := range doc.Workers {
+			id := strings.TrimSpace(workerID)
+			if id == "" {
+				continue
+			}
+			projectsJSON, err := encodeJSONField(ws.Projects)
+			if err != nil {
+				return fmt.Errorf("encode agent %s projects: %w", id, err)
+			}
+			guardrailsJSON := ""
+			if ws.Guardrails != nil {
+				guardrailsJSON, err = encodeJSONField(ws.Guardrails)
+				if err != nil {
+					return fmt.Errorf("encode agent %s guardrails: %w", id, err)
+				}
+			}
+			row := &AgentConfig{
+				WorkerID: id, Revision: doc.Revision, ProjectsJSON: projectsJSON,
+				Model: ws.Model, Role: ws.Role, GuardrailsJSON: guardrailsJSON,
+			}
+			row.CreatedAt = now
+			row.UpdatedAt = now
+			if err := tx.AgentConfigs.Insert(ctx, row); err != nil {
+				return fmt.Errorf("insert agent config %s: %w", id, err)
+			}
+		}
+		return nil
+	})
+}
+
+// ListProjectConfigs returns normalized project configuration rows sorted by id.
+func (s *Store) ListProjectConfigs() ([]ProjectConfig, error) {
+	rows, err := s.db.ProjectConfigs.OrderBy(&ProjectConfigs.ProjectID).All(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("list project configs: %w", err)
+	}
+	out := make([]ProjectConfig, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, *row)
+	}
+	return out, nil
+}
+
+// ListAgentConfigs returns normalized agent settings rows sorted by worker id.
+func (s *Store) ListAgentConfigs() ([]AgentConfig, error) {
+	rows, err := s.db.AgentConfigs.OrderBy(&AgentConfigs.WorkerID).All(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("list agent configs: %w", err)
+	}
+	out := make([]AgentConfig, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, *row)
+	}
+	return out, nil
+}
+
 // ListPlatformRevisions returns revision history metadata newest first.
 func (s *Store) ListPlatformRevisions(limit int) ([]PlatformRevision, error) {
 	if limit <= 0 {
@@ -508,12 +638,31 @@ func (s *Store) AddAudit(a AuditRecord) error {
 }
 
 func (s *Store) ListAudit(limit int) ([]AuditRecord, error) {
+	rows, err := s.QueryAudit(AuditFilter{}, limit)
+	return rows, err
+}
+
+// QueryAudit returns audit rows newest first, optionally filtered by exact
+// actor and/or action.
+func (s *Store) QueryAudit(filter AuditFilter, limit int) ([]AuditRecord, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	rows, err := s.db.AuditRecords.OrderByDesc(&AuditRecords.ID).Limit(limit).All(context.Background())
+	ctx := context.Background()
+	var conds []ant.Cond
+	if actor := strings.TrimSpace(filter.Actor); actor != "" {
+		conds = append(conds, ant.Eq(&AuditRecords.Actor, actor))
+	}
+	if action := strings.TrimSpace(filter.Action); action != "" {
+		conds = append(conds, ant.Eq(&AuditRecords.Action, action))
+	}
+	q := s.db.AuditRecords.Query()
+	if len(conds) > 0 {
+		q = q.Where(conds...)
+	}
+	rows, err := q.OrderByDesc(&AuditRecords.ID).Limit(limit).All(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list audit records: %w", err)
 	}
 	out := make([]AuditRecord, 0, len(rows))
 	for _, r := range rows {
@@ -560,16 +709,49 @@ func (s *Store) AddUsage(u UsageRecord) error {
 }
 
 func (s *Store) ListUsage(limit int) ([]UsageRecord, error) {
+	rows, _, err := s.QueryUsage(UsageFilter{}, limit)
+	return rows, err
+}
+
+// QueryUsage returns usage rows newest first plus totals across every row
+// matching filter (not just the returned page).
+func (s *Store) QueryUsage(filter UsageFilter, limit int) ([]UsageRecord, UsageTotals, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	rows, err := s.db.UsageRecords.OrderByDesc(&UsageRecords.ID).Limit(limit).All(context.Background())
+	ctx := context.Background()
+	var conds []ant.Cond
+	if p := strings.TrimSpace(filter.Project); p != "" {
+		conds = append(conds, ant.Eq(&UsageRecords.Project, p))
+	}
+	if w := strings.TrimSpace(filter.WorkerID); w != "" {
+		conds = append(conds, ant.Eq(&UsageRecords.WorkerID, w))
+	}
+	q := s.db.UsageRecords.Query()
+	if len(conds) > 0 {
+		q = q.Where(conds...)
+	}
+	var totals UsageTotals
+	var err error
+	if totals.Records, err = q.Count(ctx); err != nil {
+		return nil, UsageTotals{}, fmt.Errorf("count usage records: %w", err)
+	}
+	if totals.InputTokens, err = ant.SumOf(ctx, q, &UsageRecords.InputTokens); err != nil {
+		return nil, UsageTotals{}, fmt.Errorf("sum usage input tokens: %w", err)
+	}
+	if totals.OutputTokens, err = ant.SumOf(ctx, q, &UsageRecords.OutputTokens); err != nil {
+		return nil, UsageTotals{}, fmt.Errorf("sum usage output tokens: %w", err)
+	}
+	if totals.DurationMS, err = ant.SumOf(ctx, q, &UsageRecords.DurationMS); err != nil {
+		return nil, UsageTotals{}, fmt.Errorf("sum usage duration: %w", err)
+	}
+	rows, err := q.OrderByDesc(&UsageRecords.ID).Limit(limit).All(ctx)
 	if err != nil {
-		return nil, err
+		return nil, UsageTotals{}, fmt.Errorf("list usage records: %w", err)
 	}
 	out := make([]UsageRecord, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, *r)
 	}
-	return out, nil
+	return out, totals, nil
 }

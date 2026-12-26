@@ -82,11 +82,105 @@ type UsageEntry struct {
 	DurationMS   int64
 }
 
+// UsageQueryBackend is the optional usage read surface. The relational backend
+// answers from usage_records; NATS-only deployments omit it and the console
+// reports available=false.
+type UsageQueryBackend interface {
+	QueryUsage(filter UsageQuery, limit int) ([]UsageRow, UsageSummary, error)
+}
+
+// UsageQuery narrows usage rows by project and/or worker.
+type UsageQuery struct {
+	Project  string
+	WorkerID string
+}
+
+// UsageRow is one usage record returned to the console.
+type UsageRow struct {
+	Time         string
+	Project      string
+	WorkerID     string
+	Delivery     string
+	SessionID    string
+	Model        string
+	InputTokens  int64
+	OutputTokens int64
+	DurationMS   int64
+}
+
+// UsageSummary aggregates every usage row matching a filter.
+type UsageSummary struct {
+	Records      int64
+	InputTokens  int64
+	OutputTokens int64
+	DurationMS   int64
+}
+
 // AuditBackend is the optional control-plane audit sink. The relational
 // backend persists audit rows; KV-only deployments skip audit recording while
 // keeping the rest of the control API unchanged.
 type AuditBackend interface {
 	AddAudit(actor, action, resource, detail string) error
+}
+
+// AuditQueryBackend is the optional audit read surface. The relational backend
+// answers from audit_records; NATS-only deployments omit it and the console
+// reports available=false.
+type AuditQueryBackend interface {
+	QueryAudit(filter AuditQuery, limit int) ([]AuditRow, error)
+}
+
+// AuditQuery narrows audit rows by actor and/or action.
+type AuditQuery struct {
+	Actor  string
+	Action string
+}
+
+// AuditRow is one audit record returned to the console.
+type AuditRow struct {
+	Time     string
+	Actor    string
+	Action   string
+	Resource string
+	Detail   string
+}
+
+// ConfigRevisionBackend is the optional platform configuration history read
+// surface. The relational backend answers from platform_revisions and strips
+// secret values; NATS-only deployments omit it and the console reports
+// available=false.
+type ConfigRevisionBackend interface {
+	QueryConfigRevisions(limit int) ([]ConfigRevisionRow, error)
+}
+
+// ConfigRevisionRow is one sanitized platform configuration snapshot summary.
+type ConfigRevisionRow struct {
+	Revision  int64
+	UpdatedAt string
+	Projects  []ConfigRevisionProject
+	Workers   []ConfigRevisionWorker
+}
+
+// ConfigRevisionProject summarizes one project without credential values.
+type ConfigRevisionProject struct {
+	ID               string
+	Name             string
+	Repo             string
+	BotUsername      string
+	Agent            string
+	Model            string
+	Paused           bool
+	TokenSet         bool
+	BotTokenSet      bool
+	WebhookSecretSet bool
+}
+
+// ConfigRevisionWorker summarizes one virtual employee inside a snapshot.
+type ConfigRevisionWorker struct {
+	WorkerID string
+	Model    string
+	Role     string
+	Projects []string
 }
 
 // SeedIfEmpty loads a JSON platform document from path and writes it to KV
