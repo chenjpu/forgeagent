@@ -50,10 +50,13 @@ describe("agentPackage", () => {
     expect(taskfile).toContain("CFG: 'worker.0001.json'");
     expect(taskfile).toContain("forgeagent-worker -config {{.CFG}}");
     expect(taskfile).toContain("STATUS_URL: 'http://127.0.0.1:18787/api/workers'");
-    expect(taskfile).toContain("CONTROL_URL: 'http://127.0.0.1:18788'");
     expect(taskfile).toContain("install-worker:");
-    expect(taskfile).toContain("forgeagent-worker-windows-amd64.exe");
-    expect(taskfile).toContain("forgeagent-worker-${os}-${arch}");
+    expect(taskfile).not.toContain("install-worker-go:");
+    expect(taskfile).toContain("go install");
+    expect(taskfile).toContain("WORKER_GO_VERSION");
+    expect(taskfile).toContain("WORKER_INSTALL_PATH");
+    expect(taskfile).not.toContain("/assets/forgeagent-worker");
+    expect(taskfile).not.toContain("WORKER_DOWNLOAD_URL");
     expect(taskfile).toContain('{{if eq .OS "Windows_NT"}}');
     expect(taskfile).toContain("nohup forgeagent-worker");
     expect(taskfile).toContain("kill \"$(cat {{.PID}})\"");
