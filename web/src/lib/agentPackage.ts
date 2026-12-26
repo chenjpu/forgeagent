@@ -37,6 +37,7 @@ function workerStatusURL(controlUrl: string): string {
 function buildTaskfile(input: AgentRuntimePackageInput): string {
   const configName = workerConfigFileName(input.workerId);
   const statusUrl = workerStatusURL(input.controlUrl);
+  const controlUrl = input.controlUrl.trim().replace(/\/+$/, "");
   return `version: '3'
 
 silent: true
@@ -49,6 +50,7 @@ vars:
   LOG: 'run/worker.out.log'
   ERR: 'run/worker.err.log'
   STATUS_URL: '${statusUrl}'
+  CONTROL_URL: '${controlUrl}'
 
 tasks:
   default:
@@ -90,6 +92,12 @@ tasks:
     cmds:
       - >-
         {{if eq .OS "Windows_NT"}}pwsh -NoProfile -Command "if (Test-Path '{{.LOG}}') { Get-Content '{{.LOG}}' -Wait -Tail 50 } else { 'no log yet' }"{{else}}tail -n 50 -f {{.LOG}}{{end}}
+
+  install-worker:
+    desc: 安装/更新最新 forgeagent-worker 到系统 PATH
+    cmds:
+      - >-
+        {{if eq .OS "Windows_NT"}}pwsh -NoProfile -Command '$existing = Get-Command forgeagent-worker.exe -ErrorAction SilentlyContinue; if ($existing) { $dir = Split-Path -Parent $existing.Source } else { $dir = Join-Path $env:LOCALAPPDATA "forgeagent\\bin"; $userPath = [Environment]::GetEnvironmentVariable("Path", "User"); if ($userPath) { if (-not $userPath.Split(";").Contains($dir)) { [Environment]::SetEnvironmentVariable("Path", (($userPath.TrimEnd(";") + ";" + $dir).TrimStart(";")), "User") } } else { [Environment]::SetEnvironmentVariable("Path", $dir, "User") } }; New-Item -ItemType Directory -Force $dir | Out-Null; $dest = Join-Path $dir "forgeagent-worker.exe"; $url = if ($env:WORKER_DOWNLOAD_URL) { $env:WORKER_DOWNLOAD_URL } else { "${controlUrl}/assets/forgeagent-worker-windows-amd64.exe" }; Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing; Write-Output ("installed " + $dest)'{{else}}set -e; os=$(uname -s | tr "[:upper:]" "[:lower:]"); case "$os" in darwin*) os=darwin;; linux*) os=linux;; *) echo "unsupported OS: $os"; exit 1;; esac; arch=$(uname -m); case "$arch" in x86_64|amd64) arch=amd64;; aarch64|arm64) arch=arm64;; *) echo "unsupported arch: $arch"; exit 1;; esac; url="\${WORKER_DOWNLOAD_URL:-${controlUrl}/assets/forgeagent-worker-\${os}-\${arch}}"; dest="\${WORKER_INSTALL_PATH:-/usr/local/bin/forgeagent-worker}"; tmp="$(mktemp)"; curl -fsSL "$url" -o "$tmp"; chmod 0755 "$tmp"; if [ -w "$(dirname "$dest")" ]; then mv "$tmp" "$dest"; else sudo install -m 0755 "$tmp" "$dest"; rm -f "$tmp"; fi; echo "installed $dest"{{end}}
 `;
 }
 
@@ -111,6 +119,7 @@ function buildReadme(input: AgentRuntimePackageInput, hasToken: boolean): string
     "task stop       # 停止",
     "task restart    # 重启",
     "task run        # 前台启动，Ctrl+C 停止",
+    "task install-worker  # 下载并安装/更新最新 forgeagent-worker 到系统 PATH",
     "```",
     "",
     "## 文件",
@@ -128,6 +137,7 @@ function buildReadme(input: AgentRuntimePackageInput, hasToken: boolean): string
     "- 项目范围、默认模型与能力角色（viewer / committer）统一在控制台「虚拟员工」页面维护，运行节点本地不再需要配置这些字段。",
     "- 该 Agent Token 只应写入本机 `.env` 或环境变量；如泄露请在控制台虚拟员工页面轮换。",
     "- 如果控制面 NATS 开启认证，请把 NATS 密码写入 `.env` 的 `FORGEAGENT_NATS_PASSWORD`（NATS 用户名由控制面 Bootstrap 自动下发）；未开启认证可留空。",
+    "- `task install-worker` 从控制面静态资源下载匹配当前系统/架构的最新 `forgeagent-worker`（Linux/macOS 默认安装到 `/usr/local/bin`，可用 `WORKER_INSTALL_PATH` 覆盖；Windows 优先覆盖现有 PATH 中的 `forgeagent-worker.exe`，否则安装到 `%LOCALAPPDATA%\\forgeagent\\bin` 并加入用户 PATH）；也可用 `WORKER_DOWNLOAD_URL` 指定二进制地址。",
     "- 平台未给该虚拟员工配置负责项目时，默认参与所有项目；可在「虚拟员工」页面编辑负责项目。",
     "",
   ];
