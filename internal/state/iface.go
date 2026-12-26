@@ -71,12 +71,16 @@ type PendingSummary struct {
 
 // WorkerSummary is reported with each heartbeat for the control plane.
 type WorkerSummary struct {
-	Sessions               []SessionSummary `json:"sessions,omitempty"`
-	Pending                []PendingSummary `json:"pending,omitempty"`
-	PendingTotal           int              `json:"pending_total"`
-	LastReconcileAt        string           `json:"last_reconcile_at,omitempty"`
-	LastReconcileChecked   int              `json:"last_reconcile_checked"`
-	LastReconcileSubmitted int              `json:"last_reconcile_submitted"`
+	Sessions     []SessionSummary `json:"sessions,omitempty"`
+	Pending      []PendingSummary `json:"pending,omitempty"`
+	PendingTotal int              `json:"pending_total"`
+	// Processing is the number of resource keys currently executing a turn.
+	// Nil means an older worker did not report processing state.
+	Processing             *int     `json:"processing,omitempty"`
+	ProcessingKeys         []string `json:"processing_keys,omitempty"`
+	LastReconcileAt        string   `json:"last_reconcile_at,omitempty"`
+	LastReconcileChecked   int      `json:"last_reconcile_checked"`
+	LastReconcileSubmitted int      `json:"last_reconcile_submitted"`
 }
 
 // WorkerRecord is what is persisted per worker id in KV.

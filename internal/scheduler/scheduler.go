@@ -4,6 +4,7 @@ package scheduler
 
 import (
 	"context"
+	"sort"
 	"sync"
 	"time"
 
@@ -184,6 +185,20 @@ func (s *Scheduler) cancelKey(key string, current *pendingWork) {
 // Wait blocks until all in-flight and pending work has drained.
 func (s *Scheduler) Wait() {
 	s.wg.Wait()
+}
+
+// ActiveKeys returns the sorted resource keys currently being processed.
+func (s *Scheduler) ActiveKeys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.keys))
+	for key, ks := range s.keys {
+		if ks != nil && ks.running {
+			out = append(out, key)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) bool {

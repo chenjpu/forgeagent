@@ -34,6 +34,32 @@ func waitStarted(t *testing.T, ch <-chan string, want string) {
 	}
 }
 
+func TestSchedulerActiveKeys(t *testing.T) {
+	ctx := context.Background()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	s := NewScheduler(ctx, func(_ context.Context, _ event.Event) error {
+		once.Do(func() { close(started) })
+		<-release
+		return nil
+	}, nil, 1, 0)
+	if keys := s.ActiveKeys(); len(keys) != 0 {
+		t.Fatalf("initial active keys = %v", keys)
+	}
+	s.Submit(testEvent("active-1", 1))
+	<-started
+	keys := s.ActiveKeys()
+	if len(keys) != 1 || keys[0] != "gitea/demo/issue/1" {
+		t.Fatalf("active keys while running = %v", keys)
+	}
+	close(release)
+	s.Wait()
+	if keys := s.ActiveKeys(); len(keys) != 0 {
+		t.Fatalf("active keys after drain = %v", keys)
+	}
+}
+
 func TestSchedulerPerKeySerialCoalesceAndParallel(t *testing.T) {
 	ctx := context.Background()
 	started := make(chan string, 32)
