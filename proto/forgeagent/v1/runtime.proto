@@ -140,6 +140,9 @@ message BootstrapResponse {
   string dlq_ttl = 8;
   string sweep_interval = 9;
   string inflight_ttl = 10;
+  // nats_username is non-secret; NATS passwords must be supplied locally via
+  // config/env and are never returned by Bootstrap.
+  string nats_username = 11;
 }
 
 // Agent is a registered worker identity and the single place where digital

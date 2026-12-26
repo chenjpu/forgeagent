@@ -547,5 +547,6 @@ func (h *connectService) Bootstrap(ctx context.Context, req *v1.BootstrapRequest
 		DlqTtl:        s.cfg.DLQRetention().String(),
 		SweepInterval: s.cfg.SweepPeriod().String(),
 		InflightTtl:   s.cfg.InflightTTL().String(),
+		NatsUsername:  s.cfg.NATSUsernameValue(),
 	}, nil
 }

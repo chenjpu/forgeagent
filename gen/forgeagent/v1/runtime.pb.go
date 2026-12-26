@@ -869,6 +869,9 @@ type BootstrapResponse struct {
 	DlqTtl        string                 `protobuf:"bytes,8,opt,name=dlq_ttl,json=dlqTtl,proto3" json:"dlq_ttl,omitempty"`
 	SweepInterval string                 `protobuf:"bytes,9,opt,name=sweep_interval,json=sweepInterval,proto3" json:"sweep_interval,omitempty"`
 	InflightTtl   string                 `protobuf:"bytes,10,opt,name=inflight_ttl,json=inflightTtl,proto3" json:"inflight_ttl,omitempty"`
+	// nats_username is non-secret; NATS passwords must be supplied locally via
+	// config/env and are never returned by Bootstrap.
+	NatsUsername  string `protobuf:"bytes,11,opt,name=nats_username,json=natsUsername,proto3" json:"nats_username,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -969,6 +972,13 @@ func (x *BootstrapResponse) GetSweepInterval() string {
 func (x *BootstrapResponse) GetInflightTtl() string {
 	if x != nil {
 		return x.InflightTtl
+	}
+	return ""
+}
+
+func (x *BootstrapResponse) GetNatsUsername() string {
+	if x != nil {
+		return x.NatsUsername
 	}
 	return ""
 }
@@ -2406,7 +2416,7 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\n" +
 	"updated_at\x18\x03 \x01(\tR\tupdatedAt\"/\n" +
 	"\x10BootstrapRequest\x12\x1b\n" +
-	"\tworker_id\x18\x01 \x01(\tR\bworkerId\"\xc1\x02\n" +
+	"\tworker_id\x18\x01 \x01(\tR\bworkerId\"\xe6\x02\n" +
 	"\x11BootstrapResponse\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x19\n" +
 	"\bnats_url\x18\x02 \x01(\tR\anatsUrl\x12\x1b\n" +
@@ -2419,7 +2429,8 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\adlq_ttl\x18\b \x01(\tR\x06dlqTtl\x12%\n" +
 	"\x0esweep_interval\x18\t \x01(\tR\rsweepInterval\x12!\n" +
 	"\finflight_ttl\x18\n" +
-	" \x01(\tR\vinflightTtl\"\xc4\x02\n" +
+	" \x01(\tR\vinflightTtl\x12#\n" +
+	"\rnats_username\x18\v \x01(\tR\fnatsUsername\"\xc4\x02\n" +
 	"\x05Agent\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +

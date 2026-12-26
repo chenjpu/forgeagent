@@ -312,6 +312,10 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("worker: env %s is empty", c.NATSPasswordEnv)
 		}
 		c.natsPassword = pw
+	} else if c.natsPassword == "" {
+		// Convention for exported worker packages: NATS auth password comes from
+		// FORGEAGENT_NATS_PASSWORD; absent on unauthenticated NATS clusters.
+		c.natsPassword = strings.TrimSpace(os.Getenv("FORGEAGENT_NATS_PASSWORD"))
 	}
 	c.KVPrefix = strings.TrimSpace(c.KVPrefix)
 	if c.KVPrefix == "" {

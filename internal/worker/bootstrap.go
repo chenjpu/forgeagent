@@ -28,6 +28,7 @@ type BootstrapInfo struct {
 	DLQTTL        string
 	SweepInterval string
 	InflightTTL   string
+	NATSUser      string
 }
 
 // Bootstrap exchanges the worker bearer token for the shared connection
@@ -73,6 +74,7 @@ func Bootstrap(ctx context.Context, controlURL, workerID, token string, httpClie
 		DLQTTL:        resp.GetDlqTtl(),
 		SweepInterval: resp.GetSweepInterval(),
 		InflightTTL:   resp.GetInflightTtl(),
+		NATSUser:      resp.GetNatsUsername(),
 	}, nil
 }
 
@@ -98,6 +100,9 @@ func (c *Config) ApplyBootstrap(info *BootstrapInfo) error {
 	}
 	if info.RelayURL != "" {
 		c.RelayURL = info.RelayURL
+	}
+	if strings.TrimSpace(info.NATSUser) != "" {
+		c.NATSUsername = strings.TrimSpace(info.NATSUser)
 	}
 	if info.EventTTL != "" {
 		c.EventTTL = info.EventTTL

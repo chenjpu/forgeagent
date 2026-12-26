@@ -119,14 +119,15 @@ function buildReadme(input: AgentRuntimePackageInput, hasToken: boolean): string
     `- \`${configName}\`：worker 注册配置（worker_token_env=${input.tokenEnv}）`,
     "- `.gitignore`：忽略 `.env`、`run/`、`var/`，避免把凭证和工作区提交到仓库",
     hasToken
-      ? "- `.env`：包含本次一次性 worker token，请妥善保管，不要提交或分享"
-      : `- \`.env.example\`：运行前请把 token 写入 \`.env\`（环境变量 ${input.tokenEnv}）`,
+      ? "- `.env`：包含本次一次性 Agent Token 与可选的 `FORGEAGENT_NATS_PASSWORD`（NATS 开启认证时填写），请妥善保管，不要提交或分享"
+      : `- \`.env.example\`：运行前请把 token 写入 \`.env\`（环境变量 ${input.tokenEnv}）；NATS 开启认证时同时填写 FORGEAGENT_NATS_PASSWORD`,
     "",
     "## 说明",
     "",
     `- 控制面地址：${input.controlUrl}`,
     "- 项目范围、默认模型与能力角色（viewer / committer）统一在控制台「虚拟员工」页面维护，运行节点本地不再需要配置这些字段。",
     "- 该 Agent Token 只应写入本机 `.env` 或环境变量；如泄露请在控制台虚拟员工页面轮换。",
+    "- 如果控制面 NATS 开启认证，请把 NATS 密码写入 `.env` 的 `FORGEAGENT_NATS_PASSWORD`（NATS 用户名由控制面 Bootstrap 自动下发）；未开启认证可留空。",
     "- 平台未给该虚拟员工配置负责项目时，默认参与所有项目；可在「虚拟员工」页面编辑负责项目。",
     "",
   ];
@@ -153,9 +154,9 @@ export function buildAgentPackageFiles(input: AgentRuntimePackageInput): AgentRu
     { name: "README.md", content: buildReadme({ ...input, tokenEnv }, Boolean(input.token)) },
   ];
   if (input.token) {
-    files.push({ name: ".env", content: `${tokenEnv}=${input.token}\n` });
+    files.push({ name: ".env", content: `${tokenEnv}=${input.token}\nFORGEAGENT_NATS_PASSWORD=\n` });
   } else {
-    files.push({ name: ".env.example", content: `${tokenEnv}=\n` });
+    files.push({ name: ".env.example", content: `${tokenEnv}=\nFORGEAGENT_NATS_PASSWORD=\n` });
   }
   return files;
 }
