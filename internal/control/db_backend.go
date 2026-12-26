@@ -237,7 +237,14 @@ func (b *DBBackend) PendingByKey() (map[string][]state.PendingEvent, error) {
 }
 func (b *DBBackend) ResetSession(key string) error { return b.kv.ResetSession(key) }
 func (b *DBBackend) DeleteProjectState(project string) (int, error) {
-	return b.kv.DeleteProjectState(project)
+	n, err := b.kv.DeleteProjectState(project)
+	if derr := b.db.DeleteProjectGuard(project); derr != nil {
+		b.log("control: delete project guard state %s failed: %v", project, derr)
+		if err == nil {
+			err = derr
+		}
+	}
+	return n, err
 }
 func (b *DBBackend) PutSession(tokenHash string, rec state.SessionRecord) error {
 	return b.db.PutSession(tokenHash, rec)
@@ -316,6 +323,28 @@ func (b *DBBackend) QueryConfigRevisions(limit int) ([]ConfigRevisionRow, error)
 		out = append(out, rev)
 	}
 	return out, nil
+}
+
+// ---- shared project guardrails (DB) ----
+
+// ProjectGuardsInDatabase marks this backend as able to serve shared project
+// guardrail admission from the relational database via worker RPCs.
+func (b *DBBackend) ProjectGuardsInDatabase() bool { return true }
+
+func (b *DBBackend) AdmitProjectGuard(project, key, delivery string, policy state.ProjectGuardPolicy, now time.Time, slotTTL time.Duration) (string, bool, string, error) {
+	return b.db.AdmitProjectGuard(project, key, delivery, policy, now, slotTTL)
+}
+
+func (b *DBBackend) ReleaseProjectGuard(project, slotID string) error {
+	return b.db.ReleaseProjectGuard(project, slotID)
+}
+
+func (b *DBBackend) RecordProjectGuardSuccess(project string) error {
+	return b.db.RecordProjectGuardSuccess(project)
+}
+
+func (b *DBBackend) RecordProjectGuardFailure(project string, now time.Time, maxFailures int, cooldown time.Duration) (bool, error) {
+	return b.db.RecordProjectGuardFailure(project, now, maxFailures, cooldown)
 }
 
 // QueryAudit returns persisted audit rows newest first matching filter.

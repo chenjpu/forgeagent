@@ -2,10 +2,10 @@
 id: 20
 title: "项目级 AI 风控与暂停开关"
 area: security
-status: active
+status: amended
 tags: [project, guardrails, paused, kv, token, circuit-breaker]
 related: [3, 19]
-changed_by: []
+changed_by: [28]
 code: [internal/state/guardrails.go, internal/state/kv.go, internal/worker/supervisor.go, internal/relay/server.go, internal/settings/settings.go, web/src/pages/ProjectsPage.tsx]
 tests: [internal/state/guardrails_test.go, internal/worker/supervisor_test.go, internal/relay/server_test.go]
 ---

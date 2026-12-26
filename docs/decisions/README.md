@@ -65,7 +65,7 @@ tests: [path/to/test]
 | [17](017-upstream-git-provider-field.md) | 项目预留上游 Git 平台类型 provider | active | api |
 | [18](018-opencode-wait-long-lived-and-session-scoped-msgid.md) | OpenCode wait 长连接与按会话隔离的稳定消息 ID | active | architecture |
 | [19](019-worker-ai-guardrails.md) | Worker AI 风控：限流、并发、预算与熔断 | active | security |
-| [20](020-project-level-ai-guardrails.md) | 项目级 AI 风控与暂停开关 | active | security |
+| [20](020-project-level-ai-guardrails.md) | 项目级 AI 风控与暂停开关 | amended | security |
 | [21](021-relational-control-plane-db.md) | 控制面关系型数据库（PostgreSQL + SQLite）与 ant ORM 第一阶段 | amended | storage |
 | [22](022-db-sessions-and-audit-log.md) | 控制面会话入库与配置变更审计自动记录（DB 第二阶段） | active | storage |
 | [23](023-worker-usage-reporting-and-pg-ci.md) | Worker 用量采集上报与 PostgreSQL CI 集成测试 | active | storage |
@@ -73,3 +73,4 @@ tests: [path/to/test]
 | [25](025-usage-query-api-and-console-page.md) | 用量统计查询 API 与控制台用量页 | active | storage |
 | [26](026-audit-query-api-and-console-page.md) | 审计日志查询 API 与控制台审计页 | active | storage |
 | [27](027-config-revisions-api-and-console-page.md) | 平台配置历史查询 API 与控制台配置历史页 | active | storage |
+| [28](028-db-project-guardrails.md) | DB 级共享项目风控计数与 worker RPC 准入 | active | security |

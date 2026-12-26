@@ -363,6 +363,132 @@ func TestDBBackendConfigRevisionsViaHTTP(t *testing.T) {
 	}
 }
 
+func TestDBBackendProjectGuardViaHTTP(t *testing.T) {
+	dsn := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "guard.db")) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
+	dbStore, err := database.Open(context.Background(), database.Config{Driver: "sqlite", DSN: dsn})
+	if err != nil {
+		t.Fatalf("database.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = dbStore.Close() })
+	const workerToken = "worker-guard-token"
+	if err := dbStore.PutAgent(state.AgentRecord{
+		WorkerID: "0001", Name: "Agent", TokenHash: auth.HashSessionToken(workerToken),
+	}); err != nil {
+		t.Fatalf("PutAgent: %v", err)
+	}
+	kv := newMemBackend()
+	backend, err := NewDBBackend(kv, dbStore, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}
+	srv, err := NewServer(cfg, backend, &fakePublisher{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	workerAuth := "Bearer " + workerToken
+	policy := map[string]any{
+		"maxConcurrentTurns": 1, "minTriggerInterval": "30s",
+		"maxTriggersPerMinute": 2, "maxTriggersPerDay": 10,
+		"maxConsecutiveFailures": 2, "cooldown": "1m",
+	}
+	admit := func(authHeader, workerID, delivery string) (*http.Response, []byte, string) {
+		t.Helper()
+		resp, body := rpcCall(t, ts.URL, "/forgeagent.v1.WorkerService/AdmitProjectGuard", authHeader, map[string]any{
+			"workerId": workerID, "project": "demo", "resourceKey": "gitea/demo/issue/" + delivery,
+			"delivery": delivery, "policy": policy, "slotTtlMs": 60000,
+		})
+		var parsed struct {
+			SlotID string `json:"slotId"`
+		}
+		_ = json.Unmarshal(body, &parsed)
+		return resp, body, parsed.SlotID
+	}
+
+	// First admission reserves a slot; the second new delivery is blocked by
+	// the shared project concurrency limit.
+	resp, body, slotID := admit(workerAuth, "0001", "d-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"available":true`) ||
+		!strings.Contains(string(body), `"allowed":true`) || !strings.HasPrefix(slotID, "d-1:") {
+		t.Fatalf("admit d-1 = %d %s slot=%q", resp.StatusCode, body, slotID)
+	}
+	resp, body, _ = admit(workerAuth, "0001", "d-2")
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), `"allowed":true`) ||
+		!strings.Contains(string(body), `"reason":"project_concurrency"`) {
+		t.Fatalf("admit d-2 blocked = %d %s", resp.StatusCode, body)
+	}
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.WorkerService/ReleaseProjectGuard", workerAuth, map[string]any{
+		"workerId": "0001", "project": "demo", "slotId": slotID,
+	})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"available":true`) {
+		t.Fatalf("release guard = %d %s", resp.StatusCode, body)
+	}
+	// Retry of the already admitted delivery is allowed again after release.
+	resp, body, retrySlot := admit(workerAuth, "0001", "d-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"allowed":true`) || retrySlot == "" {
+		t.Fatalf("retry admit d-1 = %d %s slot=%q", resp.StatusCode, body, retrySlot)
+	}
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.WorkerService/ReleaseProjectGuard", workerAuth, map[string]any{
+		"workerId": "0001", "project": "demo", "slotId": retrySlot,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("release retry slot = %d %s", resp.StatusCode, body)
+	}
+
+	// Two failures trip the shared circuit breaker; subsequent admission is
+	// denied with circuit_open until cooldown expires.
+	fail := func() (*http.Response, []byte) {
+		t.Helper()
+		return rpcCall(t, ts.URL, "/forgeagent.v1.WorkerService/RecordProjectGuardFailure", workerAuth, map[string]any{
+			"workerId": "0001", "project": "demo", "maxConsecutiveFailures": 2, "cooldownMs": 60000,
+		})
+	}
+	resp, body = fail()
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), `"tripped":true`) ||
+		!strings.Contains(string(body), `"available":true`) {
+		t.Fatalf("first failure = %d %s", resp.StatusCode, body)
+	}
+	resp, body = fail()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"tripped":true`) {
+		t.Fatalf("second failure = %d %s", resp.StatusCode, body)
+	}
+	resp, body, _ = admit(workerAuth, "0001", "d-3")
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), `"allowed":true`) ||
+		!strings.Contains(string(body), `"reason":"circuit_open"`) {
+		t.Fatalf("admit circuit open = %d %s", resp.StatusCode, body)
+	}
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.WorkerService/RecordProjectGuardSuccess", workerAuth, map[string]any{
+		"workerId": "0001", "project": "demo",
+	})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"available":true`) {
+		t.Fatalf("record success = %d %s", resp.StatusCode, body)
+	}
+
+	// Worker auth binding and policy validation.
+	resp, body, _ = admit(workerAuth, "0002", "d-4")
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), `"permission_denied"`) {
+		t.Fatalf("mismatched worker = %d %s", resp.StatusCode, body)
+	}
+	resp, body, _ = admit("Bearer wrong-token", "0001", "d-4")
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), `"unauthenticated"`) {
+		t.Fatalf("bad worker token = %d %s", resp.StatusCode, body)
+	}
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.WorkerService/AdmitProjectGuard", workerAuth, map[string]any{
+		"workerId": "0001", "project": "demo", "delivery": "d-5",
+	})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), `"invalid_argument"`) {
+		t.Fatalf("missing policy = %d %s", resp.StatusCode, body)
+	}
+
+	// Bootstrap directs workers to the database-backed guardrail RPCs.
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.WorkerService/Bootstrap", workerAuth, map[string]any{"workerId": "0001"})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"guardrailsBackend":"database"`) {
+		t.Fatalf("bootstrap guardrails backend = %d %s", resp.StatusCode, body)
+	}
+}
+
 func TestDBBackendReportUsageHTTP(t *testing.T) {
 	dsn := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "usage.db")) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
 	dbStore, err := database.Open(context.Background(), database.Config{Driver: "sqlite", DSN: dsn})

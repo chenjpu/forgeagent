@@ -16,6 +16,13 @@ service WorkerService {
   // ReportUsage records one completed model turn for usage/statistics. It is
   // publicly reachable and validates the worker bearer token itself.
   rpc ReportUsage(ReportUsageRequest) returns (ReportUsageResponse);
+  // Shared project-level guardrails backed by the control-plane relational
+  // database. These RPCs are publicly reachable and validate the worker bearer
+  // token themselves; NATS-only deployments report available=false.
+  rpc AdmitProjectGuard(AdmitProjectGuardRequest) returns (AdmitProjectGuardResponse);
+  rpc ReleaseProjectGuard(ReleaseProjectGuardRequest) returns (ReleaseProjectGuardResponse);
+  rpc RecordProjectGuardSuccess(RecordProjectGuardSuccessRequest) returns (RecordProjectGuardSuccessResponse);
+  rpc RecordProjectGuardFailure(RecordProjectGuardFailureRequest) returns (RecordProjectGuardFailureResponse);
 }
 
 // AgentService manages the worker registration registry and one-time worker
@@ -159,6 +166,10 @@ message BootstrapResponse {
   // nats_username is non-secret; NATS passwords must be supplied locally via
   // config/env and are never returned by Bootstrap.
   string nats_username = 11;
+  // guardrails_backend is "database" when the control plane persists shared
+  // project guardrails in its relational database (workers call the
+  // Admit/Release/RecordProjectGuard* RPCs), otherwise "kv".
+  string guardrails_backend = 12;
 }
 
 // ReportUsageRequest carries per-turn usage metrics reported by a registered
@@ -178,6 +189,58 @@ message ReportUsageResponse {
   // recorded is true when a relational backend persisted the usage row;
   // NATS-only deployments accept the report as a no-op with recorded=false.
   bool recorded = 1;
+}
+
+// AdmitProjectGuardRequest asks the control plane to atomically check a
+// project's shared guardrail policy and reserve a concurrency slot. The
+// control plane uses its own clock; policy carries the worker-effective
+// project Guardrails profile (normalized and validated server-side).
+message AdmitProjectGuardRequest {
+  string worker_id = 1;
+  string project = 2;
+  string resource_key = 3;
+  string delivery = 4;
+  Guardrails policy = 5;
+  int64 slot_ttl_ms = 6;
+}
+
+message AdmitProjectGuardResponse {
+  // available is false when no relational guardrail backend is configured.
+  bool available = 1;
+  string slot_id = 2;
+  bool allowed = 3;
+  string reason = 4;
+}
+
+message ReleaseProjectGuardRequest {
+  string worker_id = 1;
+  string project = 2;
+  string slot_id = 3;
+}
+
+message ReleaseProjectGuardResponse {
+  bool available = 1;
+}
+
+message RecordProjectGuardSuccessRequest {
+  string worker_id = 1;
+  string project = 2;
+}
+
+message RecordProjectGuardSuccessResponse {
+  bool available = 1;
+}
+
+message RecordProjectGuardFailureRequest {
+  string worker_id = 1;
+  string project = 2;
+  int32 max_consecutive_failures = 3;
+  int64 cooldown_ms = 4;
+}
+
+message RecordProjectGuardFailureResponse {
+  bool available = 1;
+  bool tripped = 2;
 }
 
 // Agent is a registered worker identity and the single place where digital

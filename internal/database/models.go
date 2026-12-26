@@ -127,26 +127,86 @@ type UsageTotals struct {
 	DurationMS   int64
 }
 
+// ProjectGuardState holds the shared per-project rate-limit, failure and
+// circuit-breaker counters for the relational guardrail backend. One row per
+// project; admissions lock this row to serialize counter updates.
+type ProjectGuardState struct {
+	ant.Base
+	ProjectID     string `ant:"unique"`
+	MinuteWindow  int64
+	MinuteCount   int
+	Day           string
+	DayCount      int
+	Failures      int
+	CooldownUntil int64
+}
+
+// ProjectGuardSlot is one active project-level concurrency slot.
+type ProjectGuardSlot struct {
+	ant.Base
+	ProjectID string
+	SlotID    string
+	ExpiresAt int64
+}
+
+func (ProjectGuardSlot) Configure(b *ant.ModelBuilder[ProjectGuardSlot]) {
+	b.Index(&ProjectGuardSlots.ProjectID).And(&ProjectGuardSlots.SlotID).Unique()
+}
+
+// ProjectGuardResource stores the last admission time per resource key for
+// project-level trigger debounce.
+type ProjectGuardResource struct {
+	ant.Base
+	ProjectID       string
+	ResourceKey     string
+	LastTriggeredAt int64
+}
+
+func (ProjectGuardResource) Configure(b *ant.ModelBuilder[ProjectGuardResource]) {
+	b.Index(&ProjectGuardResources.ProjectID).And(&ProjectGuardResources.ResourceKey).Unique()
+}
+
+// ProjectGuardDelivery records deliveries already admitted so retries do not
+// consume rate or daily budget twice.
+type ProjectGuardDelivery struct {
+	ant.Base
+	ProjectID  string
+	Delivery   string
+	AdmittedAt int64
+}
+
+func (ProjectGuardDelivery) Configure(b *ant.ModelBuilder[ProjectGuardDelivery]) {
+	b.Index(&ProjectGuardDeliveries.ProjectID).And(&ProjectGuardDeliveries.Delivery).Unique()
+}
+
 // AppDB is the ant database context holding all relational tables.
 type AppDB struct {
 	ant.Context
-	Users             ant.Table[UserRecord]
-	Agents            ant.Table[AgentRecord]
-	Sessions          ant.Table[Session]
-	PlatformRevisions ant.Table[PlatformRevision]
-	ProjectConfigs    ant.Table[ProjectConfig]
-	AgentConfigs      ant.Table[AgentConfig]
-	AuditRecords      ant.Table[AuditRecord]
-	UsageRecords      ant.Table[UsageRecord]
+	Users                  ant.Table[UserRecord]
+	Agents                 ant.Table[AgentRecord]
+	Sessions               ant.Table[Session]
+	PlatformRevisions      ant.Table[PlatformRevision]
+	ProjectConfigs         ant.Table[ProjectConfig]
+	AgentConfigs           ant.Table[AgentConfig]
+	AuditRecords           ant.Table[AuditRecord]
+	UsageRecords           ant.Table[UsageRecord]
+	ProjectGuardStates     ant.Table[ProjectGuardState]
+	ProjectGuardSlots      ant.Table[ProjectGuardSlot]
+	ProjectGuardResources  ant.Table[ProjectGuardResource]
+	ProjectGuardDeliveries ant.Table[ProjectGuardDelivery]
 }
 
 var (
-	Users             = ant.Fields[UserRecord]()
-	Agents            = ant.Fields[AgentRecord]()
-	Sessions          = ant.Fields[Session]()
-	PlatformRevisions = ant.Fields[PlatformRevision]()
-	ProjectConfigs    = ant.Fields[ProjectConfig]()
-	AgentConfigs      = ant.Fields[AgentConfig]()
-	AuditRecords      = ant.Fields[AuditRecord]()
-	UsageRecords      = ant.Fields[UsageRecord]()
+	Users                  = ant.Fields[UserRecord]()
+	Agents                 = ant.Fields[AgentRecord]()
+	Sessions               = ant.Fields[Session]()
+	PlatformRevisions      = ant.Fields[PlatformRevision]()
+	ProjectConfigs         = ant.Fields[ProjectConfig]()
+	AgentConfigs           = ant.Fields[AgentConfig]()
+	AuditRecords           = ant.Fields[AuditRecord]()
+	UsageRecords           = ant.Fields[UsageRecord]()
+	ProjectGuardStates     = ant.Fields[ProjectGuardState]()
+	ProjectGuardSlots      = ant.Fields[ProjectGuardSlot]()
+	ProjectGuardResources  = ant.Fields[ProjectGuardResource]()
+	ProjectGuardDeliveries = ant.Fields[ProjectGuardDelivery]()
 )

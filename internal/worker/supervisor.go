@@ -56,10 +56,11 @@ type Supervisor struct {
 	subs       map[string]*jsSubscription
 	subWg      sync.WaitGroup
 
-	sched     *scheduler.Scheduler
-	hb        *http.Client
-	workspace *workspaceManager
-	guard     *guardrails
+	sched      *scheduler.Scheduler
+	hb         *http.Client
+	workspace  *workspaceManager
+	guard      *guardrails
+	guardStore state.ProjectGuardStore
 
 	reconcileMu sync.Mutex
 	statsMu     sync.Mutex
@@ -123,6 +124,22 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 // SetNATSConn tells Run to reuse an existing NATS connection (normally the one
 // backing the JetStream KV store). The supervisor does not close it.
 func (s *Supervisor) SetNATSConn(nc *nats.Conn) { s.nc = nc }
+
+// SetProjectGuardStore overrides where shared project-level guardrails are
+// enforced. Registered workers use the control-plane database-backed RPC store
+// when Bootstrap reported the database backend; otherwise the supervisor falls
+// back to the state store (JetStream KV) when it implements ProjectGuardStore.
+func (s *Supervisor) SetProjectGuardStore(pg state.ProjectGuardStore) { s.guardStore = pg }
+
+func (s *Supervisor) projectGuardStore() state.ProjectGuardStore {
+	if s.guardStore != nil {
+		return s.guardStore
+	}
+	if pg, ok := s.store.(state.ProjectGuardStore); ok {
+		return pg
+	}
+	return nil
+}
 
 // ApplyPlatform atomically applies the shared KV platform document: this
 // worker's online settings (managed projects and default model) plus the
@@ -820,7 +837,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		s.logf("worker: guardrails blocked key=%s delivery=%s project=%s reason=%s", b.Key(), b.Delivery, b.Project, reason)
 		return s.finish(b, recID)
 	}
-	if pg, ok := s.store.(state.ProjectGuardStore); ok {
+	if pg := s.projectGuardStore(); pg != nil {
 		if policy, enabled, err := projectGuardPolicy(project.Guardrails); err != nil {
 			return fmt.Errorf("project %s guardrails: %w", project.ID, err)
 		} else if enabled {

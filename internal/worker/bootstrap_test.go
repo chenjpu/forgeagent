@@ -23,16 +23,17 @@ func TestBootstrapFetchesSharedSettingsWithBearerToken(t *testing.T) {
 		_ = proto.Unmarshal(body, &req)
 		gotWorkerID = req.GetWorkerId()
 		resp, _ := proto.Marshal(&v1.BootstrapResponse{
-			WorkerId:      "worker-1",
-			NatsUrl:       "nats://nats.example:4222",
-			KvPrefix:      "demo_pfx",
-			RelayUrl:      "https://relay.example",
-			EventTtl:      "2h0m0s",
-			AckWait:       "45s",
-			MaxDeliver:    7,
-			DlqTtl:        "72h0m0s",
-			SweepInterval: "15s",
-			InflightTtl:   "26h0m0s",
+			WorkerId:          "worker-1",
+			NatsUrl:           "nats://nats.example:4222",
+			KvPrefix:          "demo_pfx",
+			RelayUrl:          "https://relay.example",
+			EventTtl:          "2h0m0s",
+			AckWait:           "45s",
+			MaxDeliver:        7,
+			DlqTtl:            "72h0m0s",
+			SweepInterval:     "15s",
+			InflightTtl:       "26h0m0s",
+			GuardrailsBackend: "database",
 		})
 		w.Header().Set("Content-Type", "application/proto")
 		_, _ = w.Write(resp)
@@ -48,7 +49,8 @@ func TestBootstrapFetchesSharedSettingsWithBearerToken(t *testing.T) {
 	}
 	if info.WorkerID != "worker-1" || info.NATSURL != "nats://nats.example:4222" || info.KVPrefix != "demo_pfx" ||
 		info.RelayURL != "https://relay.example" || info.EventTTL != "2h0m0s" || info.AckWait != "45s" ||
-		info.MaxDeliver != 7 || info.DLQTTL != "72h0m0s" || info.SweepInterval != "15s" || info.InflightTTL != "26h0m0s" {
+		info.MaxDeliver != 7 || info.DLQTTL != "72h0m0s" || info.SweepInterval != "15s" ||
+		info.InflightTTL != "26h0m0s" || info.GuardrailsBackend != "database" {
 		t.Fatalf("bootstrap info = %+v", info)
 	}
 }

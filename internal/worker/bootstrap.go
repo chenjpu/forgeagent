@@ -18,17 +18,18 @@ import (
 // BootstrapInfo is the shared connection configuration returned by the
 // control plane WorkerService.Bootstrap RPC. It never carries credentials.
 type BootstrapInfo struct {
-	WorkerID      string
-	NATSURL       string
-	KVPrefix      string
-	RelayURL      string
-	EventTTL      string
-	AckWait       string
-	MaxDeliver    int
-	DLQTTL        string
-	SweepInterval string
-	InflightTTL   string
-	NATSUser      string
+	WorkerID          string
+	NATSURL           string
+	KVPrefix          string
+	RelayURL          string
+	EventTTL          string
+	AckWait           string
+	MaxDeliver        int
+	DLQTTL            string
+	SweepInterval     string
+	InflightTTL       string
+	NATSUser          string
+	GuardrailsBackend string
 }
 
 // Bootstrap exchanges the worker bearer token for the shared connection
@@ -64,17 +65,18 @@ func Bootstrap(ctx context.Context, controlURL, workerID, token string, httpClie
 		return nil, fmt.Errorf("bootstrap request failed: %w", err)
 	}
 	return &BootstrapInfo{
-		WorkerID:      resp.GetWorkerId(),
-		NATSURL:       resp.GetNatsUrl(),
-		KVPrefix:      resp.GetKvPrefix(),
-		RelayURL:      resp.GetRelayUrl(),
-		EventTTL:      resp.GetEventTtl(),
-		AckWait:       resp.GetAckWait(),
-		MaxDeliver:    int(resp.GetMaxDeliver()),
-		DLQTTL:        resp.GetDlqTtl(),
-		SweepInterval: resp.GetSweepInterval(),
-		InflightTTL:   resp.GetInflightTtl(),
-		NATSUser:      resp.GetNatsUsername(),
+		WorkerID:          resp.GetWorkerId(),
+		NATSURL:           resp.GetNatsUrl(),
+		KVPrefix:          resp.GetKvPrefix(),
+		RelayURL:          resp.GetRelayUrl(),
+		EventTTL:          resp.GetEventTtl(),
+		AckWait:           resp.GetAckWait(),
+		MaxDeliver:        int(resp.GetMaxDeliver()),
+		DLQTTL:            resp.GetDlqTtl(),
+		SweepInterval:     resp.GetSweepInterval(),
+		InflightTTL:       resp.GetInflightTtl(),
+		NATSUser:          resp.GetNatsUsername(),
+		GuardrailsBackend: resp.GetGuardrailsBackend(),
 	}, nil
 }
 

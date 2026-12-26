@@ -39,6 +39,12 @@ func run(configPath string) error {
 	}
 	logger.Printf("worker: config=%s worker_id=%s identity_source=%s", configPath, cfg.WorkerID, identitySource)
 
+	var (
+		store       state.Store
+		kv          *state.KVStore
+		nc          *nats.Conn
+		guardRemote bool
+	)
 	if cfg.IsRegistrationMode() {
 		bootCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		info, err := worker.Bootstrap(bootCtx, cfg.ControlURL, cfg.WorkerID, cfg.WorkerTokenValue(), nil)
@@ -49,8 +55,9 @@ func run(configPath string) error {
 		if err := cfg.ApplyBootstrap(info); err != nil {
 			return fmt.Errorf("apply bootstrap settings: %w", err)
 		}
-		logger.Printf("worker: bootstrap control=%s nats_url=%s kv_prefix=%s relay_url=%s",
-			cfg.ControlURL, cfg.NATSURLDisplay(), cfg.KVPrefix, cfg.RelayURL)
+		guardRemote = info.GuardrailsBackend == worker.GuardrailsBackendDatabase
+		logger.Printf("worker: bootstrap control=%s nats_url=%s kv_prefix=%s relay_url=%s guardrails_backend=%s",
+			cfg.ControlURL, cfg.NATSURLDisplay(), cfg.KVPrefix, cfg.RelayURL, info.GuardrailsBackend)
 	} else if warning := cfg.LegacyCompatWarning(); warning != "" {
 		logger.Printf("worker: WARNING %s", warning)
 	}
@@ -58,11 +65,6 @@ func run(configPath string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	var (
-		store state.Store
-		kv    *state.KVStore
-		nc    *nats.Conn
-	)
 	if cfg.StateStoreKind() == "file" {
 		fs, err := state.Load(cfg.StateFile)
 		if err != nil {
@@ -106,6 +108,14 @@ func run(configPath string) error {
 	sup, err := worker.NewSupervisor(cfg, store, oc, logger.Printf)
 	if err != nil {
 		return err
+	}
+	if guardRemote {
+		guardStore, err := worker.NewControlProjectGuard(cfg)
+		if err != nil {
+			return fmt.Errorf("init control project guard: %w", err)
+		}
+		sup.SetProjectGuardStore(guardStore)
+		logger.Printf("worker: shared project guardrails backed by control database")
 	}
 	if nc != nil {
 		sup.SetNATSConn(nc)

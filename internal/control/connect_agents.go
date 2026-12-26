@@ -585,18 +585,23 @@ func (h *connectService) Bootstrap(ctx context.Context, req *v1.BootstrapRequest
 		return nil, err
 	}
 	es := s.cfg.EventStreamConfig()
-	s.logf("control: worker %s bootstrapped", rec.WorkerID)
+	guardrailsBackend := "kv"
+	if b, ok := s.backend.(ProjectGuardBackend); ok && b.ProjectGuardsInDatabase() {
+		guardrailsBackend = "database"
+	}
+	s.logf("control: worker %s bootstrapped guardrails_backend=%s", rec.WorkerID, guardrailsBackend)
 	return &v1.BootstrapResponse{
-		WorkerId:      rec.WorkerID,
-		NatsUrl:       s.cfg.NATSURLDisplay(),
-		KvPrefix:      s.cfg.KVPrefix,
-		RelayUrl:      s.cfg.WebhookBaseURL,
-		EventTtl:      es.EventTTL.String(),
-		AckWait:       es.AckWait.String(),
-		MaxDeliver:    int32(es.MaxDeliver),
-		DlqTtl:        s.cfg.DLQRetention().String(),
-		SweepInterval: s.cfg.SweepPeriod().String(),
-		InflightTtl:   s.cfg.InflightTTL().String(),
-		NatsUsername:  s.cfg.NATSUsernameValue(),
+		WorkerId:          rec.WorkerID,
+		NatsUrl:           s.cfg.NATSURLDisplay(),
+		KvPrefix:          s.cfg.KVPrefix,
+		RelayUrl:          s.cfg.WebhookBaseURL,
+		EventTtl:          es.EventTTL.String(),
+		AckWait:           es.AckWait.String(),
+		MaxDeliver:        int32(es.MaxDeliver),
+		DlqTtl:            s.cfg.DLQRetention().String(),
+		SweepInterval:     s.cfg.SweepPeriod().String(),
+		InflightTtl:       s.cfg.InflightTTL().String(),
+		NatsUsername:      s.cfg.NATSUsernameValue(),
+		GuardrailsBackend: guardrailsBackend,
 	}, nil
 }
