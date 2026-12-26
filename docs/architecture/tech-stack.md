@@ -72,7 +72,7 @@ internal/event/                事件模型、subject、校验
 internal/eventstream/          JetStream stream/consumer/Publisher/journal
 internal/gitea/                webhook 归一化、验签、REST client
 internal/opencode/             OpenCode runtime adapter 客户端
-internal/settings/             平台配置类型与触发规则归一化
+internal/settings/             共享平台配置类型（Project/Triggers/AgentSettings/Role）与归一化、角色→工具策略映射
 internal/relay/                webhook server、去重、KV 协调数据
 internal/worker/               supervisor、触发、prompt、心跳、reconcile、JS 消费
 internal/state/                Store、KV 12 桶、journal/DLQ/sweeper、用户/会话/Agent、平台配置/watch、文件 fallback
@@ -104,7 +104,8 @@ docs/                          架构、流程、决策
 | 状态组件 | `PageLoading` / `PageError` / `EmptyState` / `AsyncView` | 页面统一使用，不复制加载/错误/空态 |
 
 - 认证与角色（决策 7）：启动时若用户桶为空，用配置 `admin_user` + `admin_password`/`admin_password_env` 创建默认 owner；已有用户时不重复创建。`AuthService.Login` 返回 bearer 会话 token（KV sessions 只存 SHA-256，TTL 7 天），`Logout`/`ChangePassword` 吊销会话；HTTP Basic Auth 对同一用户储兼容脚本调用。`UserService`（仅 owner）提供 List/Create/Update/Delete，密码 bcrypt 哈希且永不返回；禁用/改密/改角色吊销该用户全部会话；最后一个启用 owner 不能删除、禁用或降级。
-- Agent 注册与心跳鉴权（决策 12）：`AgentService` 仅 owner/admin 可管理；`<prefix>_agents` 无 TTL，token 仅存 SHA-256 哈希，明文仅在创建/轮换响应返回一次。`WorkerService.Bootstrap` 公开可达但自行校验 `Authorization: Bearer <token>` 与 `worker_id` 绑定，返回共享 NATS/KV/relay/事件流参数；relay 心跳同样强制校验 token（缺失/无效 401，禁用/worker_id 不匹配 403，轮换/删除后旧 token 立即失效）。worker 配置 `control_url` + `worker_token_env`（优先）或 `worker_token` 进入注册模式，本地 `projects` 可为空由平台文档下发；无 `control_url` 的旧手写配置保留本地兼容并输出警告。
+- Agent 注册与心跳鉴权（决策 12）：`AgentService` 仅 owner/admin 可管理；`<prefix>_agents` 无 TTL，token 仅存 SHA-256 哈希，明文仅在创建/轮换响应返回一次。`WorkerService.Bootstrap` 公开可达但自行校验 `Authorization: Bearer <token>` 与 `worker_id` 绑定，返回共享 NATS/KV/relay/事件流参数；relay 心跳同样强制校验 token（缺失/无效 401，禁用/worker_id 不匹配 403，轮换/删除后旧 token 立即失效，并清理 worker 心跳快照）。worker 配置 `control_url` + `worker_token_env`（优先）或 `worker_token` 进入注册模式，本地 `projects` 可为空；无 `control_url` 的旧手写配置保留本地兼容并输出警告。
+- Agent 集中配置与能力角色（决策 13）：负责项目、默认模型与能力角色（`viewer`/`committer`，`editor` 预留）统一在 Agent 创建/编辑（`AgentService.CreateAgent`/`UpdateAgent`）维护并投影到平台文档 `workers[worker_id]`，worker 本地不再配置这些字段，总览页只读展示。`viewer` 映射为 `read_only` 且关闭 publish；`committer` 映射为 `read_write` 且开启 publish（分支/PR，不自动合并）。保存/启用 Agent 时校验每个负责项目的 Gitea bot token 实际 `permissions`（viewer 需 pull，committer 需 push+pull，取交集）以及同项目启用 worker 角色一致性，失败返回 `failed_precondition`；删除 Agent 同步清理平台投影。`WorkerService.UpdateWorkerSettings` 仅保留兼容。
 - 目录：`src/pages`（路由页面）、`src/features`（业务 hooks/守卫）、`src/components`（通用组件）、`src/lib`（Auth/transport/clients/errors/i18n/viewState/redirect/queryClient）、`src/gen`（生成物，不手改）。
 - 不引入 Tailwind；样式集中 `src/styles.css` 与 Ant Design token。
 

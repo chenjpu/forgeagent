@@ -58,6 +58,7 @@ describe("agentPackage", () => {
     expect(taskfile).not.toContain("secret-agent-token");
     expect(byName.get("README.md")).toContain("请妥善保管");
     expect(byName.get("README.md")).toContain("Windows、Linux 与 macOS");
+    expect(byName.get("README.md")).toContain("Agent 注册");
   });
 
   it("falls back to .env.example when no one-time token is available", () => {

@@ -860,6 +860,7 @@ func (h *connectService) ListWorkers(ctx context.Context, _ *v1.ListWorkersReque
 			resp.Settings[id] = &v1.WorkerSettings{
 				Projects: append([]string(nil), ws.Projects...),
 				Model:    ws.Model,
+				Role:     ws.Role,
 			}
 		}
 	}
@@ -877,6 +878,7 @@ func (h *connectService) UpdateWorkerSettings(ctx context.Context, req *v1.Updat
 	ws, err := settings.NormalizeWorkerSettings(settings.WorkerSettings{
 		Projects: append([]string(nil), req.GetSettings().GetProjects()...),
 		Model:    req.GetSettings().GetModel(),
+		Role:     req.GetSettings().GetRole(),
 	})
 	if err != nil {
 		return nil, connectErr(connect.CodeInvalidArgument, "invalid worker settings: "+err.Error())
@@ -888,7 +890,7 @@ func (h *connectService) UpdateWorkerSettings(ctx context.Context, req *v1.Updat
 	if err != nil {
 		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
 	}
-	if len(ws.Projects) == 0 && ws.Model == "" {
+	if len(ws.Projects) == 0 && ws.Model == "" && strings.TrimSpace(req.GetSettings().GetRole()) == "" {
 		delete(doc.Workers, id)
 	} else {
 		if doc.Workers == nil {
@@ -903,7 +905,11 @@ func (h *connectService) UpdateWorkerSettings(ctx context.Context, req *v1.Updat
 	}
 	s.logf("control: worker %s settings saved (revision=%d, projects=%d, model=%s)", id, saved.Revision, len(ws.Projects), ws.Model)
 	return &v1.UpdateWorkerSettingsResponse{
-		Settings: &v1.WorkerSettings{Projects: append([]string(nil), ws.Projects...), Model: ws.Model},
+		Settings: &v1.WorkerSettings{
+			Projects: append([]string(nil), ws.Projects...),
+			Model:    ws.Model,
+			Role:     ws.Role,
+		},
 		Revision: saved.Revision, UpdatedAt: saved.UpdatedAt,
 	}, nil
 }

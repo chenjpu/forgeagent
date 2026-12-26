@@ -165,6 +165,13 @@ func (s *Supervisor) applyProjects(projects []settings.Project, wsUpdate *settin
 		if !workerManagesProject(p.ID, ws) {
 			continue
 		}
+		if wsUpdate != nil || ws.Role != "" {
+			var err error
+			p, err = settings.ApplyAgentRole(p, ws.Role)
+			if err != nil {
+				return fmt.Errorf("project %q: %w", p.ID, err)
+			}
+		}
 		if err := validateWorkerProject(&p, s.cfg.WorkspaceRootPath(), s.cfg.OpenCode); err != nil {
 			return err
 		}

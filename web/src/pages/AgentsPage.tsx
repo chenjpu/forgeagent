@@ -3,11 +3,12 @@ import {
   CopyOutlined,
   DeleteOutlined,
   DownloadOutlined,
+  EditOutlined,
   KeyOutlined,
   PlusOutlined,
   StopOutlined,
 } from "@ant-design/icons";
-import { Alert, App, Button, Card, Form, Input, Modal, Space, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Form, Input, Modal, Select, Space, Table, Tag, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,12 +17,15 @@ import { AsyncView } from "../components/AsyncView";
 import type { Agent } from "../gen/forgeagent/v1/runtime_pb";
 import { buildWorkerRegistrationConfig } from "../lib/agentConfig";
 import { agentPackageFileName, buildAgentPackageZip } from "../lib/agentPackage";
-import { agentClient } from "../lib/clients";
+import { agentClient, projectClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 
 interface AgentFormValues {
   worker_id: string;
   name?: string;
+  role: string;
+  projects?: string[];
+  model?: string;
 }
 
 interface TokenReveal {
@@ -35,12 +39,28 @@ export function AgentsPage() {
   const queryClient = useQueryClient();
   const [form] = Form.useForm<AgentFormValues>();
   const [formOpen, setFormOpen] = useState(false);
+  const [editAgent, setEditAgent] = useState<Agent | null>(null);
   const [tokenReveal, setTokenReveal] = useState<TokenReveal | null>(null);
 
   const agents = useQuery({
     queryKey: ["agents"],
     queryFn: () => agentClient.listAgents({}),
   });
+  const projects = useQuery({
+    queryKey: ["projects"],
+    queryFn: () => projectClient.listProjects({}),
+  });
+
+  const roleText = (role: string) => {
+    if (role === "committer") return t("agents.roleCommitter");
+    if (role === "editor") return t("agents.roleEditorReserved");
+    return t("agents.roleViewer");
+  };
+  const roleColor = (role: string) => {
+    if (role === "committer") return "green";
+    if (role === "editor") return "gold";
+    return "blue";
+  };
 
   const invalidate = async () => {
     await queryClient.invalidateQueries({ queryKey: ["agents"] });
@@ -71,15 +91,42 @@ export function AgentsPage() {
       agentClient.createAgent({
         workerId: input.worker_id.trim(),
         name: (input.name ?? "").trim(),
+        settings: {
+          projects: input.projects ?? [],
+          model: (input.model ?? "").trim(),
+          role: input.role || "viewer",
+        },
       }),
     onSuccess: async (res) => {
       const workerId = res.agent?.workerId ?? "";
       message.success(t("agents.created", { id: workerId }));
       setFormOpen(false);
+      setEditAgent(null);
       form.resetFields();
       if (res.agent && res.token) {
         setTokenReveal({ agent: res.agent, token: res.token });
       }
+      await invalidate();
+    },
+    onError: (err) => message.error(t(errorMessageKey(err))),
+  });
+
+  const updateAgent = useMutation({
+    mutationFn: (input: AgentFormValues) =>
+      agentClient.updateAgent({
+        workerId: input.worker_id.trim(),
+        name: (input.name ?? "").trim(),
+        settings: {
+          projects: input.projects ?? [],
+          model: (input.model ?? "").trim(),
+          role: input.role || "viewer",
+        },
+      }),
+    onSuccess: async (res) => {
+      message.success(t("agents.saved", { id: res.agent?.workerId ?? "" }));
+      setFormOpen(false);
+      setEditAgent(null);
+      form.resetFields();
       await invalidate();
     },
     onError: (err) => message.error(t(errorMessageKey(err))),
@@ -133,13 +180,28 @@ export function AgentsPage() {
   });
 
   const openCreate = () => {
+    setEditAgent(null);
     form.resetFields();
+    form.setFieldsValue({ role: "viewer", projects: [], model: "" });
     setFormOpen(true);
   };
 
-  const handleCreate = async () => {
+  const openEdit = (agent: Agent) => {
+    setEditAgent(agent);
+    form.setFieldsValue({
+      worker_id: agent.workerId,
+      name: agent.name ?? "",
+      role: agent.settings?.role || "viewer",
+      projects: [...(agent.settings?.projects ?? [])],
+      model: agent.settings?.model ?? "",
+    });
+    setFormOpen(true);
+  };
+
+  const handleSave = async () => {
     const values = await form.validateFields();
-    await createAgent.mutateAsync(values);
+    if (editAgent) await updateAgent.mutateAsync(values);
+    else await createAgent.mutateAsync(values);
   };
 
   const confirmRotate = (agent: Agent) => {
@@ -219,7 +281,7 @@ export function AgentsPage() {
       </div>
 
       <Card style={{ marginBottom: 16 }}>
-        <Typography.Text strong>{t("agents.roleHint")}</Typography.Text>
+        <Typography.Text strong>{t("agents.roleAdminHint")}</Typography.Text>
         <Typography.Paragraph style={{ margin: "8px 0 0", color: "rgba(0,0,0,.65)" }}>
           {t("agents.bootstrapHint")}
         </Typography.Paragraph>
@@ -240,7 +302,7 @@ export function AgentsPage() {
               size="middle"
               pagination={false}
               dataSource={data.agents}
-              scroll={{ x: 1080 }}
+              scroll={{ x: 1400 }}
               columns={[
                 {
                   title: t("agents.workerId"),
@@ -251,6 +313,35 @@ export function AgentsPage() {
                       <div style={{ color: "rgba(0,0,0,.45)" }}>{a.name || "-"}</div>
                     </div>
                   ),
+                },
+                {
+                  title: t("agents.role"),
+                  dataIndex: "settings",
+                  render: (_: unknown, a) => {
+                    const role = a.settings?.role || "viewer";
+                    return <Tag color={roleColor(role)}>{roleText(role)}</Tag>;
+                  },
+                },
+                {
+                  title: t("agents.projects"),
+                  dataIndex: "settings",
+                  render: (_: unknown, a) => {
+                    const list = a.settings?.projects ?? [];
+                    return list.length ? (
+                      <Space size={[4, 4]} wrap>
+                        {list.map((p) => (
+                          <Tag key={p}>{p}</Tag>
+                        ))}
+                      </Space>
+                    ) : (
+                      <Tag>{t("agents.allProjects")}</Tag>
+                    );
+                  },
+                },
+                {
+                  title: t("agents.model"),
+                  dataIndex: "settings",
+                  render: (_: unknown, a) => a.settings?.model || "-",
                 },
                 {
                   title: t("agents.status"),
@@ -285,6 +376,9 @@ export function AgentsPage() {
                   title: t("common.actions"),
                   render: (_: unknown, a) => (
                     <Space size={4} wrap>
+                      <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(a)}>
+                        {t("common.edit")}
+                      </Button>
                       <Button
                         size="small"
                         icon={<DownloadOutlined />}
@@ -340,29 +434,67 @@ export function AgentsPage() {
 
       <Modal
         open={formOpen}
-        title={t("agents.newAgent")}
-        width={560}
+        title={editAgent ? t("agents.editAgent") : t("agents.newAgent")}
+        width={620}
         onCancel={() => {
           setFormOpen(false);
+          setEditAgent(null);
           form.resetFields();
         }}
-        onOk={() => void handleCreate()}
-        okText={t("common.create")}
+        onOk={() => void handleSave()}
+        okText={editAgent ? t("common.save") : t("common.create")}
         cancelText={t("common.cancel")}
-        confirmLoading={createAgent.isPending}
+        confirmLoading={createAgent.isPending || updateAgent.isPending}
         destroyOnHidden
       >
         <Form form={form} layout="vertical" requiredMark={false}>
           <Form.Item
             label={t("agents.workerId")}
             name="worker_id"
-            extra={t("agents.workerIdHint")}
+            extra={editAgent ? undefined : t("agents.workerIdHint")}
             rules={[{ required: true, message: t("agents.requiredWorkerId") }]}
           >
-            <Input placeholder={t("agents.workerIdPlaceholder")} autoComplete="off" />
+            <Input
+              disabled={Boolean(editAgent)}
+              placeholder={t("agents.workerIdPlaceholder")}
+              autoComplete="off"
+            />
           </Form.Item>
           <Form.Item label={t("agents.name")} name="name">
             <Input placeholder={t("agents.namePlaceholder")} autoComplete="off" />
+          </Form.Item>
+          <Form.Item
+            label={t("agents.role")}
+            name="role"
+            extra={t("agents.roleHint")}
+            rules={[{ required: true, message: t("agents.requiredRole") }]}
+          >
+            <Select
+              options={[
+                { value: "viewer", label: `${t("agents.roleViewer")} (viewer)` },
+                { value: "committer", label: `${t("agents.roleCommitter")} (committer)` },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item
+            label={t("agents.projects")}
+            name="projects"
+            extra={t("agents.projectsHint")}
+          >
+            <Select
+              mode="multiple"
+              allowClear
+              optionFilterProp="label"
+              loading={projects.isFetching}
+              placeholder={t("agents.projectsPlaceholder")}
+              options={(projects.data?.projects ?? []).map((p) => ({
+                value: p.id,
+                label: p.name ? `${p.id} · ${p.name}` : p.id,
+              }))}
+            />
+          </Form.Item>
+          <Form.Item label={t("agents.model")} name="model" extra={t("agents.modelHint")}>
+            <Input placeholder={t("agents.modelPlaceholder")} autoComplete="off" />
           </Form.Item>
         </Form>
       </Modal>

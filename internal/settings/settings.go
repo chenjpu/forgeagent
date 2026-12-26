@@ -214,13 +214,42 @@ func NormalizeModel(raw string) (string, error) {
 	return s, nil
 }
 
-// WorkerSettings is online per-worker configuration stored in the platform
-// document under "workers". Projects empty means the worker manages every
-// configured project; Model is the worker's default OpenCode model (project
-// model still takes precedence).
-type WorkerSettings struct {
+// Agent capability roles. viewer is read-only and never publishes; committer
+// may edit files and publish a branch/PR (never auto-merged). editor is
+// reserved for a future broader capability and is not selectable yet.
+const (
+	AgentRoleViewer    = "viewer"
+	AgentRoleCommitter = "committer"
+	AgentRoleEditor    = "editor"
+)
+
+// AgentSettings owns the platform-managed behavior of a digital employee:
+// managed projects (empty = all configured projects), default OpenCode model
+// and capability role.
+type AgentSettings struct {
 	Projects []string `json:"projects,omitempty"`
 	Model    string   `json:"model,omitempty"`
+	Role     string   `json:"role,omitempty"`
+}
+
+// WorkerSettings is kept as a compatibility alias for the platform document's
+// "workers" runtime projection; new configuration is maintained on Agent.
+type WorkerSettings = AgentSettings
+
+// NormalizeAgentRole validates and normalizes a capability role. Empty defaults
+// to viewer so legacy/missing settings remain least-privileged.
+func NormalizeAgentRole(raw string) (string, error) {
+	role := strings.ToLower(strings.TrimSpace(raw))
+	switch role {
+	case "", AgentRoleViewer:
+		return AgentRoleViewer, nil
+	case AgentRoleCommitter:
+		return AgentRoleCommitter, nil
+	case AgentRoleEditor:
+		return "", errors.New("agent role \"editor\" is reserved and not enabled yet")
+	default:
+		return "", fmt.Errorf("invalid agent role %q (want viewer or committer)", raw)
+	}
 }
 
 // NormalizeWorkerID trims and validates a worker id key.
@@ -240,11 +269,15 @@ func NormalizeWorkerID(raw string) (string, error) {
 	return id, nil
 }
 
-// NormalizeWorkerSettings trims, deduplicates and validates worker settings.
-func NormalizeWorkerSettings(ws WorkerSettings) (WorkerSettings, error) {
+// NormalizeAgentSettings trims, deduplicates and validates agent settings.
+func NormalizeAgentSettings(ws AgentSettings) (AgentSettings, error) {
 	model, err := NormalizeModel(ws.Model)
 	if err != nil {
-		return WorkerSettings{}, err
+		return AgentSettings{}, err
+	}
+	role, err := NormalizeAgentRole(ws.Role)
+	if err != nil {
+		return AgentSettings{}, err
 	}
 	seen := map[string]bool{}
 	var projects []string
@@ -254,7 +287,7 @@ func NormalizeWorkerSettings(ws WorkerSettings) (WorkerSettings, error) {
 			continue
 		}
 		if !event.ValidProject(id) {
-			return WorkerSettings{}, fmt.Errorf("invalid project id %q", id)
+			return AgentSettings{}, fmt.Errorf("invalid project id %q", id)
 		}
 		if seen[id] {
 			continue
@@ -262,10 +295,49 @@ func NormalizeWorkerSettings(ws WorkerSettings) (WorkerSettings, error) {
 		seen[id] = true
 		projects = append(projects, id)
 		if len(projects) > 64 {
-			return WorkerSettings{}, errors.New("too many worker projects (max 64)")
+			return AgentSettings{}, errors.New("too many worker projects (max 64)")
 		}
 	}
-	return WorkerSettings{Projects: projects, Model: model}, nil
+	return AgentSettings{Projects: projects, Model: model, Role: role}, nil
+}
+
+// NormalizeWorkerSettings is the compatibility entry point for the platform
+// document's workers projection.
+func NormalizeWorkerSettings(ws WorkerSettings) (WorkerSettings, error) {
+	return NormalizeAgentSettings(ws)
+}
+
+// ApplyAgentRole maps an agent capability role onto the existing project tool
+// profile / permissions / publish fields. viewer becomes read_only and never
+// publishes; committer is read_write with publish enabled (branch/PR only,
+// never auto-merge). Explicit deny rules from the project are preserved.
+func ApplyAgentRole(project Project, rawRole string) (Project, error) {
+	role, err := NormalizeAgentRole(rawRole)
+	if err != nil {
+		return project, err
+	}
+	switch role {
+	case AgentRoleViewer:
+		project.ToolProfile = ToolProfileReadOnly
+		filtered := make([]PermissionRule, 0, len(project.Permissions))
+		for _, rule := range project.Permissions {
+			if rule.Effect == "allow" && readOnlyBlockedAllowActions[strings.ToLower(rule.Action)] {
+				continue
+			}
+			filtered = append(filtered, rule)
+		}
+		project.Permissions = filtered
+		project.Publish.Enabled = false
+	case AgentRoleCommitter:
+		project.ToolProfile = ToolProfileReadWrite
+		publish, err := NormalizePublishConfig(project.Publish)
+		if err != nil {
+			return project, err
+		}
+		publish.Enabled = true
+		project.Publish = publish
+	}
+	return project, nil
 }
 
 // WorkerConfig returns the online settings for workerID (zero value when the

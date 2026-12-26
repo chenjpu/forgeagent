@@ -125,8 +125,9 @@ function buildReadme(input: AgentRuntimePackageInput, hasToken: boolean): string
     "## 说明",
     "",
     `- 控制面地址：${input.controlUrl}`,
+    "- 项目范围、默认模型与能力角色（viewer / committer）统一在控制台「Agent 注册」里维护，worker 本地不再需要配置这些字段。",
     "- 该 worker token 只应写入本机 `.env` 或环境变量；如泄露请在控制台 Agent 页面轮换。",
-    "- 平台未给该 worker 配置负责项目时，默认参与所有项目；可在控制台总览页 Worker 表格里限制负责项目。",
+    "- 平台未给该 worker 配置负责项目时，默认参与所有项目；可在「Agent 注册」里编辑负责项目。",
     "",
   ];
   return `${lines.join("\n")}`;

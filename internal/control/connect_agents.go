@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 
 	v1 "github.com/chenjpu/forgeagent/gen/forgeagent/v1"
 	"github.com/chenjpu/forgeagent/internal/auth"
+	"github.com/chenjpu/forgeagent/internal/gitea"
 	"github.com/chenjpu/forgeagent/internal/settings"
 	"github.com/chenjpu/forgeagent/internal/state"
 )
@@ -35,9 +37,28 @@ func agentTokenEnv(workerID string) string {
 	return "FORGEAGENT_WORKER_TOKEN_" + suffix
 }
 
+func protoAgentSettings(ws settings.AgentSettings) *v1.AgentSettings {
+	return &v1.AgentSettings{
+		Projects: append([]string(nil), ws.Projects...),
+		Model:    ws.Model,
+		Role:     ws.Role,
+	}
+}
+
+func settingsFromProto(in *v1.AgentSettings) settings.AgentSettings {
+	if in == nil {
+		return settings.AgentSettings{}
+	}
+	return settings.AgentSettings{
+		Projects: append([]string(nil), in.GetProjects()...),
+		Model:    in.GetModel(),
+		Role:     in.GetRole(),
+	}
+}
+
 // protoAgentView converts a stored agent record into a secret-free view.
 // TokenHash is never copied into the response.
-func protoAgentView(a state.AgentRecord) *v1.Agent {
+func protoAgentView(a state.AgentRecord, ws settings.AgentSettings) *v1.Agent {
 	return &v1.Agent{
 		WorkerId:  a.WorkerID,
 		Name:      a.Name,
@@ -48,6 +69,7 @@ func protoAgentView(a state.AgentRecord) *v1.Agent {
 		UpdatedAt: a.UpdatedAt,
 		CreatedBy: a.CreatedBy,
 		RotatedAt: a.RotatedAt,
+		Settings:  protoAgentSettings(ws),
 	}
 }
 
@@ -72,6 +94,142 @@ func clearWorkerSnapshot(s *Server, workerID string) {
 	}
 }
 
+func normalizedAgentSettings(doc settings.Document, workerID string) settings.AgentSettings {
+	ws, err := settings.NormalizeWorkerSettings(doc.WorkerConfig(workerID))
+	if err != nil {
+		return settings.AgentSettings{Role: settings.AgentRoleViewer}
+	}
+	return ws
+}
+
+func agentManagedProjects(ws settings.AgentSettings, doc settings.Document) []string {
+	if len(ws.Projects) > 0 {
+		return append([]string(nil), ws.Projects...)
+	}
+	ids := make([]string, 0, len(doc.Projects))
+	for _, p := range doc.Projects {
+		ids = append(ids, p.ID)
+	}
+	return ids
+}
+
+type agentSettingsError struct {
+	code    connect.Code
+	message string
+}
+
+func (e *agentSettingsError) Error() string { return e.message }
+
+// validateAgentSettings enforces project assignment rules, shared-project role
+// consistency and the Gitea token permission intersection. A committer requires
+// push permission on every managed project; a viewer requires pull (read). The
+// role remains the capability ceiling, so a viewer with a push-capable token
+// still stays read-only and never publishes.
+func (s *Server) validateAgentSettings(ctx context.Context, doc settings.Document, agents []state.AgentRecord, targetID string, ws settings.AgentSettings) error {
+	projectByID := make(map[string]settings.Project, len(doc.Projects))
+	for _, p := range doc.Projects {
+		projectByID[p.ID] = p
+	}
+	managed := agentManagedProjects(ws, doc)
+	if len(ws.Projects) > 0 {
+		for _, id := range ws.Projects {
+			if _, ok := projectByID[id]; !ok {
+				return &agentSettingsError{connect.CodeInvalidArgument, fmt.Sprintf("unknown project %q", id)}
+			}
+		}
+	}
+
+	targetManaged := make(map[string]bool, len(managed))
+	for _, id := range managed {
+		targetManaged[id] = true
+	}
+	for _, other := range agents {
+		if other.WorkerID == targetID || other.Disabled {
+			continue
+		}
+		otherWS := normalizedAgentSettings(doc, other.WorkerID)
+		if otherWS.Role == ws.Role {
+			continue
+		}
+		for _, id := range agentManagedProjects(otherWS, doc) {
+			if targetManaged[id] {
+				return &agentSettingsError{
+					connect.CodeFailedPrecondition,
+					fmt.Sprintf("project %q is shared with worker %q using role %q; workers on the same project must use the same role", id, other.WorkerID, otherWS.Role),
+				}
+			}
+		}
+	}
+
+	if len(managed) == 0 {
+		return nil
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	for _, id := range managed {
+		p := projectByID[id]
+		token, source, err := resolveBotCredential(p)
+		if err != nil {
+			s.logf("control: agent %s validation project=%s bot credential unavailable source=%s: %v", targetID, id, source, err)
+			return &agentSettingsError{connect.CodeFailedPrecondition, fmt.Sprintf("project %q has no usable Gitea bot credential", id)}
+		}
+		gc, err := gitea.NewClient(p.GiteaURL, token, p.Repo)
+		if err != nil {
+			s.logf("control: agent %s validation project=%s invalid gitea config: %v", targetID, id, err)
+			return &agentSettingsError{connect.CodeFailedPrecondition, fmt.Sprintf("project %q has invalid Gitea configuration", id)}
+		}
+		repo, err := gc.GetRepository(callCtx)
+		if err != nil {
+			s.logf("control: agent %s validation project=%s gitea permission check failed: %v", targetID, id, err)
+			return &agentSettingsError{connect.CodeUnavailable, fmt.Sprintf("failed to verify Gitea permissions for project %q", id)}
+		}
+		switch ws.Role {
+		case settings.AgentRoleCommitter:
+			if !repo.Permissions.Push || !repo.Permissions.Pull {
+				return &agentSettingsError{connect.CodeFailedPrecondition, fmt.Sprintf("project %q bot token lacks push permission required by role %q", id, ws.Role)}
+			}
+		default:
+			if !repo.Permissions.Pull {
+				return &agentSettingsError{connect.CodeFailedPrecondition, fmt.Sprintf("project %q bot token lacks pull permission required by role %q", id, ws.Role)}
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Server) validateAgentSettingsOrConnectErr(ctx context.Context, doc settings.Document, agents []state.AgentRecord, targetID string, ws settings.AgentSettings) error {
+	if err := s.validateAgentSettings(ctx, doc, agents, targetID, ws); err != nil {
+		var aerr *agentSettingsError
+		if errors.As(err, &aerr) {
+			return connectErr(aerr.code, aerr.message)
+		}
+		s.logf("control: validate agent %s settings failed: %v", targetID, err)
+		return connectErr(connect.CodeUnavailable, "failed to validate agent settings")
+	}
+	return nil
+}
+
+func saveAgentSettings(doc *settings.Document, workerID string, ws settings.AgentSettings) {
+	if doc.Workers == nil {
+		doc.Workers = map[string]settings.AgentSettings{}
+	}
+	doc.Workers[workerID] = ws
+}
+
+func removeAgentSettings(doc *settings.Document, workerID string) bool {
+	if doc.Workers == nil {
+		return false
+	}
+	if _, ok := doc.Workers[workerID]; !ok {
+		return false
+	}
+	delete(doc.Workers, workerID)
+	if len(doc.Workers) == 0 {
+		doc.Workers = nil
+	}
+	return true
+}
+
 func (h *connectService) ListAgents(ctx context.Context, _ *v1.ListAgentsRequest) (*v1.ListAgentsResponse, error) {
 	if _, err := requireRole(ctx, auth.RoleAdmin); err != nil {
 		return nil, err
@@ -81,9 +239,14 @@ func (h *connectService) ListAgents(ctx context.Context, _ *v1.ListAgentsRequest
 		h.s.logf("control: list agents failed: %v", err)
 		return nil, connectErr(connect.CodeUnavailable, "failed to list agents")
 	}
+	doc, _, err := h.s.loadDoc()
+	if err != nil {
+		h.s.logf("control: load platform config failed: %v", err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
 	resp := &v1.ListAgentsResponse{}
 	for _, a := range agents {
-		resp.Agents = append(resp.Agents, protoAgentView(a))
+		resp.Agents = append(resp.Agents, protoAgentView(a, normalizedAgentSettings(doc, a.WorkerID)))
 	}
 	return resp, nil
 }
@@ -102,10 +265,32 @@ func (h *connectService) CreateAgent(ctx context.Context, req *v1.CreateAgentReq
 	if err != nil {
 		return nil, connectErr(connect.CodeInvalidArgument, err.Error())
 	}
+	ws, err := settings.NormalizeAgentSettings(settingsFromProto(req.GetSettings()))
+	if err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, "invalid agent settings: "+err.Error())
+	}
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
 	if _, exists, err := s.backend.GetAgent(workerID); err != nil {
 		return nil, connectErr(connect.CodeUnavailable, "failed to check agent")
 	} else if exists {
 		return nil, connectErr(connect.CodeAlreadyExists, "agent already exists")
+	}
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	agents, err := s.backend.ListAgents()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to list agents")
+	}
+	if err := s.validateAgentSettingsOrConnectErr(ctx, doc, agents, workerID, ws); err != nil {
+		return nil, err
+	}
+	saveAgentSettings(&doc, workerID, ws)
+	if _, err := s.backend.SavePlatformConfig(doc); err != nil {
+		s.logf("control: create agent %s save settings failed: %v", workerID, err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to save agent settings")
 	}
 	token, tokenHash, err := auth.NewSessionToken()
 	if err != nil {
@@ -120,8 +305,77 @@ func (h *connectService) CreateAgent(ctx context.Context, req *v1.CreateAgentReq
 		s.logf("control: create agent %s failed: %v", workerID, err)
 		return nil, connectErr(connect.CodeUnavailable, "failed to create agent")
 	}
-	s.logf("control: agent %s created by=%s", workerID, actor.Username)
-	return &v1.CreateAgentResponse{Agent: protoAgentView(rec), Token: token}, nil
+	s.logf("control: agent %s created by=%s role=%s projects=%d", workerID, actor.Username, ws.Role, len(ws.Projects))
+	return &v1.CreateAgentResponse{Agent: protoAgentView(rec, ws), Token: token}, nil
+}
+
+func (h *connectService) UpdateAgent(ctx context.Context, req *v1.UpdateAgentRequest) (*v1.UpdateAgentResponse, error) {
+	s := h.s
+	actor, err := requireRole(ctx, auth.RoleAdmin)
+	if err != nil {
+		return nil, err
+	}
+	workerID, err := settings.NormalizeWorkerID(req.GetWorkerId())
+	if err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, "invalid worker_id")
+	}
+	name, err := normalizeAgentName(req.GetName(), workerID)
+	if err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, err.Error())
+	}
+	ws, err := settings.NormalizeAgentSettings(settingsFromProto(req.GetSettings()))
+	if err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, "invalid agent settings: "+err.Error())
+	}
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	rec, found, err := s.backend.GetAgent(workerID)
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load agent")
+	}
+	if !found {
+		return nil, connectErr(connect.CodeNotFound, "agent not found")
+	}
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	agents, err := s.backend.ListAgents()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to list agents")
+	}
+	if !rec.Disabled {
+		if err := s.validateAgentSettingsOrConnectErr(ctx, doc, agents, workerID, ws); err != nil {
+			return nil, err
+		}
+	} else if len(ws.Projects) > 0 {
+		for _, id := range ws.Projects {
+			found := false
+			for _, p := range doc.Projects {
+				if p.ID == id {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return nil, connectErr(connect.CodeInvalidArgument, fmt.Sprintf("unknown project %q", id))
+			}
+		}
+	}
+	saveAgentSettings(&doc, workerID, ws)
+	if _, err := s.backend.SavePlatformConfig(doc); err != nil {
+		s.logf("control: update agent %s save settings failed: %v", workerID, err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to save agent settings")
+	}
+	now := s.now().UTC().Format(time.RFC3339)
+	rec.Name = name
+	rec.UpdatedAt = now
+	if err := s.backend.PutAgent(rec); err != nil {
+		s.logf("control: update agent %s failed: %v", workerID, err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to update agent")
+	}
+	s.logf("control: agent %s updated by=%s role=%s projects=%d", workerID, actor.Username, ws.Role, len(ws.Projects))
+	return &v1.UpdateAgentResponse{Agent: protoAgentView(rec, ws)}, nil
 }
 
 func (h *connectService) RotateAgentToken(ctx context.Context, req *v1.RotateAgentTokenRequest) (*v1.RotateAgentTokenResponse, error) {
@@ -154,8 +408,12 @@ func (h *connectService) RotateAgentToken(ctx context.Context, req *v1.RotateAge
 		return nil, connectErr(connect.CodeUnavailable, "failed to rotate agent token")
 	}
 	clearWorkerSnapshot(s, workerID)
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
 	s.logf("control: agent %s token rotated by=%s", workerID, actor.Username)
-	return &v1.RotateAgentTokenResponse{Agent: protoAgentView(rec), Token: token}, nil
+	return &v1.RotateAgentTokenResponse{Agent: protoAgentView(rec, normalizedAgentSettings(doc, workerID)), Token: token}, nil
 }
 
 func (h *connectService) SetAgentDisabled(ctx context.Context, req *v1.SetAgentDisabledRequest) (*v1.SetAgentDisabledResponse, error) {
@@ -168,6 +426,9 @@ func (h *connectService) SetAgentDisabled(ctx context.Context, req *v1.SetAgentD
 	if err != nil {
 		return nil, connectErr(connect.CodeInvalidArgument, "invalid worker_id")
 	}
+	disabled := req.GetDisabled()
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
 	rec, found, err := s.backend.GetAgent(workerID)
 	if err != nil {
 		return nil, connectErr(connect.CodeUnavailable, "failed to load agent")
@@ -175,7 +436,20 @@ func (h *connectService) SetAgentDisabled(ctx context.Context, req *v1.SetAgentD
 	if !found {
 		return nil, connectErr(connect.CodeNotFound, "agent not found")
 	}
-	disabled := req.GetDisabled()
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	if !disabled && rec.Disabled {
+		agents, err := s.backend.ListAgents()
+		if err != nil {
+			return nil, connectErr(connect.CodeUnavailable, "failed to list agents")
+		}
+		ws := normalizedAgentSettings(doc, workerID)
+		if err := s.validateAgentSettingsOrConnectErr(ctx, doc, agents, workerID, ws); err != nil {
+			return nil, err
+		}
+	}
 	if rec.Disabled != disabled {
 		rec.Disabled = disabled
 		rec.UpdatedAt = s.now().UTC().Format(time.RFC3339)
@@ -188,7 +462,7 @@ func (h *connectService) SetAgentDisabled(ctx context.Context, req *v1.SetAgentD
 		}
 		s.logf("control: agent %s disabled=%t by=%s", workerID, disabled, actor.Username)
 	}
-	return &v1.SetAgentDisabledResponse{Agent: protoAgentView(rec)}, nil
+	return &v1.SetAgentDisabledResponse{Agent: protoAgentView(rec, normalizedAgentSettings(doc, workerID))}, nil
 }
 
 func (h *connectService) DeleteAgent(ctx context.Context, req *v1.DeleteAgentRequest) (*v1.DeleteAgentResponse, error) {
@@ -201,10 +475,22 @@ func (h *connectService) DeleteAgent(ctx context.Context, req *v1.DeleteAgentReq
 	if err != nil {
 		return nil, connectErr(connect.CodeInvalidArgument, "invalid worker_id")
 	}
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
 	if _, found, err := s.backend.GetAgent(workerID); err != nil {
 		return nil, connectErr(connect.CodeUnavailable, "failed to load agent")
 	} else if !found {
 		return nil, connectErr(connect.CodeNotFound, "agent not found")
+	}
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	if removeAgentSettings(&doc, workerID) {
+		if _, err := s.backend.SavePlatformConfig(doc); err != nil {
+			s.logf("control: delete agent %s settings failed: %v", workerID, err)
+			return nil, connectErr(connect.CodeUnavailable, "failed to delete agent settings")
+		}
 	}
 	if err := s.backend.DeleteAgent(workerID); err != nil {
 		s.logf("control: delete agent %s failed: %v", workerID, err)

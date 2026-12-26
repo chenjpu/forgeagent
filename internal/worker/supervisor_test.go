@@ -1346,6 +1346,57 @@ func TestSupervisorWorkspaceSessionAndPolicyChange(t *testing.T) {
 	}
 }
 
+func TestSupervisorAgentRoleMapsProjectPolicyAndPublish(t *testing.T) {
+	f := newFixture(t)
+	project := f.sup.cfg.Projects[0]
+	project.Workdir = t.TempDir()
+	project.ToolProfile = settings.ToolProfileReadWrite
+	project.Permissions = []settings.PermissionRule{
+		{Action: "edit", Resource: "*", Effect: "allow"},
+		{Action: "read", Resource: "*.env", Effect: "deny"},
+	}
+	project.Publish = settings.PublishConfig{Enabled: true, BranchPrefix: "bot/"}
+	doc := settings.Document{
+		Projects: []settings.Project{project},
+		Workers: map[string]settings.WorkerSettings{
+			f.sup.cfg.WorkerID: {Projects: []string{"demo"}, Role: settings.AgentRoleViewer},
+		},
+	}
+	if err := f.sup.ApplyPlatform(doc); err != nil {
+		t.Fatalf("ApplyPlatform viewer: %v", err)
+	}
+	viewer, _ := f.sup.project("demo")
+	if viewer == nil || viewer.ToolProfile != settings.ToolProfileReadOnly || viewer.Publish.Enabled {
+		t.Fatalf("viewer project = %+v", viewer)
+	}
+	for _, pair := range permissionPairs(f.sup.sessionPermissions(viewer, "/ws")) {
+		if pair[0] == "edit" && pair[2] == "allow" {
+			t.Fatalf("viewer session allowed edit: %+v", f.sup.sessionPermissions(viewer, "/ws"))
+		}
+	}
+	if len(viewer.Permissions) != 1 || viewer.Permissions[0].Effect != "deny" {
+		t.Fatalf("viewer permissions = %+v", viewer.Permissions)
+	}
+
+	doc.Workers[f.sup.cfg.WorkerID] = settings.WorkerSettings{Projects: []string{"demo"}, Role: settings.AgentRoleCommitter}
+	if err := f.sup.ApplyPlatform(doc); err != nil {
+		t.Fatalf("ApplyPlatform committer: %v", err)
+	}
+	committer, _ := f.sup.project("demo")
+	if committer == nil || committer.ToolProfile != settings.ToolProfileReadWrite || !committer.Publish.Enabled || committer.Publish.BranchPrefix != "bot/" {
+		t.Fatalf("committer project = %+v", committer)
+	}
+	foundEdit := false
+	for _, pair := range permissionPairs(f.sup.sessionPermissions(committer, "/ws")) {
+		if pair[0] == "edit" && pair[2] == "allow" {
+			foundEdit = true
+		}
+	}
+	if !foundEdit {
+		t.Fatalf("committer session lacks edit permission: %+v", f.sup.sessionPermissions(committer, "/ws"))
+	}
+}
+
 func permissionPairs(rules []opencode.PermissionRule) [][3]string {
 	out := make([][3]string, 0, len(rules))
 	for _, r := range rules {

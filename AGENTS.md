@@ -43,12 +43,12 @@
 - **回复有效性**：OpenCode 返回原始 tool-call 标记（DSML/XML invoke/function_call 等）时不得发到 Gitea，worker 必须请求纯文本修正，仍失败则报错重试/DLQ。
 - **TTL 与容量**：审计/已处理/回复/inflight/DLQ 必须有界；`events`/`replies` 是可选观测缓存，不是长期历史库；`resources`/`pending`/`agents` 不设 TTL（丢了会破坏会话映射、待处理事件或 worker 身份），需显式清理/归档策略。
 - **认证与脱敏**：控制面除 `/healthz`、`AuthService.Login`、`SystemService.Health`、`WorkerService.Bootstrap`（handler 内校验 worker bearer token）与静态 SPA 入口外全部要求认证；默认 owner 仅在用户桶为空时由配置 `admin_user` + `admin_password(_env)` 创建；密码只存 bcrypt 哈希，会话 KV 只存 token 的 SHA-256；Connect 未认证返回 `unauthenticated`，无权限返回 `permission_denied`；旧 REST 同步角色校验；禁止把内部错误原文或驱动错误返回给客户端。relay 心跳必须校验 Agent bearer token 与 `worker_id` 绑定，禁用/删除/轮换后旧 token 立即失效。
-- **用户与角色**：owner（用户管理 + 全部操作，含删除项目）、admin（项目/凭据/规则/Webhook + Agent 管理 + 运维操作，不能管用户/删项目）、operator（查看 + CheckBot/重放/DLQ 删除/重置会话/忘记 worker）、viewer（只读）；Agent 注册表与 token 仅 owner/admin 管理；至少保留一个启用 owner；禁用/改密/改角色吊销该用户全部会话；所有权限必须在服务端 Connect handler 与旧 REST 校验，前端隐藏只是体验。
+- **用户与角色**：owner（用户管理 + 全部操作，含删除项目）、admin（项目/凭据/规则/Webhook + Agent 管理 + 运维操作，不能管用户/删项目）、operator（查看 + CheckBot/重放/DLQ 删除/重置会话/忘记 worker）、viewer（只读）；Agent 注册表、token 与数字员工配置（负责项目、默认模型、能力角色 viewer/committer，editor 预留）仅 owner/admin 管理；能力角色必须映射到 `tool_profile`/`permissions`/`publish` 并在保存时校验项目 bot token 的 Gitea 实际权限取交集，同一项目上的 worker 角色必须一致，禁止只做展示标签；至少保留一个启用 owner；禁用/改密/改角色吊销该用户全部会话；所有权限必须在服务端 Connect handler 与旧 REST 校验，前端隐藏只是体验。
 - **proto 契约**：新增字段保持 wire 兼容；破坏性变更必须走 L 级人工评审；请求校验在 handler/服务层完成，错误统一映射到 Connect Code。
 - **前端**：React 19 + TypeScript + Ant Design + TanStack Query + Connect-Web；用户文案统一走 `src/lib/i18n.ts` 的 zh-CN 资源，Connect 错误码经 `src/lib/errors.ts` 映射（不回显服务端原文）；加载/错误/空态使用共享 `PageLoading`/`PageError`/`EmptyState`/`AsyncView`；不要引入 Tailwind 或第二套样式体系。
 - **凭据只走环境变量/密钥管理**；配置文件示例只能引用 env 名。
 
-- **身份与本地配置边界**：worker 工作目录即启动命令所在目录（cwd）；显式 `worker_id` 优先，否则在 cwd 生成/复用 `.forgeagent-worker-id`（0600），重启后仍能匹配平台文档 `workers[worker_id]`，不再使用 `主机名-pid`。`worker.json` 只保留进程/机器级 bootstrap 参数与凭据，控制面只改共享平台文档，不回写 `worker.json`。配置 `control_url` + `worker_token_env`（优先）/`worker_token` 为注册模式：启动时调用 `WorkerService.Bootstrap` 获取共享连接参数，本地 `projects` 可为空由平台文档下发；无 `control_url` 的旧手写配置保留本地兼容模式并输出警告。
+- **身份与本地配置边界**：worker 工作目录即启动命令所在目录（cwd）；显式 `worker_id` 优先，否则在 cwd 生成/复用 `.forgeagent-worker-id`（0600），重启后仍能匹配平台文档 `workers[worker_id]`，不再使用 `主机名-pid`。`worker.json` 只保留进程/机器级 bootstrap 参数与凭据，控制面只改共享平台文档，不回写 `worker.json`。配置 `control_url` + `worker_token_env`（优先）/`worker_token` 为注册模式：启动时调用 `WorkerService.Bootstrap` 获取共享连接参数；负责项目、默认模型与能力角色统一在 Agent 创建/编辑处维护，由平台文档 `workers` 投影热下发，worker 本地不再配置这些字段；无 `control_url` 的旧手写配置保留本地兼容模式并输出警告。
 
 ## 目录布局
 

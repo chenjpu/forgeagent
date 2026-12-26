@@ -107,13 +107,22 @@ type PullRequest struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// RepositoryPermissions is the authenticated token's effective permission on
+// the repository as reported by Gitea.
+type RepositoryPermissions struct {
+	Admin bool `json:"admin"`
+	Push  bool `json:"push"`
+	Pull  bool `json:"pull"`
+}
+
 // Repository is the subset of a Gitea repository needed by the worker.
 type Repository struct {
-	ID            int64  `json:"id"`
-	FullName      string `json:"full_name"`
-	DefaultBranch string `json:"default_branch"`
-	HTMLURL       string `json:"html_url"`
-	Private       bool   `json:"private"`
+	ID            int64                 `json:"id"`
+	FullName      string                `json:"full_name"`
+	DefaultBranch string                `json:"default_branch"`
+	HTMLURL       string                `json:"html_url"`
+	Private       bool                  `json:"private"`
+	Permissions   RepositoryPermissions `json:"permissions"`
 }
 
 // Comment is a Gitea issue/PR conversation comment.

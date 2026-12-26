@@ -1,13 +1,10 @@
-import { DeleteOutlined, EditOutlined, ReloadOutlined } from "@ant-design/icons";
+import { DeleteOutlined, ReloadOutlined } from "@ant-design/icons";
 import {
   App,
   Button,
   Card,
   Col,
   Descriptions,
-  Form,
-  Input,
-  Modal,
   Row,
   Space,
   Statistic,
@@ -16,7 +13,6 @@ import {
   Typography,
 } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
@@ -32,29 +28,10 @@ export function OverviewPage() {
   const me = useMe();
   const role = me.data?.user?.role ?? "viewer";
   const canOperator = role === "owner" || role === "admin" || role === "operator";
-  const canAdmin = role === "owner" || role === "admin";
-  const [form] = Form.useForm<{ projects?: string; model?: string }>();
-  const [settingsWorker, setSettingsWorker] = useState<string | null>(null);
   const overview = useOverview();
   const workers = useQuery({
     queryKey: ["workers"],
     queryFn: () => workerClient.listWorkers({}),
-  });
-  const updateWorkerSettings = useMutation({
-    mutationFn: (args: { id: string; projects: string[]; model: string }) =>
-      workerClient.updateWorkerSettings({
-        workerId: args.id,
-        settings: { projects: args.projects, model: args.model },
-      }),
-    onSuccess: async (res, args) => {
-      message.success(
-        t("overview.workerSettingsSaved", { id: args.id, revision: res.revision }),
-      );
-      setSettingsWorker(null);
-      await queryClient.invalidateQueries({ queryKey: ["workers"] });
-      await queryClient.invalidateQueries({ queryKey: overviewQueryKey });
-    },
-    onError: (err) => message.error(t(errorMessageKey(err))),
   });
   const deleteWorker = useMutation({
     mutationFn: (id: string) => workerClient.deleteWorker({ id }),
@@ -72,30 +49,6 @@ export function OverviewPage() {
       content: t("overview.forgetConfirm"),
       onOk: () => deleteWorker.mutateAsync(id),
     });
-  };
-
-  const openWorkerSettings = (id: string) => {
-    const ws = workers.data?.settings?.[id];
-    form.setFieldsValue({
-      projects: (ws?.projects ?? []).join(", "),
-      model: ws?.model ?? "",
-    });
-    setSettingsWorker(id);
-  };
-
-  const handleSaveWorkerSettings = async () => {
-    if (!settingsWorker) return;
-    const values = await form.validateFields();
-    const projects = (values.projects ?? "")
-      .split(",")
-      .map((v) => v.trim())
-      .filter(Boolean);
-    const model = (values.model ?? "").trim();
-    try {
-      await updateWorkerSettings.mutateAsync({ id: settingsWorker, projects, model });
-    } catch {
-      // Error toast is handled by the mutation.
-    }
   };
 
   return (
@@ -154,6 +107,9 @@ export function OverviewPage() {
             </Card>
 
             <Card style={{ marginTop: 16 }} title={t("overview.workersTitle")}>
+              <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
+                {t("overview.workerSettingsHint")}
+              </Typography.Paragraph>
               <AsyncView
                 query={workers}
                 isEmpty={(d) => d.workers.length === 0}
@@ -185,6 +141,7 @@ export function OverviewPage() {
                           return (
                             <div>
                               <Space size={[4, 4]} wrap>
+                                {ws?.role ? <Tag color={ws.role === "committer" ? "green" : "blue"}>{ws.role}</Tag> : null}
                                 {projects.length ? (
                                   projects.map((p) => <Tag key={p}>{p}</Tag>)
                                 ) : (
@@ -218,14 +175,6 @@ export function OverviewPage() {
                           <Space size={[4, 4]} wrap>
                             <Button
                               size="small"
-                              icon={<EditOutlined />}
-                              disabled={!canAdmin}
-                              onClick={() => openWorkerSettings(w.workerId)}
-                            >
-                              {t("overview.editWorkerSettings")}
-                            </Button>
-                            <Button
-                              size="small"
                               danger
                               icon={<DeleteOutlined />}
                               disabled={!canOperator}
@@ -245,29 +194,6 @@ export function OverviewPage() {
           </>
         )}
       </AsyncView>
-      <Modal
-        open={settingsWorker !== null}
-        title={`${t("overview.editWorkerSettings")} · ${settingsWorker ?? ""}`}
-        onCancel={() => setSettingsWorker(null)}
-        onOk={() => void handleSaveWorkerSettings()}
-        okText={t("common.save")}
-        cancelText={t("common.cancel")}
-        confirmLoading={updateWorkerSettings.isPending}
-        destroyOnHidden
-      >
-        <Form form={form} layout="vertical">
-          <Form.Item
-            label={t("overview.workerProjects")}
-            name="projects"
-            extra={t("overview.workerProjectsHint")}
-          >
-            <Input placeholder={t("overview.workerProjectsPlaceholder")} />
-          </Form.Item>
-          <Form.Item label={t("overview.workerModel")} name="model" extra={t("overview.workerModelHint")}>
-            <Input placeholder={t("overview.workerModelPlaceholder")} />
-          </Form.Item>
-        </Form>
-      </Modal>
       <Typography.Paragraph type="secondary" style={{ marginTop: 16, fontSize: 12 }}>
         {t("app.subtitle")}
       </Typography.Paragraph>

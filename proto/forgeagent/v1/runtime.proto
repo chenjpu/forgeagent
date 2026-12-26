@@ -20,6 +20,7 @@ service WorkerService {
 service AgentService {
   rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
   rpc CreateAgent(CreateAgentRequest) returns (CreateAgentResponse);
+  rpc UpdateAgent(UpdateAgentRequest) returns (UpdateAgentResponse);
   rpc RotateAgentToken(RotateAgentTokenRequest) returns (RotateAgentTokenResponse);
   rpc SetAgentDisabled(SetAgentDisabledRequest) returns (SetAgentDisabledResponse);
   rpc DeleteAgent(DeleteAgentRequest) returns (DeleteAgentResponse);
@@ -78,11 +79,22 @@ message Worker {
   WorkerSummary summary = 12;
 }
 
-// WorkerSettings is the online per-worker configuration: which projects it
-// manages (empty = all) and its default OpenCode model.
+// WorkerSettings is the legacy per-worker configuration payload. New
+// configuration is maintained on AgentService through AgentSettings; this
+// message remains wire-compatible and carries the same fields.
 message WorkerSettings {
   repeated string projects = 1;
   string model = 2;
+  string role = 3;
+}
+
+// AgentSettings owns the platform-managed behavior of a digital employee:
+// managed projects (empty = all), default model and capability role
+// (viewer or committer; editor is reserved).
+message AgentSettings {
+  repeated string projects = 1;
+  string model = 2;
+  string role = 3;
 }
 
 message ListWorkersRequest {}
@@ -130,8 +142,10 @@ message BootstrapResponse {
   string inflight_ttl = 10;
 }
 
-// Agent is a registered worker identity. Token material is never returned
-// after creation/rotation; token_set only reports whether a hash is stored.
+// Agent is a registered worker identity and the single place where digital
+// employee behavior (projects, model and capability role) is maintained.
+// Token material is never returned after creation/rotation; token_set only
+// reports whether a hash is stored.
 message Agent {
   string worker_id = 1;
   string name = 2;
@@ -142,6 +156,7 @@ message Agent {
   string updated_at = 7;
   string created_by = 8;
   string rotated_at = 9;
+  AgentSettings settings = 10;
 }
 
 message ListAgentsRequest {}
@@ -153,12 +168,23 @@ message ListAgentsResponse {
 message CreateAgentRequest {
   string worker_id = 1;
   string name = 2;
+  AgentSettings settings = 3;
 }
 
 message CreateAgentResponse {
   Agent agent = 1;
   // token is shown once and never persisted or returned again.
   string token = 2;
+}
+
+message UpdateAgentRequest {
+  string worker_id = 1;
+  string name = 2;
+  AgentSettings settings = 3;
+}
+
+message UpdateAgentResponse {
+  Agent agent = 1;
 }
 
 message RotateAgentTokenRequest {

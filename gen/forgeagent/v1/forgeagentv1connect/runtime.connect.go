@@ -43,6 +43,8 @@ const (
 	AgentServiceListAgentsProcedure = "/forgeagent.v1.AgentService/ListAgents"
 	// AgentServiceCreateAgentProcedure is the procedure name of the AgentService's CreateAgent RPC.
 	AgentServiceCreateAgentProcedure = "/forgeagent.v1.AgentService/CreateAgent"
+	// AgentServiceUpdateAgentProcedure is the procedure name of the AgentService's UpdateAgent RPC.
+	AgentServiceUpdateAgentProcedure = "/forgeagent.v1.AgentService/UpdateAgent"
 	// AgentServiceRotateAgentTokenProcedure is the procedure name of the AgentService's
 	// RotateAgentToken RPC.
 	AgentServiceRotateAgentTokenProcedure = "/forgeagent.v1.AgentService/RotateAgentToken"
@@ -248,6 +250,13 @@ var (
 			Procedure:  AgentServiceCreateAgentProcedure,
 		}
 	})
+	agentServiceUpdateAgentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("AgentService").Methods().ByName("UpdateAgent"),
+			Procedure:  AgentServiceUpdateAgentProcedure,
+		}
+	})
 	agentServiceRotateAgentTokenSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -275,6 +284,7 @@ var (
 type AgentServiceClient interface {
 	ListAgents(context.Context, *v1.ListAgentsRequest) (*v1.ListAgentsResponse, error)
 	CreateAgent(context.Context, *v1.CreateAgentRequest) (*v1.CreateAgentResponse, error)
+	UpdateAgent(context.Context, *v1.UpdateAgentRequest) (*v1.UpdateAgentResponse, error)
 	RotateAgentToken(context.Context, *v1.RotateAgentTokenRequest) (*v1.RotateAgentTokenResponse, error)
 	SetAgentDisabled(context.Context, *v1.SetAgentDisabledRequest) (*v1.SetAgentDisabledResponse, error)
 	DeleteAgent(context.Context, *v1.DeleteAgentRequest) (*v1.DeleteAgentResponse, error)
@@ -290,6 +300,7 @@ func NewAgentServiceClient(client *connect.Client) AgentServiceClient {
 type AgentServiceHandler interface {
 	ListAgents(context.Context, *v1.ListAgentsRequest) (*v1.ListAgentsResponse, error)
 	CreateAgent(context.Context, *v1.CreateAgentRequest) (*v1.CreateAgentResponse, error)
+	UpdateAgent(context.Context, *v1.UpdateAgentRequest) (*v1.UpdateAgentResponse, error)
 	RotateAgentToken(context.Context, *v1.RotateAgentTokenRequest) (*v1.RotateAgentTokenResponse, error)
 	SetAgentDisabled(context.Context, *v1.SetAgentDisabledRequest) (*v1.SetAgentDisabledResponse, error)
 	DeleteAgent(context.Context, *v1.DeleteAgentRequest) (*v1.DeleteAgentResponse, error)
@@ -302,6 +313,7 @@ func RegisterAgentServiceHandler(server *connect.Server, svc AgentServiceHandler
 	server.Register(
 		connect.Method{Spec: agentServiceListAgentsSpec(), Handler: adapter.listAgents},
 		connect.Method{Spec: agentServiceCreateAgentSpec(), Handler: adapter.createAgent},
+		connect.Method{Spec: agentServiceUpdateAgentSpec(), Handler: adapter.updateAgent},
 		connect.Method{Spec: agentServiceRotateAgentTokenSpec(), Handler: adapter.rotateAgentToken},
 		connect.Method{Spec: agentServiceSetAgentDisabledSpec(), Handler: adapter.setAgentDisabled},
 		connect.Method{Spec: agentServiceDeleteAgentSpec(), Handler: adapter.deleteAgent},
@@ -317,6 +329,10 @@ func (UnimplementedAgentServiceHandler) ListAgents(context.Context, *v1.ListAgen
 
 func (UnimplementedAgentServiceHandler) CreateAgent(context.Context, *v1.CreateAgentRequest) (*v1.CreateAgentResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.AgentService.CreateAgent is not implemented")
+}
+
+func (UnimplementedAgentServiceHandler) UpdateAgent(context.Context, *v1.UpdateAgentRequest) (*v1.UpdateAgentResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.AgentService.UpdateAgent is not implemented")
 }
 
 func (UnimplementedAgentServiceHandler) RotateAgentToken(context.Context, *v1.RotateAgentTokenRequest) (*v1.RotateAgentTokenResponse, error) {
@@ -346,6 +362,14 @@ func (c *agentServiceClient) ListAgents(ctx context.Context, req *v1.ListAgentsR
 func (c *agentServiceClient) CreateAgent(ctx context.Context, req *v1.CreateAgentRequest) (*v1.CreateAgentResponse, error) {
 	var res v1.CreateAgentResponse
 	if err := c.client.CallUnary(ctx, agentServiceCreateAgentSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *agentServiceClient) UpdateAgent(ctx context.Context, req *v1.UpdateAgentRequest) (*v1.UpdateAgentResponse, error) {
+	var res v1.UpdateAgentResponse
+	if err := c.client.CallUnary(ctx, agentServiceUpdateAgentSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -395,6 +419,18 @@ func (h agentServiceHandler) createAgent(ctx context.Context, _ connect.Spec, st
 		return err
 	}
 	res, err := h.svc.CreateAgent(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h agentServiceHandler) updateAgent(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateAgentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateAgent(ctx, &req)
 	if err != nil {
 		return err
 	}

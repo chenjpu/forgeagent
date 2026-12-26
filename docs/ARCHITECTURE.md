@@ -39,6 +39,7 @@
   - `BotToken`/`BotTokenEnv`：forgeagent-worker 后端 Gitea 操作（读取 Issue/PR/评论/diff、回写评论、reconcile）使用的机器人账号 token，优先于 `Token`。
   - `BotUsername`（兼容输入 `@name`，归一化存储为 `name`）：机器人账号用户名，用于防循环、分配/review 触发判断、prompt 身份说明，并自动作为 Gitea `@<bot_username>` 提及触发词。
 - `Triggers` 与 `NormalizeTriggers` 统一触发规则的默认值与归一化；relay/worker/control 复用同一类型，避免配置漂移。
+- `AgentSettings`（`WorkerSettings` 兼容别名）：`projects`、`model`、`role`（`viewer`/`committer`，`editor` 预留）；负责项目、模型与角色统一在 Agent 创建/编辑维护，并投影到平台文档 `Document.Workers[worker_id]` 供 worker 热加载。`ApplyAgentRole` 把角色映射到项目 `tool_profile`/`permissions`/`publish`。
 
 ### 2.4 `eventstream`（JetStream 事件流）
 
@@ -83,7 +84,7 @@
 ### 2.6 `worker` / supervisor
 
 - 启动时连接 NATS、确保事件流存在、打开 KV（`state_store: "jetstream"`，默认）或加载 `state_file`（显式 `file` fallback），为每个 project/domain 绑定 durable pull consumer 并启动 `pullLoop`（`Fetch(16)`），并恢复 pending outbox。
-- `ApplyProjects`：watch 平台配置后原子替换 projects/Gitea clients，并动态增删 durable consumer/pull loop。
+- `ApplyProjects`：watch 平台配置后先按 Agent 能力角色映射 `tool_profile`/`permissions`/`publish`（viewer 只读不发布；committer read_write + publish），再原子替换 projects/Gitea clients，并动态增删 durable consumer/pull loop。
 - 收到 event（`onMessage`）：校验 payload、subject 与 project 配置；非法/不匹配/未配置项目直接 `Term`；合法 event 交给 scheduler（携带完成回调 `completeMessage`），写入 pending outbox 在 `handle` 内完成（幂等，按 `Seq` 排序）。
 - **完成语义 `completeMessage`**：成功 → `AckSync` + 清 inflight + 清残留 DLQ；失败 → 读取 `NumDelivered`，未达 `MaxDeliver` 时 `NakWithDelay(retry.backoff)`，达到上限时 `AddDLQ(reason=max_deliver_exceeded)` + `ClearPendingUpTo` + 清 inflight + `Term`；shutdown/ctx 取消时不 Ack/Nak，留在流内等待重投。
 - **scheduler**：按资源 key 维护 `pending` 与运行状态；同一 key 串行，不同 key 并行。运行中若失败，按 `retry.max_attempts` / `retry.backoff` 重试；队列里已有 pending 时合并为一次 `handle` 调用（取最新 pending）；被新 event 替换的旧 pending 回调以 `nil` 解析（视为已合并，可 Ack），ctx 取消时 active 与 pending 回调都以 `ctx.Err()` 解析（worker 不 Ack/Nak）。
@@ -124,7 +125,7 @@
 - `forgeagent-control` 连接 NATS 并打开同一 `kv_prefix` 的 KV/事件流，启动时若 KV 平台配置为空且配置了 `seed_file` 则导入初始化；重放使用 `eventstream.Publisher` 发布到带前缀的事件流 subject，同时运行 `RunEventSweeper(sweep_interval)`。
 - API 契约在 `proto/forgeagent/v1/`，以 **ConnectRPC v2**（`connectrpc.com/connect/v2`）为规范接口；`buf generate` 产出 `gen/`（Go handler/client）与 `web/src/gen/`（TS client）。前端 React 控制台（Vite + React 19 + Ant Design + TanStack Query + Connect-Web + i18next）构建到 `web/dist`，生产由 Nginx/对象存储或 `control.web_dir` 托管；旧 REST `/api/*` 与内嵌单页保留兼容。详见 `docs/architecture/tech-stack.md` 与决策 5。
 - 全部 API/UI 要求认证（`/healthz`、`AuthService.Login`、`SystemService.Health`、`WorkerService.Bootstrap` 与静态 SPA 入口公开；Bootstrap 在 handler 内校验 worker bearer token）；启动时用户桶为空则由 `admin_user` + `admin_password(_env)` 创建默认 owner；登录返回 bearer 会话 token（`AuthService.Login/Logout/Me/ChangePassword`），Basic Auth 对同一用户桶兼容；未认证 REST 返回 401 + `WWW-Authenticate`，未认证 Connect 返回 `unauthenticated`；角色 owner/admin/operator/viewer 在 Connect handler 与旧 REST 服务端强制校验（决策 7）。
-- Agent 注册表（决策 12）：`AgentService`（List/Create/RotateAgentToken/SetAgentDisabled/DeleteAgent）仅 owner/admin；创建/轮换的明文 token 只返回一次，KV `_agents` 桶只保存哈希，列表只返回 `token_set`/`token_env`；禁用、删除或轮换后旧 token 立即失效（`Bootstrap` 与 relay 心跳同步拒绝），并清理对应 worker 心跳快照避免界面残留在线状态。控制台 `/agents` 页面展示一次性 token 并支持一键导出运行包（`Taskfile.yml` + worker 配置 + `.env` + `README.md`；Taskfile 按 `.OS` 自动适配 Windows 的 PowerShell 与 Linux/macOS 的 `nohup`/`kill`）；创建/轮换弹窗中的运行包包含本次 token，列表中的「导出运行包」会在确认后轮换 token 再下载。
+- Agent 注册表（决策 12/13）：`AgentService`（List/Create/Update/RotateAgentToken/SetAgentDisabled/DeleteAgent）仅 owner/admin；`CreateAgent`/`UpdateAgent` 维护 `AgentSettings`（负责项目、默认模型、能力角色 `viewer`/`committer`，`editor` 预留），校验项目存在、同项目启用 worker 角色一致以及项目 bot token 的 Gitea 实际权限交集（viewer 需 pull；committer 需 push+pull）；设置投影到平台文档 `workers[worker_id]`，删除 Agent 同步移除投影。创建/轮换的明文 token 只返回一次，KV `_agents` 桶只保存哈希，列表只返回 `token_set`/`token_env`；禁用、删除或轮换后旧 token 立即失效（`Bootstrap` 与 relay 心跳同步拒绝），并清理对应 worker 心跳快照避免界面残留在线状态。控制台 `/agents` 页面展示一次性 token 并支持一键导出运行包（`Taskfile.yml` + worker 配置 + `.env` + `README.md`；Taskfile 按 `.OS` 自动适配 Windows 的 PowerShell 与 Linux/macOS 的 `nohup`/`kill`）；创建/轮换弹窗中的运行包包含本次 token，列表中的「导出运行包」会在确认后轮换 token 再下载。总览页 Worker 配置只读展示，编辑统一在 Agent 页面。
 - 平台配置以 `state.Document` 存于 KV `_config` 桶；保存使用 revision CAS 并自增 `Revision`，relay/worker 通过 `WatchPlatformConfig` 热应用。
 - 响应脱敏：`token`/`bot_token`/`webhook_secret` 仅返回设置状态布尔与 env 名；PUT 时为空/掩码值保留旧 secret；显式提供 `token_env`/`bot_token_env`/`webhook_secret_env` 时切换为 env 引用（空 env 引用保留旧 env/literal 配对）；项目校验要求 `token|token_env` 与 `webhook_secret|webhook_secret_env`（`bot_token|bot_token_env` 可选，未配置时 worker 回退到操作 token）。
 - 项目配置同时支持专用机器人账号：`bot_username` + `bot_token`/`bot_token_env`；`GET /api/projects/{id}/bot` 与 Connect `CheckBot` 用实际生效的 worker 凭据调用 Gitea `/api/v1/user`，返回 `login`/`source`/`matches`/`mention`，不泄露 token。
