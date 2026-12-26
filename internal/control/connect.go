@@ -111,6 +111,8 @@ func protoProjectView(p settings.Project) *v1.Project {
 		Agent:            p.Agent,
 		Workdir:          p.Workdir,
 		ToolProfile:      p.ToolProfile,
+		Model:            p.Model,
+		WorkerIds:        append([]string(nil), p.WorkerIDs...),
 		Publish: &v1.PublishConfig{
 			Enabled:      p.Publish.Enabled,
 			BaseBranch:   p.Publish.BaseBranch,
@@ -146,6 +148,8 @@ func settingsProjectFromProto(in *v1.Project) settings.Project {
 		Agent:            in.GetAgent(),
 		Workdir:          in.GetWorkdir(),
 		ToolProfile:      in.GetToolProfile(),
+		Model:            in.GetModel(),
+		WorkerIDs:        append([]string(nil), in.GetWorkerIds()...),
 		Publish: settings.PublishConfig{
 			Enabled:      in.GetPublish().GetEnabled(),
 			BaseBranch:   in.GetPublish().GetBaseBranch(),

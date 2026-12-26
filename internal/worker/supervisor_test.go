@@ -1430,3 +1430,90 @@ func TestSupervisorEmptyReplyFailsWithoutPostingComment(t *testing.T) {
 		t.Fatalf("failed empty reply should remain pending: processed=%v pending=%d", f.processed("demo:empty-1"), f.pendingCount())
 	}
 }
+
+func TestSupervisorModelSelectionRecreatesSession(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	base := f.sup.cfg.Projects[0]
+	base.Model = "agnes/model-a"
+	if err := f.sup.ApplyProjects([]settings.Project{base}); err != nil {
+		t.Fatalf("ApplyProjects model-a: %v", err)
+	}
+	f.g.seedIssue(41, gitea.Issue{Title: "Model task", Body: "body", State: "open"})
+	f.g.addHumanComment(41, "alice", "@agent first")
+	if err := f.sup.handle(ctx, issueCommentEvent("model-1", 41)); err != nil {
+		t.Fatalf("handle model-1: %v", err)
+	}
+	creations := f.o.creationRequests()
+	if len(creations) != 1 {
+		t.Fatalf("creations = %d", len(creations))
+	}
+	m, _ := creations[0]["model"].(map[string]any)
+	if m["providerID"] != "agnes" || m["id"] != "model-a" {
+		t.Fatalf("session model = %v", creations[0]["model"])
+	}
+
+	base.Model = "agnes/model-b"
+	if err := f.sup.ApplyProjects([]settings.Project{base}); err != nil {
+		t.Fatalf("ApplyProjects model-b: %v", err)
+	}
+	f.g.addHumanComment(41, "alice", "@agent second")
+	if err := f.sup.handle(ctx, issueCommentEvent("model-2", 41)); err != nil {
+		t.Fatalf("handle model-2: %v", err)
+	}
+	if f.o.sessionCount() != 2 {
+		t.Fatalf("sessions = %d, want 2 after model change", f.o.sessionCount())
+	}
+	creations = f.o.creationRequests()
+	m2, _ := creations[1]["model"].(map[string]any)
+	if m2["providerID"] != "agnes" || m2["id"] != "model-b" {
+		t.Fatalf("recreated session model = %v", creations[1]["model"])
+	}
+	rec, _ := f.resource("gitea/demo/issue/41")
+	if rec.SessionID != "ses_2" {
+		t.Fatalf("state after model change = %+v", rec)
+	}
+}
+
+func TestSupervisorWorkerIDScope(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	projects := []settings.Project{
+		{ID: "demo", GiteaURL: f.g.server.URL, Repo: "o/r", Token: "gitea-token", WorkerIDs: []string{"other-worker"}},
+		{ID: "shared", GiteaURL: f.g.server.URL, Repo: "o/r", Token: "gitea-token"},
+		{ID: "mine", GiteaURL: f.g.server.URL, Repo: "o/r", Token: "gitea-token", WorkerIDs: []string{f.sup.cfg.WorkerID}},
+	}
+	if err := f.sup.ApplyProjects(projects); err != nil {
+		t.Fatalf("ApplyProjects: %v", err)
+	}
+	ids := f.sup.projectIDs()
+	if len(ids) != 2 || ids[0] != "mine" || ids[1] != "shared" {
+		t.Fatalf("managed project ids = %v, want [mine shared]", ids)
+	}
+	if p, _ := f.sup.project("demo"); p != nil {
+		t.Fatal("project assigned to another worker should not be managed")
+	}
+
+	// Bootstrap worker config projects follow the same worker_ids filter.
+	raw := fmt.Sprintf(`{
+		"worker_id": "worker-a",
+		"state_file": %q,
+		"opencode": {"url": %q, "password": "oc-password", "agent": "general"},
+		"projects": [
+			{"id": "other", "gitea_url": %q, "repo": "o/r", "token": "gitea-token", "worker_ids": ["worker-b"]},
+			{"id": "managed", "gitea_url": %q, "repo": "o/r", "token": "gitea-token", "worker_ids": ["worker-a"]}
+		]
+	}`, filepath.Join(t.TempDir(), "state.json"), f.o.server.URL, f.g.server.URL, f.g.server.URL)
+	cfg, err := ParseConfig([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sup, err := NewSupervisor(cfg, f.store, opencode.NewClient(cfg.OpenCode.URL, cfg.OpenCode.Password, cfg.OpenCode.Agent), t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := sup.projectIDs(); len(ids) != 1 || ids[0] != "managed" {
+		t.Fatalf("bootstrap managed ids = %v, want [managed]", ids)
+	}
+	_ = ctx
+}

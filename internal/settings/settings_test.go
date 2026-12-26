@@ -106,6 +106,35 @@ func TestNormalizePublishConfig(t *testing.T) {
 	}
 }
 
+func TestNormalizeModelAndWorkerIDs(t *testing.T) {
+	if got, err := NormalizeModel(" agnes/agnes-2.0-flash "); err != nil || got != "agnes/agnes-2.0-flash" {
+		t.Fatalf("NormalizeModel = %q, %v", got, err)
+	}
+	if got, err := NormalizeModel(""); err != nil || got != "" {
+		t.Fatalf("empty model = %q, %v", got, err)
+	}
+	for _, bad := range []string{"no-slash", "/id", "provider/", "bad model/id", "a/b c"} {
+		if _, err := NormalizeModel(bad); err == nil {
+			t.Errorf("NormalizeModel(%q) accepted invalid value", bad)
+		}
+	}
+	ids, err := NormalizeWorkerIDs([]string{" worker-1 ", "worker-2", "worker-1", ""})
+	if err != nil || len(ids) != 2 || ids[0] != "worker-1" || ids[1] != "worker-2" {
+		t.Fatalf("NormalizeWorkerIDs = %v, %v", ids, err)
+	}
+	if _, err := NormalizeWorkerIDs([]string{"bad,id"}); err == nil {
+		t.Fatal("expected comma in worker id to be rejected")
+	}
+	p := Project{ID: "demo"}
+	if !WorkerManagesProject("any", p) {
+		t.Fatal("empty worker_ids should match every worker")
+	}
+	p.WorkerIDs = []string{"worker-1", "worker-2"}
+	if !WorkerManagesProject("worker-2", p) || WorkerManagesProject("worker-3", p) || WorkerManagesProject("", p) {
+		t.Fatal("worker_ids matching is wrong")
+	}
+}
+
 func TestValidateWorkdir(t *testing.T) {
 	abs := filepath.Join(t.TempDir(), "repo")
 	for _, ok := range []string{"", "repo", "team/repo", "repo-one", abs} {

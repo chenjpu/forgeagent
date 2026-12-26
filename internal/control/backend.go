@@ -111,6 +111,16 @@ func validateProject(p *settings.Project) error {
 	if err := settings.ValidateWorkdir(p.Workdir); err != nil {
 		return fmt.Errorf("project %q: %w", p.ID, err)
 	}
+	model, err := settings.NormalizeModel(p.Model)
+	if err != nil {
+		return fmt.Errorf("project %q: model: %w", p.ID, err)
+	}
+	p.Model = model
+	workerIDs, err := settings.NormalizeWorkerIDs(p.WorkerIDs)
+	if err != nil {
+		return fmt.Errorf("project %q: worker_ids: %w", p.ID, err)
+	}
+	p.WorkerIDs = workerIDs
 	profile, rules, err := settings.NormalizeToolPolicy(p.ToolProfile, p.Permissions)
 	if err != nil {
 		return fmt.Errorf("project %q: tool policy: %w", p.ID, err)

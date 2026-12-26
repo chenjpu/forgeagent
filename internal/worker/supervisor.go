@@ -106,6 +106,9 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 	}
 	for i := range cfg.Projects {
 		p := &cfg.Projects[i]
+		if !settings.WorkerManagesProject(cfg.WorkerID, *p) {
+			continue
+		}
 		gc, err := gitea.NewClient(p.GiteaURL, workerGiteaToken(p), p.Repo)
 		if err != nil {
 			return nil, fmt.Errorf("project %q: %w", p.ID, err)
@@ -128,6 +131,9 @@ func (s *Supervisor) ApplyProjects(projects []settings.Project) error {
 	nextGitea := make(map[string]*gitea.Client, len(projects))
 	for i := range projects {
 		p := projects[i]
+		if !settings.WorkerManagesProject(s.cfg.WorkerID, p) {
+			continue
+		}
 		if err := validateWorkerProject(&p, s.cfg.WorkspaceRootPath(), s.cfg.OpenCode); err != nil {
 			return err
 		}
@@ -718,8 +724,16 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 	if agent == "" {
 		agent = s.cfg.OpenCode.Agent
 	}
+	modelRaw := strings.TrimSpace(project.Model)
+	if modelRaw == "" {
+		modelRaw = s.cfg.OpenCode.Model
+	}
+	modelRef, err := opencode.ParseModelRef(modelRaw)
+	if err != nil {
+		return fmt.Errorf("resolve model: %w", err)
+	}
 	perms := s.sessionPermissions(project, wsDir)
-	policy := sessionPolicyFingerprint(agent, wsDir, perms)
+	policy := sessionPolicyFingerprint(agent, modelRaw, wsDir, perms)
 	sessionID := rec.SessionID
 	fresh := !hasSession
 	if sessionID != "" && rec.SessionPolicy != policy {
@@ -741,6 +755,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 			sid, err := s.oc.CreateSessionWithOptions(ctx, opencode.SessionOptions{
 				Title:       title,
 				Agent:       agent,
+				Model:       modelRef,
 				Directory:   wsDir,
 				Metadata:    meta,
 				Permissions: perms,
@@ -869,12 +884,13 @@ func (s *Supervisor) sessionPermissions(project *ProjectConfig, wsDir string) []
 // sessionPolicyFingerprint hashes the session-affecting policy so a change to
 // the workspace directory, agent or tool permissions recreates existing
 // sessions instead of silently keeping the old location/rules.
-func sessionPolicyFingerprint(agent, wsDir string, perms []opencode.PermissionRule) string {
+func sessionPolicyFingerprint(agent, model, wsDir string, perms []opencode.PermissionRule) string {
 	payload, _ := json.Marshal(struct {
 		Agent       string                    `json:"agent"`
+		Model       string                    `json:"model"`
 		Directory   string                    `json:"directory"`
 		Permissions []opencode.PermissionRule `json:"permissions"`
-	}{Agent: agent, Directory: wsDir, Permissions: perms})
+	}{Agent: agent, Model: model, Directory: wsDir, Permissions: perms})
 	sum := sha256.Sum256(payload)
 	return hex.EncodeToString(sum[:16])
 }

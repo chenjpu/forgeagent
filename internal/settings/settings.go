@@ -180,9 +180,85 @@ type Project struct {
 	// project; they are appended after the profile preset. Empty falls back to
 	// the worker-level opencode.tool_profile / opencode.permissions.
 	Permissions []PermissionRule `json:"permissions,omitempty"`
+	// Model overrides the OpenCode model for this project as
+	// "<providerID>/<modelID>" (for example "agnes/agnes-2.0-flash"). Empty
+	// inherits the worker-level opencode.model (and then the agent default).
+	Model string `json:"model,omitempty"`
+	// WorkerIDs limits which workers manage this project (matched against
+	// worker_id). Empty means every worker.
+	WorkerIDs []string `json:"worker_ids,omitempty"`
 	// Publish enables the optional commit/push/PR workflow for workspace edits.
 	Publish  PublishConfig `json:"publish,omitempty"`
 	Triggers Triggers      `json:"triggers"`
+}
+
+// NormalizeModel trims and validates an OpenCode model reference in
+// "<providerID>/<modelID>" form. Model IDs may contain additional slashes.
+func NormalizeModel(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", nil
+	}
+	if len(s) > 200 {
+		return "", fmt.Errorf("model %q is too long", raw)
+	}
+	for _, r := range s {
+		if r <= 0x20 || r == 0x7f {
+			return "", fmt.Errorf("invalid model %q (expected providerID/modelID)", raw)
+		}
+	}
+	provider, id, ok := strings.Cut(s, "/")
+	if !ok || strings.TrimSpace(provider) == "" || strings.TrimSpace(id) == "" {
+		return "", fmt.Errorf("invalid model %q (expected providerID/modelID)", raw)
+	}
+	return s, nil
+}
+
+// NormalizeWorkerIDs trims/deduplicates worker id assignments.
+func NormalizeWorkerIDs(ids []string) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(ids))
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if len(id) > 128 {
+			return nil, fmt.Errorf("worker id %q is too long", id)
+		}
+		for _, r := range id {
+			if r <= 0x20 || r == 0x7f || r == ',' {
+				return nil, fmt.Errorf("invalid worker id %q", id)
+			}
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+		if len(out) > 64 {
+			return nil, errors.New("too many worker_ids (max 64)")
+		}
+	}
+	return out, nil
+}
+
+// WorkerManagesProject reports whether workerID should manage project p. An
+// empty worker_ids list means all workers.
+func WorkerManagesProject(workerID string, p Project) bool {
+	if len(p.WorkerIDs) == 0 {
+		return true
+	}
+	workerID = strings.TrimSpace(workerID)
+	for _, id := range p.WorkerIDs {
+		if strings.TrimSpace(id) == workerID && workerID != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // NormalizePermissions trims and validates ordered permission rules. An empty

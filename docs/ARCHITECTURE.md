@@ -97,7 +97,7 @@
      - 无会话（首次或会话丢失重建）：**fresh prompt** —— Issue/PR 标题、正文、当前状态、最新人类评论（本批）、以及“当前描述/角色”说明；工作区启用时附带工作区路径与“工具可用”说明，未启用时明确禁止使用工具；
      - 已有会话：**incremental prompt** —— 只附带自 `LastCommentID` 以来的新人类评论与当前事件触发说明；手动重放时附带重新检查当前状态的说明。
      - prompt 内容按预算截断，剥离隐藏标记。
-  8. 调用 OpenCode：无会话则 `POST /api/session`（带 `location.directory` 固定在项目工作区、agent、有效权限；未配置权限时默认 deny-all；有工作区的显式权限会被限制在工作区内），并将会话策略指纹（agent + 目录 + 权限）写入资源状态 `session_policy`；策略变化时丢弃旧会话映射并在下次触发重建。以**稳定 message ID**（由资源 key + delivery 派生）调用 `POST /api/session/{id}/prompt`，再 `POST /api/experimental/session/{id}/wait` 等待完成。
+  8. 调用 OpenCode：无会话则 `POST /api/session`（带 `location.directory` 固定在项目工作区、agent、可选 `model`（项目 `model` > worker `opencode.model` > agent 默认）、有效权限；未配置权限时默认 deny-all；有工作区的显式权限会被限制在工作区内），并将会话策略指纹（agent + 模型 + 目录 + 权限）写入资源状态 `session_policy`；策略变化时丢弃旧会话映射并在下次触发重建。以**稳定 message ID**（由资源 key + delivery 派生）调用 `POST /api/session/{id}/prompt`，再 `POST /api/experimental/session/{id}/wait` 等待完成。
      - 会话 404（被清理/重启丢失）→ 清空映射、重建 fresh session 并重发本次 prompt。
   9. 读取 OpenCode 最新 assistant 文本（`GET /api/session/{id}/message?limit=20&order=desc&type=assistant`），在 Gitea 创建评论：正文 + `\n\n<!-- forgeagent:v1 delivery=<delivery> msg=<messageID> -->`。
      - 提示词将 issue/PR 内容视为不可信对话数据，要求不泄露凭据/工作区外文件、不输出 tool-call 标记；未启用工作区时禁止调用工具，仅基于 Issue/PR 上下文回复。
@@ -113,7 +113,7 @@
 ### 2.7 `opencode` 客户端
 
 - Basic auth：用户名固定 `opencode`，密码来源依次为配置 `opencode.password`、`opencode.password_env`、或本机回环地址时自动读取 `~/.config/opencode/service.json`；远程 OpenCode 必须显式配置密码。
-- 接口：`CreateSessionWithOptions`（标题、agent、`location.directory` 工作区、权限规则；权限为空时默认 deny-all）、`Prompt`（稳定 message ID）、`Wait`、`LatestAssistantText`（`order=desc&type=assistant`）、`DeleteSession`。
+- 接口：`CreateSessionWithOptions`（标题、agent、可选 `model`（`providerID/modelID`）、`location.directory` 工作区、权限规则；权限为空时默认 deny-all）、`Prompt`（稳定 message ID）、`Wait`、`LatestAssistantText`（`order=desc&type=assistant`）、`DeleteSession`。
 - 工作区管理（`internal/worker/workspace.go`）：`workspace_root` 为空时保持旧行为（不 clone、不传 `location`）；设置后按项目解析目录并 clone/fetch，git 凭据只通过子进程环境变量 `GIT_CONFIG_*` 注入 `http.extraHeader`，不进入 remote URL、argv 或日志，错误输出会脱敏。
 - 支持超时/上下文取消，错误区分 404 与其他失败。
 
@@ -176,6 +176,6 @@
 - relay/worker 配置文件仍要求至少一个 bootstrap 项目；KV 平台配置可覆盖项目集合。
 - 多 worker 场景下同一 durable consumer 由 JetStream 竞争投递，worker 内再按资源 key 串行；KV 的 pending/resources 没有跨 worker 淘汰/抢占语义，跨 worker 严格单飞仍依赖 durable consumer 的 Ack 语义。
 - reconcile 仅扫描 KV 中已有会话的资源与触发评论；从未建立会话/从未产生本地记录的资源不会被扫描。
-- 工作区只做 clone/fetch，不会重置工作区里的本地修改；工作区目录不存在会被创建，单项目失败不影响其他项目。会话策略（工作区目录/agent/权限）变化时旧会话会被丢弃并在下次触发重建。
+- 工作区只做 clone/fetch，不会重置工作区里的本地修改；工作区目录不存在会被创建，单项目失败不影响其他项目。会话策略（工作区目录/agent/模型/权限）变化时旧会话会被丢弃并在下次触发重建。项目可通过 `worker_ids` 限定负责的 worker（空=全部）；relay/control 不受该字段影响。
 - 发布闭环开启后每个资源有独立 worktree（位于 `<workspace_root>/.worktrees/`）与确定性分支；PR 跟进以原 PR head 分支为目标分支，暂不支持 fork PR；不自动合并/强推，push 被分支保护拒绝或 PR 创建失败会进入重试/DLQ 并保留 worktree 供人工处理。
 - 控制面 secret 只读环境变量/literal 引用，不回显明文；配置更新后需确保 relay/worker 进程环境变量可用。

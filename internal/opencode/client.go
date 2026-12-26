@@ -165,13 +165,41 @@ func truncate(s string, n int) string {
 	return s[:n] + "..."
 }
 
+// ModelRef is the OpenCode model reference sent on session creation.
+type ModelRef struct {
+	ProviderID string `json:"providerID"`
+	ID         string `json:"id"`
+	Variant    string `json:"variant,omitempty"`
+}
+
+// ParseModelRef parses "<providerID>/<modelID>" (model IDs may contain
+// slashes). An empty string returns (nil, nil).
+func ParseModelRef(raw string) (*ModelRef, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil, nil
+	}
+	for _, r := range s {
+		if r <= 0x20 || r == 0x7f {
+			return nil, fmt.Errorf("invalid model %q (expected providerID/modelID)", raw)
+		}
+	}
+	provider, id, ok := strings.Cut(s, "/")
+	if !ok || provider == "" || id == "" {
+		return nil, fmt.Errorf("invalid model %q (expected providerID/modelID)", raw)
+	}
+	return &ModelRef{ProviderID: provider, ID: id}, nil
+}
+
 // SessionOptions describes a new OpenCode session. Directory optionally pins
 // the session location to an absolute project workspace path; empty keeps the
 // OpenCode server default. Empty Permissions falls back to DefaultPermissions
-// (deny all tools).
+// (deny all tools). Model optionally selects the provider model for the
+// session; nil uses the agent default.
 type SessionOptions struct {
 	Title       string
 	Agent       string
+	Model       *ModelRef
 	Directory   string
 	Metadata    map[string]any
 	Permissions []PermissionRule
@@ -207,6 +235,9 @@ func (c *Client) CreateSessionWithOptions(ctx context.Context, opts SessionOptio
 	}
 	if agent != "" {
 		body["agent"] = agent
+	}
+	if opts.Model != nil && strings.TrimSpace(opts.Model.ProviderID) != "" && strings.TrimSpace(opts.Model.ID) != "" {
+		body["model"] = opts.Model
 	}
 	if dir := strings.TrimSpace(opts.Directory); dir != "" {
 		abs, err := filepath.Abs(dir)

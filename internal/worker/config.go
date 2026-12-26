@@ -62,6 +62,7 @@ type OpenCodeConfig struct {
 	Password    string                    `json:"password,omitempty"`
 	PasswordEnv string                    `json:"password_env,omitempty"`
 	Agent       string                    `json:"agent,omitempty"`
+	Model       string                    `json:"model,omitempty"`
 	WaitTimeout string                    `json:"wait_timeout,omitempty"`
 	ToolProfile string                    `json:"tool_profile,omitempty"`
 	Permissions []settings.PermissionRule `json:"permissions,omitempty"`
@@ -249,6 +250,9 @@ func (c *Config) Validate() error {
 	if strings.TrimSpace(c.OpenCode.Agent) == "" {
 		c.OpenCode.Agent = "general"
 	}
+	if c.OpenCode.Model, err = settings.NormalizeModel(c.OpenCode.Model); err != nil {
+		return fmt.Errorf("opencode.model: %w", err)
+	}
 	c.waitTimeout = 3 * time.Minute
 	if s := strings.TrimSpace(c.OpenCode.WaitTimeout); s != "" {
 		d, err := time.ParseDuration(s)
@@ -324,6 +328,16 @@ func normalizeProjectWorkspace(p *ProjectConfig, workspaceRoot string, opencode 
 	if p.Workdir != "" && !filepath.IsAbs(p.Workdir) && workspaceRoot == "" {
 		return fmt.Errorf("project %q: relative workdir %q requires workspace_root", p.ID, p.Workdir)
 	}
+	model, err := settings.NormalizeModel(p.Model)
+	if err != nil {
+		return fmt.Errorf("project %q: model: %w", p.ID, err)
+	}
+	p.Model = model
+	workerIDs, workerErr := settings.NormalizeWorkerIDs(p.WorkerIDs)
+	if workerErr != nil {
+		return fmt.Errorf("project %q: worker_ids: %w", p.ID, workerErr)
+	}
+	p.WorkerIDs = workerIDs
 	profile, rules, err := settings.NormalizeToolPolicy(p.ToolProfile, p.Permissions)
 	if err != nil {
 		return fmt.Errorf("project %q: tool policy: %w", p.ID, err)
