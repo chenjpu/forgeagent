@@ -181,16 +181,17 @@ func TestAgentServiceLifecycleBootstrapAndRBAC(t *testing.T) {
 	parseBootstrap := func(body []byte) map[string]any {
 		t.Helper()
 		var out struct {
-			WorkerID      string `json:"workerId"`
-			NATSURL       string `json:"natsUrl"`
-			KVPrefix      string `json:"kvPrefix"`
-			RelayURL      string `json:"relayUrl"`
-			EventTTL      string `json:"eventTtl"`
-			AckWait       string `json:"ackWait"`
-			MaxDeliver    int    `json:"maxDeliver"`
-			DLQTTL        string `json:"dlqTtl"`
-			SweepInterval string `json:"sweepInterval"`
-			InflightTTL   string `json:"inflightTtl"`
+			WorkerID          string `json:"workerId"`
+			NATSURL           string `json:"natsUrl"`
+			KVPrefix          string `json:"kvPrefix"`
+			RelayURL          string `json:"relayUrl"`
+			EventTTL          string `json:"eventTtl"`
+			AckWait           string `json:"ackWait"`
+			MaxDeliver        int    `json:"maxDeliver"`
+			DLQTTL            string `json:"dlqTtl"`
+			SweepInterval     string `json:"sweepInterval"`
+			InflightTTL       string `json:"inflightTtl"`
+			GuardrailsBackend string `json:"guardrailsBackend"`
 		}
 		if err := json.Unmarshal(body, &out); err != nil {
 			t.Fatalf("decode bootstrap %s: %v", body, err)
@@ -199,6 +200,7 @@ func TestAgentServiceLifecycleBootstrapAndRBAC(t *testing.T) {
 			"workerId": out.WorkerID, "natsUrl": out.NATSURL, "kvPrefix": out.KVPrefix, "relayUrl": out.RelayURL,
 			"eventTtl": out.EventTTL, "ackWait": out.AckWait, "maxDeliver": out.MaxDeliver,
 			"dlqTtl": out.DLQTTL, "sweepInterval": out.SweepInterval, "inflightTtl": out.InflightTTL,
+			"guardrailsBackend": out.GuardrailsBackend,
 		}
 	}
 	resp, body = bootstrap("", "worker-1")
@@ -226,8 +228,17 @@ func TestAgentServiceLifecycleBootstrapAndRBAC(t *testing.T) {
 	}
 	out := parseBootstrap(body)
 	if out["workerId"] != "worker-1" || out["natsUrl"] != "nats://nats.example:4222" || out["kvPrefix"] != "agent_pfx" ||
-		out["relayUrl"] != "https://relay.example" || out["maxDeliver"] != 7 {
+		out["relayUrl"] != "https://relay.example" || out["maxDeliver"] != 7 || out["guardrailsBackend"] != "kv" {
 		t.Fatalf("bootstrap fields = %+v", out)
+	}
+	// NATS-only deployments report project guardrail RPCs as unavailable
+	// instead of failing after worker token validation.
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.WorkerService/AdmitProjectGuard", "Bearer "+created.Token, map[string]any{
+		"workerId": "worker-1", "project": "demo", "delivery": "d-1",
+		"policy": map[string]any{"maxConcurrentTurns": 1, "minTriggerInterval": "30s", "maxTriggersPerMinute": 2, "maxTriggersPerDay": 10, "maxConsecutiveFailures": 2, "cooldown": "1m"},
+	})
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), `"available":true`) {
+		t.Fatalf("nats-only admit guard = %d %s", resp.StatusCode, body)
 	}
 	wantDurations := map[string]time.Duration{
 		"eventTtl": 2 * time.Hour, "ackWait": 45 * time.Second, "dlqTtl": 72 * time.Hour,

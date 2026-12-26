@@ -41,6 +41,18 @@ const (
 	WorkerServiceBootstrapProcedure = "/forgeagent.v1.WorkerService/Bootstrap"
 	// WorkerServiceReportUsageProcedure is the procedure name of the WorkerService's ReportUsage RPC.
 	WorkerServiceReportUsageProcedure = "/forgeagent.v1.WorkerService/ReportUsage"
+	// WorkerServiceAdmitProjectGuardProcedure is the procedure name of the WorkerService's
+	// AdmitProjectGuard RPC.
+	WorkerServiceAdmitProjectGuardProcedure = "/forgeagent.v1.WorkerService/AdmitProjectGuard"
+	// WorkerServiceReleaseProjectGuardProcedure is the procedure name of the WorkerService's
+	// ReleaseProjectGuard RPC.
+	WorkerServiceReleaseProjectGuardProcedure = "/forgeagent.v1.WorkerService/ReleaseProjectGuard"
+	// WorkerServiceRecordProjectGuardSuccessProcedure is the procedure name of the WorkerService's
+	// RecordProjectGuardSuccess RPC.
+	WorkerServiceRecordProjectGuardSuccessProcedure = "/forgeagent.v1.WorkerService/RecordProjectGuardSuccess"
+	// WorkerServiceRecordProjectGuardFailureProcedure is the procedure name of the WorkerService's
+	// RecordProjectGuardFailure RPC.
+	WorkerServiceRecordProjectGuardFailureProcedure = "/forgeagent.v1.WorkerService/RecordProjectGuardFailure"
 	// AgentServiceListAgentsProcedure is the procedure name of the AgentService's ListAgents RPC.
 	AgentServiceListAgentsProcedure = "/forgeagent.v1.AgentService/ListAgents"
 	// AgentServiceCreateAgentProcedure is the procedure name of the AgentService's CreateAgent RPC.
@@ -99,6 +111,34 @@ var (
 			Procedure:  WorkerServiceReportUsageProcedure,
 		}
 	})
+	workerServiceAdmitProjectGuardSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("WorkerService").Methods().ByName("AdmitProjectGuard"),
+			Procedure:  WorkerServiceAdmitProjectGuardProcedure,
+		}
+	})
+	workerServiceReleaseProjectGuardSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("WorkerService").Methods().ByName("ReleaseProjectGuard"),
+			Procedure:  WorkerServiceReleaseProjectGuardProcedure,
+		}
+	})
+	workerServiceRecordProjectGuardSuccessSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("WorkerService").Methods().ByName("RecordProjectGuardSuccess"),
+			Procedure:  WorkerServiceRecordProjectGuardSuccessProcedure,
+		}
+	})
+	workerServiceRecordProjectGuardFailureSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("WorkerService").Methods().ByName("RecordProjectGuardFailure"),
+			Procedure:  WorkerServiceRecordProjectGuardFailureProcedure,
+		}
+	})
 )
 
 // WorkerServiceClient is a client for the forgeagent.v1.WorkerService service.
@@ -112,6 +152,13 @@ type WorkerServiceClient interface {
 	// ReportUsage records one completed model turn for usage/statistics. It is
 	// publicly reachable and validates the worker bearer token itself.
 	ReportUsage(context.Context, *v1.ReportUsageRequest) (*v1.ReportUsageResponse, error)
+	// Shared project-level guardrails backed by the control-plane relational
+	// database. These RPCs are publicly reachable and validate the worker bearer
+	// token themselves; NATS-only deployments report available=false.
+	AdmitProjectGuard(context.Context, *v1.AdmitProjectGuardRequest) (*v1.AdmitProjectGuardResponse, error)
+	ReleaseProjectGuard(context.Context, *v1.ReleaseProjectGuardRequest) (*v1.ReleaseProjectGuardResponse, error)
+	RecordProjectGuardSuccess(context.Context, *v1.RecordProjectGuardSuccessRequest) (*v1.RecordProjectGuardSuccessResponse, error)
+	RecordProjectGuardFailure(context.Context, *v1.RecordProjectGuardFailureRequest) (*v1.RecordProjectGuardFailureResponse, error)
 }
 
 // NewWorkerServiceClient constructs a client for the forgeagent.v1.WorkerService service. Multiple
@@ -131,6 +178,13 @@ type WorkerServiceHandler interface {
 	// ReportUsage records one completed model turn for usage/statistics. It is
 	// publicly reachable and validates the worker bearer token itself.
 	ReportUsage(context.Context, *v1.ReportUsageRequest) (*v1.ReportUsageResponse, error)
+	// Shared project-level guardrails backed by the control-plane relational
+	// database. These RPCs are publicly reachable and validate the worker bearer
+	// token themselves; NATS-only deployments report available=false.
+	AdmitProjectGuard(context.Context, *v1.AdmitProjectGuardRequest) (*v1.AdmitProjectGuardResponse, error)
+	ReleaseProjectGuard(context.Context, *v1.ReleaseProjectGuardRequest) (*v1.ReleaseProjectGuardResponse, error)
+	RecordProjectGuardSuccess(context.Context, *v1.RecordProjectGuardSuccessRequest) (*v1.RecordProjectGuardSuccessResponse, error)
+	RecordProjectGuardFailure(context.Context, *v1.RecordProjectGuardFailureRequest) (*v1.RecordProjectGuardFailureResponse, error)
 }
 
 // RegisterWorkerServiceHandler registers svc as the forgeagent.v1.WorkerService implementation on
@@ -143,6 +197,10 @@ func RegisterWorkerServiceHandler(server *connect.Server, svc WorkerServiceHandl
 		connect.Method{Spec: workerServiceUpdateWorkerSettingsSpec(), Handler: adapter.updateWorkerSettings},
 		connect.Method{Spec: workerServiceBootstrapSpec(), Handler: adapter.bootstrap},
 		connect.Method{Spec: workerServiceReportUsageSpec(), Handler: adapter.reportUsage},
+		connect.Method{Spec: workerServiceAdmitProjectGuardSpec(), Handler: adapter.admitProjectGuard},
+		connect.Method{Spec: workerServiceReleaseProjectGuardSpec(), Handler: adapter.releaseProjectGuard},
+		connect.Method{Spec: workerServiceRecordProjectGuardSuccessSpec(), Handler: adapter.recordProjectGuardSuccess},
+		connect.Method{Spec: workerServiceRecordProjectGuardFailureSpec(), Handler: adapter.recordProjectGuardFailure},
 	)
 }
 
@@ -167,6 +225,22 @@ func (UnimplementedWorkerServiceHandler) Bootstrap(context.Context, *v1.Bootstra
 
 func (UnimplementedWorkerServiceHandler) ReportUsage(context.Context, *v1.ReportUsageRequest) (*v1.ReportUsageResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.WorkerService.ReportUsage is not implemented")
+}
+
+func (UnimplementedWorkerServiceHandler) AdmitProjectGuard(context.Context, *v1.AdmitProjectGuardRequest) (*v1.AdmitProjectGuardResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.WorkerService.AdmitProjectGuard is not implemented")
+}
+
+func (UnimplementedWorkerServiceHandler) ReleaseProjectGuard(context.Context, *v1.ReleaseProjectGuardRequest) (*v1.ReleaseProjectGuardResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.WorkerService.ReleaseProjectGuard is not implemented")
+}
+
+func (UnimplementedWorkerServiceHandler) RecordProjectGuardSuccess(context.Context, *v1.RecordProjectGuardSuccessRequest) (*v1.RecordProjectGuardSuccessResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.WorkerService.RecordProjectGuardSuccess is not implemented")
+}
+
+func (UnimplementedWorkerServiceHandler) RecordProjectGuardFailure(context.Context, *v1.RecordProjectGuardFailureRequest) (*v1.RecordProjectGuardFailureResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.WorkerService.RecordProjectGuardFailure is not implemented")
 }
 
 type workerServiceClient struct {
@@ -208,6 +282,38 @@ func (c *workerServiceClient) Bootstrap(ctx context.Context, req *v1.BootstrapRe
 func (c *workerServiceClient) ReportUsage(ctx context.Context, req *v1.ReportUsageRequest) (*v1.ReportUsageResponse, error) {
 	var res v1.ReportUsageResponse
 	if err := c.client.CallUnary(ctx, workerServiceReportUsageSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workerServiceClient) AdmitProjectGuard(ctx context.Context, req *v1.AdmitProjectGuardRequest) (*v1.AdmitProjectGuardResponse, error) {
+	var res v1.AdmitProjectGuardResponse
+	if err := c.client.CallUnary(ctx, workerServiceAdmitProjectGuardSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workerServiceClient) ReleaseProjectGuard(ctx context.Context, req *v1.ReleaseProjectGuardRequest) (*v1.ReleaseProjectGuardResponse, error) {
+	var res v1.ReleaseProjectGuardResponse
+	if err := c.client.CallUnary(ctx, workerServiceReleaseProjectGuardSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workerServiceClient) RecordProjectGuardSuccess(ctx context.Context, req *v1.RecordProjectGuardSuccessRequest) (*v1.RecordProjectGuardSuccessResponse, error) {
+	var res v1.RecordProjectGuardSuccessResponse
+	if err := c.client.CallUnary(ctx, workerServiceRecordProjectGuardSuccessSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workerServiceClient) RecordProjectGuardFailure(ctx context.Context, req *v1.RecordProjectGuardFailureRequest) (*v1.RecordProjectGuardFailureResponse, error) {
+	var res v1.RecordProjectGuardFailureResponse
+	if err := c.client.CallUnary(ctx, workerServiceRecordProjectGuardFailureSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -269,6 +375,54 @@ func (h workerServiceHandler) reportUsage(ctx context.Context, _ connect.Spec, s
 		return err
 	}
 	res, err := h.svc.ReportUsage(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workerServiceHandler) admitProjectGuard(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AdmitProjectGuardRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AdmitProjectGuard(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workerServiceHandler) releaseProjectGuard(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReleaseProjectGuardRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReleaseProjectGuard(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workerServiceHandler) recordProjectGuardSuccess(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RecordProjectGuardSuccessRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RecordProjectGuardSuccess(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workerServiceHandler) recordProjectGuardFailure(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RecordProjectGuardFailureRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RecordProjectGuardFailure(ctx, &req)
 	if err != nil {
 		return err
 	}

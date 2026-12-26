@@ -23,7 +23,9 @@ type ProjectGuardPolicy struct {
 	Cooldown           time.Duration
 }
 
-// ProjectGuardStore is the optional shared store implemented by KVStore.
+// ProjectGuardStore is the shared project guardrail store contract implemented
+// by KVStore (NATS-only fallback) and the relational database backend (served
+// to registered workers through WorkerService project guard RPCs).
 type ProjectGuardStore interface {
 	AdmitProjectGuard(project, key, delivery string, policy ProjectGuardPolicy, now time.Time, slotTTL time.Duration) (slotID string, allowed bool, reason string, err error)
 	ReleaseProjectGuard(project, slotID string) error

@@ -183,6 +183,17 @@ type ConfigRevisionWorker struct {
 	Projects []string
 }
 
+// ProjectGuardBackend is the optional shared project guardrail surface served
+// over WorkerService RPCs. DBBackend implements it on top of relational
+// transactions; NATS-only deployments leave it nil so workers keep the
+// JetStream KV guardrails bucket.
+type ProjectGuardBackend interface {
+	state.ProjectGuardStore
+	// ProjectGuardsInDatabase reports that shared guardrails must be enforced
+	// through this backend instead of the worker-local/KV fallback.
+	ProjectGuardsInDatabase() bool
+}
+
 // SeedIfEmpty loads a JSON platform document from path and writes it to KV
 // when no platform document exists yet. It returns true when it seeded KV.
 func SeedIfEmpty(backend Backend, path string) (bool, error) {

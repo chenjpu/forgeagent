@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dialect": "postgres",
-  "latest": "0004_add_config_tables",
+  "latest": "0005_add_project_guard_tables",
   "tables": [
     {
       "name": "agent_configs",
@@ -304,6 +304,216 @@
       "uniques": [
         {
           "name": "project_configs_project_id_key",
+          "columns": [
+            "project_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "project_guard_deliveries",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "project_id",
+          "type": "text"
+        },
+        {
+          "name": "delivery",
+          "type": "text"
+        },
+        {
+          "name": "admitted_at",
+          "type": "bigint"
+        }
+      ],
+      "primaryKey": {
+        "name": "project_guard_deliveries_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "indexes": [
+        {
+          "name": "project_guard_deliveries_project_id_delivery_idx",
+          "parts": [
+            {
+              "column": "project_id"
+            },
+            {
+              "column": "delivery"
+            }
+          ],
+          "unique": true
+        }
+      ]
+    },
+    {
+      "name": "project_guard_resources",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "project_id",
+          "type": "text"
+        },
+        {
+          "name": "resource_key",
+          "type": "text"
+        },
+        {
+          "name": "last_triggered_at",
+          "type": "bigint"
+        }
+      ],
+      "primaryKey": {
+        "name": "project_guard_resources_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "indexes": [
+        {
+          "name": "project_guard_resources_project_id_resource_key_idx",
+          "parts": [
+            {
+              "column": "project_id"
+            },
+            {
+              "column": "resource_key"
+            }
+          ],
+          "unique": true
+        }
+      ]
+    },
+    {
+      "name": "project_guard_slots",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "project_id",
+          "type": "text"
+        },
+        {
+          "name": "slot_id",
+          "type": "text"
+        },
+        {
+          "name": "expires_at",
+          "type": "bigint"
+        }
+      ],
+      "primaryKey": {
+        "name": "project_guard_slots_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "indexes": [
+        {
+          "name": "project_guard_slots_project_id_slot_id_idx",
+          "parts": [
+            {
+              "column": "project_id"
+            },
+            {
+              "column": "slot_id"
+            }
+          ],
+          "unique": true
+        }
+      ]
+    },
+    {
+      "name": "project_guard_states",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "project_id",
+          "type": "text"
+        },
+        {
+          "name": "minute_window",
+          "type": "bigint"
+        },
+        {
+          "name": "minute_count",
+          "type": "bigint"
+        },
+        {
+          "name": "day",
+          "type": "text"
+        },
+        {
+          "name": "day_count",
+          "type": "bigint"
+        },
+        {
+          "name": "failures",
+          "type": "bigint"
+        },
+        {
+          "name": "cooldown_until",
+          "type": "bigint"
+        }
+      ],
+      "primaryKey": {
+        "name": "project_guard_states_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "uniques": [
+        {
+          "name": "project_guard_states_project_id_key",
           "columns": [
             "project_id"
           ]
