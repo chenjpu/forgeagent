@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chenjpu/forgeagent/internal/auth"
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
 	"github.com/chenjpu/forgeagent/internal/state"
@@ -283,6 +284,27 @@ func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
+	// Authenticate the worker before reading its payload. Missing/unknown
+	// tokens are 401; disabled tokens and worker_id mismatches are 403.
+	token := auth.BearerToken(r.Header.Get("Authorization"))
+	if token == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "worker token required"})
+		return
+	}
+	agent, found, err := s.coord.GetAgentByTokenHash(auth.HashSessionToken(token))
+	if err != nil {
+		s.logf("relay: lookup worker token failed: %v", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "failed to verify worker token"})
+		return
+	}
+	if !found {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid worker token"})
+		return
+	}
+	if agent.Disabled {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "worker token is disabled"})
+		return
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 512<<10))
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read body"})
@@ -296,6 +318,10 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	hb.WorkerID = strings.TrimSpace(hb.WorkerID)
 	if hb.WorkerID == "" || len(hb.WorkerID) > 128 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "worker_id is required"})
+		return
+	}
+	if hb.WorkerID != agent.WorkerID {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "worker_id does not match token"})
 		return
 	}
 	if hb.IntervalSeconds <= 0 {

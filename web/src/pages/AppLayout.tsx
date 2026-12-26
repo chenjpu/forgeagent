@@ -6,6 +6,7 @@ import {
   LogoutOutlined,
   ProjectOutlined,
   ReloadOutlined,
+  RobotOutlined,
   TeamOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
@@ -35,6 +36,9 @@ export function AppLayout() {
     { key: "/sessions", icon: <InboxOutlined />, label: t("nav.sessions") },
     { key: "/replies", icon: <CommentOutlined />, label: t("nav.replies") },
     { key: "/dlq", icon: <BugOutlined />, label: t("nav.dlq") },
+    ...(user?.role === "owner" || user?.role === "admin"
+      ? [{ key: "/agents", icon: <RobotOutlined />, label: t("nav.agents") }]
+      : []),
     ...(user?.role === "owner"
       ? [{ key: "/users", icon: <TeamOutlined />, label: t("nav.users") }]
       : []),

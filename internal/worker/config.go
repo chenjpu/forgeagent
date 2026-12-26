@@ -24,6 +24,9 @@ import (
 
 // Config is the worker JSON configuration.
 type Config struct {
+	ControlURL        string          `json:"control_url,omitempty"`
+	WorkerToken       string          `json:"worker_token,omitempty"`
+	WorkerTokenEnv    string          `json:"worker_token_env,omitempty"`
 	NATSURL           string          `json:"nats_url"`
 	KVPrefix          string          `json:"kv_prefix,omitempty"`
 	RelayURL          string          `json:"relay_url,omitempty"`
@@ -55,8 +58,30 @@ type Config struct {
 	maxDeliver        int
 	dlqTTL            time.Duration
 	sweepInterval     time.Duration
+	inflightTTL       time.Duration
 	stateStoreKind    string
 	workspaceRoot     string
+	workerToken       string
+}
+
+// WorkerTokenValue returns the resolved agent token. Callers must never log it.
+func (c *Config) WorkerTokenValue() string { return c.workerToken }
+
+// IsRegistrationMode reports whether the worker bootstraps shared connection
+// settings from the control plane via control_url instead of a hand-written
+// local worker.json.
+func (c *Config) IsRegistrationMode() bool { return strings.TrimSpace(c.ControlURL) != "" }
+
+// LegacyCompatWarning returns a non-empty migration warning for hand-written
+// local configs that do not use the registered agent flow.
+func (c *Config) LegacyCompatWarning() string {
+	if c.IsRegistrationMode() {
+		return ""
+	}
+	if c.workerToken == "" {
+		return "legacy local worker.json mode (no control_url): heartbeats carry no worker token and will be rejected by relay; create an agent and use the exported registration config"
+	}
+	return "legacy local worker.json mode (no control_url): shared connection settings are local; create an agent and use the exported registration config"
 }
 
 // OpenCodeConfig configures the local/remote OpenCode v2 endpoint.
@@ -113,8 +138,14 @@ func (c *Config) EventStreamConfig() eventstream.Config {
 }
 
 // InflightTTL bounds the KV inflight journal (stream TTL plus one day of sweep
-// headroom so an expired event can still be moved into the DLQ).
-func (c *Config) InflightTTL() time.Duration { return c.eventTTL + 24*time.Hour }
+// headroom so an expired event can still be moved into the DLQ). A bootstrap
+// response from the control plane may override the computed default.
+func (c *Config) InflightTTL() time.Duration {
+	if c.inflightTTL > 0 {
+		return c.inflightTTL
+	}
+	return c.eventTTL + 24*time.Hour
+}
 
 // DLQRetention returns the KV TTL for dead-letter records.
 func (c *Config) DLQRetention() time.Duration { return c.dlqTTL }
@@ -273,6 +304,22 @@ func (c *Config) Validate() error {
 	if c.stateStoreKind != "jetstream" && c.stateStoreKind != "file" {
 		return fmt.Errorf("invalid state_store %q (want jetstream or file)", c.StateStore)
 	}
+	c.ControlURL = strings.TrimRight(strings.TrimSpace(c.ControlURL), "/")
+	if c.ControlURL != "" {
+		u, err := url.ParseRequestURI(c.ControlURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			return fmt.Errorf("invalid control_url %q", c.ControlURL)
+		}
+		if c.stateStoreKind == "file" {
+			return errors.New("state_store \"file\" is not supported with control_url (registration mode requires JetStream KV)")
+		}
+	}
+	if err := c.resolveWorkerToken(); err != nil {
+		return err
+	}
+	if c.IsRegistrationMode() && c.workerToken == "" {
+		return errors.New("control_url requires worker_token or worker_token_env")
+	}
 	if c.stateStoreKind == "file" && strings.TrimSpace(c.StateFile) == "" {
 		c.StateFile = "./var/worker-state.json"
 	}
@@ -379,7 +426,7 @@ func (c *Config) Validate() error {
 		c.retryBackoff = d
 	}
 
-	if len(c.Projects) == 0 {
+	if len(c.Projects) == 0 && !c.IsRegistrationMode() {
 		return errors.New("worker config needs at least one project")
 	}
 	seen := map[string]bool{}
@@ -455,6 +502,26 @@ func normalizeProjectWorkspace(p *ProjectConfig, workspaceRoot string, opencode 
 	effProfile, effRules := effectiveToolPolicy(p.ToolProfile, p.Permissions, opencode.ToolProfile, opencode.Permissions)
 	if !permissionsAllow(buildSessionPermissions(effProfile, effRules, dir), "edit", "*") {
 		return fmt.Errorf("project %q: publish.enabled requires tool permissions allowing edit (use tool_profile read_write, or custom with an edit allow rule)", p.ID)
+	}
+	return nil
+}
+
+// resolveWorkerToken resolves the worker agent token from worker_token_env
+// (preferred) or the literal worker_token. The token is never logged.
+func (c *Config) resolveWorkerToken() error {
+	c.WorkerToken = strings.TrimSpace(c.WorkerToken)
+	c.WorkerTokenEnv = strings.TrimSpace(c.WorkerTokenEnv)
+	c.workerToken = ""
+	if c.WorkerTokenEnv != "" {
+		token := strings.TrimSpace(os.Getenv(c.WorkerTokenEnv))
+		if token == "" {
+			return fmt.Errorf("worker_token_env: env %s is empty", c.WorkerTokenEnv)
+		}
+		c.workerToken = token
+		return nil
+	}
+	if c.WorkerToken != "" {
+		c.workerToken = c.WorkerToken
 	}
 	return nil
 }

@@ -161,6 +161,63 @@ func TestParseConfigEventStreamOverridesAndValidation(t *testing.T) {
 	}
 }
 
+func TestParseConfigRegistrationModeAndLegacyWarning(t *testing.T) {
+	t.Setenv("TEST_AGENT_TOKEN", "agent-secret-token")
+	raw := `{
+		"control_url": " http://127.0.0.1:18788/ ",
+		"worker_id": " worker-1 ",
+		"worker_token_env": "TEST_AGENT_TOKEN",
+		"worker_token": "literal-ignored",
+		"opencode": {"url": "http://127.0.0.1:28894", "password": "pw"},
+		"projects": []
+	}`
+	cfg, err := ParseConfig([]byte(raw))
+	if err != nil {
+		t.Fatalf("ParseConfig registration: %v", err)
+	}
+	if !cfg.IsRegistrationMode() || cfg.ControlURL != "http://127.0.0.1:18788" {
+		t.Fatalf("registration mode = %v control_url=%q", cfg.IsRegistrationMode(), cfg.ControlURL)
+	}
+	if cfg.WorkerTokenValue() != "agent-secret-token" || cfg.WorkerID != "worker-1" {
+		t.Fatalf("resolved worker identity/token = %q/%q", cfg.WorkerID, cfg.WorkerTokenValue())
+	}
+	if cfg.LegacyCompatWarning() != "" {
+		t.Fatalf("registration mode warning = %q", cfg.LegacyCompatWarning())
+	}
+	if strings.Contains(cfg.LegacyCompatWarning(), "agent-secret-token") {
+		t.Fatal("warning leaked worker token")
+	}
+
+	bad := map[string]string{
+		"missing token":      `{"control_url":"http://127.0.0.1:18788","opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[]}`,
+		"empty env token":    `{"control_url":"http://127.0.0.1:18788","worker_token_env":"TEST_MISSING_AGENT_ENV","opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[]}`,
+		"bad control url":    `{"control_url":"not-a-url","worker_token":"t","opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[]}`,
+		"file store control": `{"control_url":"http://127.0.0.1:18788","worker_token":"t","state_store":"file","opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[]}`,
+	}
+	for name, body := range bad {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseConfig([]byte(body)); err == nil {
+				t.Fatal("expected config error")
+			}
+		})
+	}
+
+	legacy, err := ParseConfig([]byte(`{
+		"opencode": {"url": "http://127.0.0.1:28894", "password": "pw"},
+		"projects": [{"id": "demo", "gitea_url": "https://g", "repo": "o/r", "token": "t"}]
+	}`))
+	if err != nil {
+		t.Fatalf("ParseConfig legacy: %v", err)
+	}
+	if legacy.IsRegistrationMode() {
+		t.Fatal("legacy config should not be registration mode")
+	}
+	warning := legacy.LegacyCompatWarning()
+	if warning == "" || !strings.Contains(warning, "legacy") || !strings.Contains(warning, "token") {
+		t.Fatalf("legacy warning = %q", warning)
+	}
+}
+
 func TestParseConfigBotAccountCredentials(t *testing.T) {
 	t.Setenv("TEST_WORKER_OPERATOR_TOKEN", "operator-token")
 	t.Setenv("TEST_WORKER_BOT_TOKEN", "bot-token")

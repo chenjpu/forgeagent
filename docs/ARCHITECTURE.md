@@ -49,7 +49,7 @@
 ### 2.4.1 `state`（JetStream KV）
 
 - `state.Store` 接口统一 worker 所需状态读写；`*state.KVStore` 为默认实现，`FileAdapter`/`NewFileStore` 适配 `state_store: "file"` 的单文件 fallback。
-- `OpenKV(nc, KVOptions{Prefix, ProcessedTTL, EventTTL, ReplyTTL, InflightTTL, DLQTTL, ...})` 在 JetStream 上打开/创建 11 个 FileStorage 桶（History=1）：
+- `OpenKV(nc, KVOptions{Prefix, ProcessedTTL, EventTTL, ReplyTTL, InflightTTL, DLQTTL, ...})` 在 JetStream 上打开/创建 12 个 FileStorage 桶（History=1）：
   - `<prefix>_resources`：`ResourceState`（session_id、title、created_at/updated_at、last_comment_id、deliveries）；
   - `<prefix>_pending`：每个资源 key 一个 JSON 数组 `PendingEvent{Event, ReceivedAt, Seq}`，CAS 更新，同 delivery 幂等；
   - `<prefix>_deliveries`：processed 标记（TTL 7 天，key `<project>.<base64url(delivery)>`）；
@@ -61,6 +61,7 @@
   - `<prefix>_dlq`：死信记录（TTL `DLQTTL`，默认 7 天），key = `project.base64url(delivery)`，`AddDLQ` 按该 key 幂等（保留首条）。
   - `<prefix>_users`：控制台用户（bcrypt 密码哈希、显示名、角色、禁用状态），无 TTL。
   - `<prefix>_sessions`：控制台会话（token 的 SHA-256、用户名、ExpiresAt），TTL 默认 7 天。
+  - `<prefix>_agents`：Agent 注册表（`worker_id`、名称、禁用标记、token 的 SHA-256 哈希、时间戳、创建人），无 TTL，必须显式禁用/轮换/删除；`GetAgentByTokenHash` 供 `Bootstrap` 与 relay 心跳鉴权。
 - `EventJournal` 接口及 `*KVStore` 实现：`PutInflight`/`DeleteInflight`/`ExpiredInflight`/`SweepExpiredEvents`/`AddDLQ`/`GetDLQ`/`ListDLQ`（按 FailedAt 降序）/`DeleteDLQ`，以及 `RunEventSweeper(ctx, interval)`。
   - `SweepExpiredEvents(now, limit)`：找出 `ExpiresAt <= now` 的 inflight；未 processed 则写 DLQ（`reason=ttl_expired`，error 说明流 TTL 已过）、`ClearPendingUpTo` 清理 pending，并在写入后二次检查 processed 以处理竞态（若已完成则删除刚写/残留的 DLQ）；processed 条目只清理 inflight 与任何残留 DLQ。返回移除数与新死信数。
   - `DeleteProjectState` 同时清理该项目的 resources/pending/processed/events/replies/inflight/DLQ。
@@ -75,7 +76,7 @@
   - 验签失败 401，非法 JSON 400，未知 project 404。
 - 事件发布使用 `eventstream.Publisher`（`Publish` 等待 PubAck + MsgId 去重 + inflight journal；`publish_timeout` 默认 5s）；启动时确保 stream 存在，并在后台运行 `RunEventSweeper(sweep_interval)` 将 TTL 过期事件转 DLQ。
 - `GET /healthz`：存活探针。
-- `POST /api/workers/heartbeat`、`GET /api/workers`：把 worker 心跳快照写入/读取 KV（按 `worker_id`，TTL 判定在线），供控制面展示。
+- `POST /api/workers/heartbeat`、`GET /api/workers`：心跳必须携带 `Authorization: Bearer <agent token>`，校验 Agent 启用状态与 `worker_id` 绑定后把心跳快照写入/读取 KV（按 `worker_id`，TTL 判定在线）；缺失/无效 token 返回 401，禁用或 `worker_id` 不匹配返回 403，成功才持久化，供控制面展示。
 - `ApplyProjects`：watch 平台配置后原子替换项目集合与 Gitea 客户端。
 - 启动时必须能连接 NATS 并打开 KV（不做静默文件降级）；配置文件项目作为初始 bootstrap。
 
@@ -107,7 +108,8 @@
      - 发布闭环（仅 `publish.enabled`）：会话使用按资源的独立 git worktree 与确定性分支 `<branch_prefix><domain>-<number>`（Issue 基于仓库默认分支或 `base_branch`，PR 跟进基于 PR head 分支）；Agent 回复后 worker 在 worktree 内 `git add -A`/`commit`（身份为 bot 账号）、非强制 push、按 head+base 查找或创建 open PR（标题 `forgeagent: <title>`、正文含分支/来源/delivery/Agent 摘要/`Refs #N`），并把 `[ForgeAgent] 已推送分支 ...，PR：<url>` 追加到回写评论；资源状态记录 `branch`/`pull_request_url`。无改动且无已发布分支时跳过；重试复用提交/分支/PR，push 失败或 PR 创建失败返回错误进入重试/DLQ 且不发评论、保留 worktree；永不自动合并或强推。
   10. 更新资源状态：`SessionID`、`LastCommentID`（推进到本次看到的最大评论 ID）、`Deliveries`；标记 processed；清理已完成的 pending。
 - **失败语义**：任何一步失败（除已确认 404 丢弃）都返回错误，event 留在 pending outbox 中；本次不标记 processed、不推进游标、不更新会话计数（若已创建的新会话仍可复用）。scheduler 重试耗尽后上报最终错误，worker 通过 JetStream `NakWithDelay` 触发重投；达到 `max_deliver` 后写入 DLQ（`max_deliver_exceeded`）并清理 pending，等待控制面重放；TTL 过期未处理的 event 由 sweeper 进入 DLQ（`ttl_expired`）。
-- **心跳**：worker 按 `heartbeat_interval` 主动 `POST relay_url/api/workers/heartbeat`（worker_id、版本、项目列表、当前 summary：sessions/pending/pending_total/reconcile 统计）；worker 不向 OpenCode 注册任何东西。worker 工作目录为启动命令的目录（cwd）：`worker_id` 显式设置优先，否则首次启动生成并持久化 `<cwd>/.forgeagent-worker-id`（0600，`<hostname>-<12hex>`），重启沿用，保证平台文档 `workers[worker_id]` 在线配置可追踪；启动日志输出 `worker_id` 与 `identity_source`。
+- **心跳**：worker 按 `heartbeat_interval` 主动 `POST relay_url/api/workers/heartbeat`（带 Agent bearer token；worker_id、版本、项目列表、当前 summary：sessions/pending/pending_total/reconcile 统计），失败日志限频且不输出 token；worker 不向 OpenCode 注册任何东西。worker 工作目录为启动命令的目录（cwd）：`worker_id` 显式设置优先，否则首次启动生成并持久化 `<cwd>/.forgeagent-worker-id`（0600，`<hostname>-<12hex>`），重启沿用，保证平台文档 `workers[worker_id]` 在线配置可追踪；启动日志输出 `worker_id` 与 `identity_source`。
+- **注册模式与 Bootstrap（决策 12）**：`worker.json` 配置 `control_url` 即进入注册模式，启动时调用 `WorkerService.Bootstrap`（`Authorization: Bearer <token>`）获取 `nats_url`/`kv_prefix`/`relay_url`/事件流与 DLQ/sweep/inflight TTL 并覆盖共享参数；要求 `worker_token_env`（优先）或 `worker_token`，允许本地 `projects` 为空（由平台配置文档下发），`state_store: "file"` 不支持注册模式。未配置 `control_url` 的旧手写配置保留本地兼容模式：仍要求至少一个本地项目，启动时输出警告，心跳因缺少 token 会被 relay 拒绝。
 - **reconcile**：`reconcileLoop` 按 `reconcile_interval`（默认 5m，`0` 禁用；`reconcile_on_start` 启动时立即执行一次）扫描 KV `Resources()` 中 `SessionID != ""` 的资源，拉取 Gitea 评论，若 `LastCommentID` 之后出现新的人类评论且 `evaluateTriggers` 判定触发，则提交合成 event（`Kind="reconcile"`、`Action="swept"`、`Delivery="reconcile-<unixnanos>-<domain><number>"`）；统计（last_reconcile_at/checked/submitted）通过心跳 summary 暴露给控制面。
 
 ### 2.7 `opencode` 客户端
@@ -121,15 +123,16 @@
 
 - `forgeagent-control` 连接 NATS 并打开同一 `kv_prefix` 的 KV/事件流，启动时若 KV 平台配置为空且配置了 `seed_file` 则导入初始化；重放使用 `eventstream.Publisher` 发布到带前缀的事件流 subject，同时运行 `RunEventSweeper(sweep_interval)`。
 - API 契约在 `proto/forgeagent/v1/`，以 **ConnectRPC v2**（`connectrpc.com/connect/v2`）为规范接口；`buf generate` 产出 `gen/`（Go handler/client）与 `web/src/gen/`（TS client）。前端 React 控制台（Vite + React 19 + Ant Design + TanStack Query + Connect-Web + i18next）构建到 `web/dist`，生产由 Nginx/对象存储或 `control.web_dir` 托管；旧 REST `/api/*` 与内嵌单页保留兼容。详见 `docs/architecture/tech-stack.md` 与决策 5。
-- 全部 API/UI 要求认证（`/healthz`、`AuthService.Login`、`SystemService.Health` 与静态 SPA 入口公开）；启动时用户桶为空则由 `admin_user` + `admin_password(_env)` 创建默认 owner；登录返回 bearer 会话 token（`AuthService.Login/Logout/Me/ChangePassword`），Basic Auth 对同一用户桶兼容；未认证 REST 返回 401 + `WWW-Authenticate`，未认证 Connect 返回 `unauthenticated`；角色 owner/admin/operator/viewer 在 Connect handler 与旧 REST 服务端强制校验（决策 7）。
+- 全部 API/UI 要求认证（`/healthz`、`AuthService.Login`、`SystemService.Health`、`WorkerService.Bootstrap` 与静态 SPA 入口公开；Bootstrap 在 handler 内校验 worker bearer token）；启动时用户桶为空则由 `admin_user` + `admin_password(_env)` 创建默认 owner；登录返回 bearer 会话 token（`AuthService.Login/Logout/Me/ChangePassword`），Basic Auth 对同一用户桶兼容；未认证 REST 返回 401 + `WWW-Authenticate`，未认证 Connect 返回 `unauthenticated`；角色 owner/admin/operator/viewer 在 Connect handler 与旧 REST 服务端强制校验（决策 7）。
+- Agent 注册表（决策 12）：`AgentService`（List/Create/RotateAgentToken/SetAgentDisabled/DeleteAgent）仅 owner/admin；创建/轮换的明文 token 只返回一次，KV `_agents` 桶只保存哈希，列表只返回 `token_set`/`token_env`；禁用、删除或轮换后旧 token 立即失效（`Bootstrap` 与 relay 心跳同步拒绝）。控制台 `/agents` 页面展示一次性 token 并导出默认使用 `worker_token_env` 的注册配置。
 - 平台配置以 `state.Document` 存于 KV `_config` 桶；保存使用 revision CAS 并自增 `Revision`，relay/worker 通过 `WatchPlatformConfig` 热应用。
 - 响应脱敏：`token`/`bot_token`/`webhook_secret` 仅返回设置状态布尔与 env 名；PUT 时为空/掩码值保留旧 secret；显式提供 `token_env`/`bot_token_env`/`webhook_secret_env` 时切换为 env 引用（空 env 引用保留旧 env/literal 配对）；项目校验要求 `token|token_env` 与 `webhook_secret|webhook_secret_env`（`bot_token|bot_token_env` 可选，未配置时 worker 回退到操作 token）。
 - 项目配置同时支持专用机器人账号：`bot_username` + `bot_token`/`bot_token_env`；`GET /api/projects/{id}/bot` 与 Connect `CheckBot` 用实际生效的 worker 凭据调用 Gitea `/api/v1/user`，返回 `login`/`source`/`matches`/`mention`，不泄露 token。
 - 触发匹配在 worker `evaluateTriggers` 中把 `@<bot_username>` 自动加入有效提及集合（不要求写入 `mention_names`，且按 token 边界匹配，`@agent-bot` 不会匹配 `@agent-bots`）。
-- Connect 服务：`SystemService`、`AuthService`（Login/Logout/Me/ChangePassword）、`UserService`（owner 专属用户管理）、`ProjectService`（含 `CheckBot`）、`WebhookService`、`EventService`、`DLQService`、`WorkerService`、`StateService`、`ReplyService`。旧 REST API：`GET /api/overview`、`GET/PUT/DELETE /api/projects[/{id}]`、`GET/POST /api/projects/{id}/webhook`、`GET /api/projects/{id}/bot`、`GET /api/workers` + `DELETE /api/workers/{id}`、`GET /api/state`、`GET /api/events`、`GET /api/replies`、`GET /api/dlq` + `GET/DELETE /api/dlq/{id}` + `POST /api/dlq/{id}/replay`、`POST /api/replay`、`POST /api/resources/reset-session`。
+- Connect 服务：`SystemService`、`AuthService`（Login/Logout/Me/ChangePassword）、`UserService`（owner 专属用户管理）、`AgentService`（owner/admin 管理 Agent 注册表与一次性 token）、`ProjectService`（含 `CheckBot`）、`WebhookService`、`EventService`、`DLQService`、`WorkerService`（含公开 `Bootstrap`）、`StateService`、`ReplyService`。旧 REST API：`GET /api/overview`、`GET/PUT/DELETE /api/projects[/{id}]`、`GET/POST /api/projects/{id}/webhook`、`GET /api/projects/{id}/bot`、`GET /api/workers` + `DELETE /api/workers/{id}`、`GET /api/state`、`GET /api/events`、`GET /api/replies`、`GET /api/dlq` + `GET/DELETE /api/dlq/{id}` + `POST /api/dlq/{id}/replay`、`POST /api/replay`、`POST /api/resources/reset-session`。
 - `POST /api/replay` 支持按资源元数据（project/domain/number 等）或原始 `delivery` 从事件审计定位事件，合成新 `delivery`（`replay-...`）并置 `replay=true` 发布，从而绕过“游标已最新”的 no-op 判定，强制 worker 在同一会话再执行一轮。`POST /api/dlq/{id}/replay` 从死信记录读取原 event 元数据，生成新的 `replay-...` delivery 发布；原 DLQ 记录保留（需单独 DELETE）。发布成功/失败均写审计事件（`replay` / `dlq_replay`，状态 accepted/error）；发布失败按 `context.DeadlineExceeded` 返回 504，否则 502。
 - `Backend` 之外提供可选 `DLQBackend` 接口（`ListDLQ`/`GetDLQ`/`DeleteDLQ`）；不实现时 list 返回空列表并标 `supported:false`，其余 DLQ 路由返回 501。
-- 内嵌旧 UI（`ui.html`）作为兼容回退保留；规范控制台为 `web/` 的 React 应用，提供登录/退出、总览、项目与规则编辑（含 operator/bot token 与 env、Check bot、webhook 检查/注册）、投递事件与重放、会话/pending/reset、回复记录、DLQ 重放/删除，以及 owner 专属的用户管理（新增用户、角色分配、重置密码、禁用/启用、删除）。工程规范见 `AGENTS.md`、`docs/architecture/tech-stack.md`、`docs/process/workflow.md` 与 `docs/decisions/`。
+- 内嵌旧 UI（`ui.html`）作为兼容回退保留；规范控制台为 `web/` 的 React 应用，提供登录/退出、总览、项目与规则编辑（含 operator/bot token 与 env、Check bot、webhook 检查/注册）、投递事件与重放、会话/pending/reset、回复记录、DLQ 重放/删除、Agent 注册与一次性 token 导出，以及 owner 专属的用户管理（新增用户、角色分配、重置密码、禁用/启用、删除）。工程规范见 `AGENTS.md`、`docs/architecture/tech-stack.md`、`docs/process/workflow.md` 与 `docs/decisions/`。
 
 ### 2.9 `state` 文件 fallback
 

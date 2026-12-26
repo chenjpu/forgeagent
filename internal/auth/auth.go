@@ -135,6 +135,15 @@ func HashSessionToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// BearerToken extracts a Bearer credential from an Authorization header value.
+func BearerToken(header string) string {
+	h := strings.TrimSpace(header)
+	if len(h) <= 7 || !strings.EqualFold(h[:7], "Bearer ") {
+		return ""
+	}
+	return strings.TrimSpace(h[7:])
+}
+
 // Principal is the authenticated console user attached to a request context.
 type Principal struct {
 	Username    string

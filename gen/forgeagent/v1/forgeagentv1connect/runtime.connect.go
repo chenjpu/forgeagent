@@ -14,6 +14,8 @@ import (
 const (
 	// WorkerServiceName is the fully-qualified name of the WorkerService service.
 	WorkerServiceName = "forgeagent.v1.WorkerService"
+	// AgentServiceName is the fully-qualified name of the AgentService service.
+	AgentServiceName = "forgeagent.v1.AgentService"
 	// StateServiceName is the fully-qualified name of the StateService service.
 	StateServiceName = "forgeagent.v1.StateService"
 	// ReplyServiceName is the fully-qualified name of the ReplyService service.
@@ -35,6 +37,20 @@ const (
 	// WorkerServiceUpdateWorkerSettingsProcedure is the procedure name of the WorkerService's
 	// UpdateWorkerSettings RPC.
 	WorkerServiceUpdateWorkerSettingsProcedure = "/forgeagent.v1.WorkerService/UpdateWorkerSettings"
+	// WorkerServiceBootstrapProcedure is the procedure name of the WorkerService's Bootstrap RPC.
+	WorkerServiceBootstrapProcedure = "/forgeagent.v1.WorkerService/Bootstrap"
+	// AgentServiceListAgentsProcedure is the procedure name of the AgentService's ListAgents RPC.
+	AgentServiceListAgentsProcedure = "/forgeagent.v1.AgentService/ListAgents"
+	// AgentServiceCreateAgentProcedure is the procedure name of the AgentService's CreateAgent RPC.
+	AgentServiceCreateAgentProcedure = "/forgeagent.v1.AgentService/CreateAgent"
+	// AgentServiceRotateAgentTokenProcedure is the procedure name of the AgentService's
+	// RotateAgentToken RPC.
+	AgentServiceRotateAgentTokenProcedure = "/forgeagent.v1.AgentService/RotateAgentToken"
+	// AgentServiceSetAgentDisabledProcedure is the procedure name of the AgentService's
+	// SetAgentDisabled RPC.
+	AgentServiceSetAgentDisabledProcedure = "/forgeagent.v1.AgentService/SetAgentDisabled"
+	// AgentServiceDeleteAgentProcedure is the procedure name of the AgentService's DeleteAgent RPC.
+	AgentServiceDeleteAgentProcedure = "/forgeagent.v1.AgentService/DeleteAgent"
 	// StateServiceGetStateProcedure is the procedure name of the StateService's GetState RPC.
 	StateServiceGetStateProcedure = "/forgeagent.v1.StateService/GetState"
 	// StateServiceResetSessionProcedure is the procedure name of the StateService's ResetSession RPC.
@@ -65,6 +81,13 @@ var (
 			Procedure:  WorkerServiceUpdateWorkerSettingsProcedure,
 		}
 	})
+	workerServiceBootstrapSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("WorkerService").Methods().ByName("Bootstrap"),
+			Procedure:  WorkerServiceBootstrapProcedure,
+		}
+	})
 )
 
 // WorkerServiceClient is a client for the forgeagent.v1.WorkerService service.
@@ -72,6 +95,9 @@ type WorkerServiceClient interface {
 	ListWorkers(context.Context, *v1.ListWorkersRequest) (*v1.ListWorkersResponse, error)
 	DeleteWorker(context.Context, *v1.DeleteWorkerRequest) (*v1.DeleteWorkerResponse, error)
 	UpdateWorkerSettings(context.Context, *v1.UpdateWorkerSettingsRequest) (*v1.UpdateWorkerSettingsResponse, error)
+	// Bootstrap exchanges a worker bearer token for the shared connection
+	// settings. It is publicly reachable and validates the token itself.
+	Bootstrap(context.Context, *v1.BootstrapRequest) (*v1.BootstrapResponse, error)
 }
 
 // NewWorkerServiceClient constructs a client for the forgeagent.v1.WorkerService service. Multiple
@@ -85,6 +111,9 @@ type WorkerServiceHandler interface {
 	ListWorkers(context.Context, *v1.ListWorkersRequest) (*v1.ListWorkersResponse, error)
 	DeleteWorker(context.Context, *v1.DeleteWorkerRequest) (*v1.DeleteWorkerResponse, error)
 	UpdateWorkerSettings(context.Context, *v1.UpdateWorkerSettingsRequest) (*v1.UpdateWorkerSettingsResponse, error)
+	// Bootstrap exchanges a worker bearer token for the shared connection
+	// settings. It is publicly reachable and validates the token itself.
+	Bootstrap(context.Context, *v1.BootstrapRequest) (*v1.BootstrapResponse, error)
 }
 
 // RegisterWorkerServiceHandler registers svc as the forgeagent.v1.WorkerService implementation on
@@ -95,6 +124,7 @@ func RegisterWorkerServiceHandler(server *connect.Server, svc WorkerServiceHandl
 		connect.Method{Spec: workerServiceListWorkersSpec(), Handler: adapter.listWorkers},
 		connect.Method{Spec: workerServiceDeleteWorkerSpec(), Handler: adapter.deleteWorker},
 		connect.Method{Spec: workerServiceUpdateWorkerSettingsSpec(), Handler: adapter.updateWorkerSettings},
+		connect.Method{Spec: workerServiceBootstrapSpec(), Handler: adapter.bootstrap},
 	)
 }
 
@@ -111,6 +141,10 @@ func (UnimplementedWorkerServiceHandler) DeleteWorker(context.Context, *v1.Delet
 
 func (UnimplementedWorkerServiceHandler) UpdateWorkerSettings(context.Context, *v1.UpdateWorkerSettingsRequest) (*v1.UpdateWorkerSettingsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.WorkerService.UpdateWorkerSettings is not implemented")
+}
+
+func (UnimplementedWorkerServiceHandler) Bootstrap(context.Context, *v1.BootstrapRequest) (*v1.BootstrapResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.WorkerService.Bootstrap is not implemented")
 }
 
 type workerServiceClient struct {
@@ -136,6 +170,14 @@ func (c *workerServiceClient) DeleteWorker(ctx context.Context, req *v1.DeleteWo
 func (c *workerServiceClient) UpdateWorkerSettings(ctx context.Context, req *v1.UpdateWorkerSettingsRequest) (*v1.UpdateWorkerSettingsResponse, error) {
 	var res v1.UpdateWorkerSettingsResponse
 	if err := c.client.CallUnary(ctx, workerServiceUpdateWorkerSettingsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workerServiceClient) Bootstrap(ctx context.Context, req *v1.BootstrapRequest) (*v1.BootstrapResponse, error) {
+	var res v1.BootstrapResponse
+	if err := c.client.CallUnary(ctx, workerServiceBootstrapSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -173,6 +215,222 @@ func (h workerServiceHandler) updateWorkerSettings(ctx context.Context, _ connec
 		return err
 	}
 	res, err := h.svc.UpdateWorkerSettings(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workerServiceHandler) bootstrap(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BootstrapRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Bootstrap(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+var (
+	agentServiceListAgentsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("AgentService").Methods().ByName("ListAgents"),
+			Procedure:  AgentServiceListAgentsProcedure,
+		}
+	})
+	agentServiceCreateAgentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("AgentService").Methods().ByName("CreateAgent"),
+			Procedure:  AgentServiceCreateAgentProcedure,
+		}
+	})
+	agentServiceRotateAgentTokenSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("AgentService").Methods().ByName("RotateAgentToken"),
+			Procedure:  AgentServiceRotateAgentTokenProcedure,
+		}
+	})
+	agentServiceSetAgentDisabledSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("AgentService").Methods().ByName("SetAgentDisabled"),
+			Procedure:  AgentServiceSetAgentDisabledProcedure,
+		}
+	})
+	agentServiceDeleteAgentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("AgentService").Methods().ByName("DeleteAgent"),
+			Procedure:  AgentServiceDeleteAgentProcedure,
+		}
+	})
+)
+
+// AgentServiceClient is a client for the forgeagent.v1.AgentService service.
+type AgentServiceClient interface {
+	ListAgents(context.Context, *v1.ListAgentsRequest) (*v1.ListAgentsResponse, error)
+	CreateAgent(context.Context, *v1.CreateAgentRequest) (*v1.CreateAgentResponse, error)
+	RotateAgentToken(context.Context, *v1.RotateAgentTokenRequest) (*v1.RotateAgentTokenResponse, error)
+	SetAgentDisabled(context.Context, *v1.SetAgentDisabledRequest) (*v1.SetAgentDisabledResponse, error)
+	DeleteAgent(context.Context, *v1.DeleteAgentRequest) (*v1.DeleteAgentResponse, error)
+}
+
+// NewAgentServiceClient constructs a client for the forgeagent.v1.AgentService service. Multiple
+// service clients may share a single connect.Client.
+func NewAgentServiceClient(client *connect.Client) AgentServiceClient {
+	return &agentServiceClient{client: client}
+}
+
+// AgentServiceHandler is an implementation of the forgeagent.v1.AgentService service.
+type AgentServiceHandler interface {
+	ListAgents(context.Context, *v1.ListAgentsRequest) (*v1.ListAgentsResponse, error)
+	CreateAgent(context.Context, *v1.CreateAgentRequest) (*v1.CreateAgentResponse, error)
+	RotateAgentToken(context.Context, *v1.RotateAgentTokenRequest) (*v1.RotateAgentTokenResponse, error)
+	SetAgentDisabled(context.Context, *v1.SetAgentDisabledRequest) (*v1.SetAgentDisabledResponse, error)
+	DeleteAgent(context.Context, *v1.DeleteAgentRequest) (*v1.DeleteAgentResponse, error)
+}
+
+// RegisterAgentServiceHandler registers svc as the forgeagent.v1.AgentService implementation on
+// server.
+func RegisterAgentServiceHandler(server *connect.Server, svc AgentServiceHandler) {
+	adapter := agentServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: agentServiceListAgentsSpec(), Handler: adapter.listAgents},
+		connect.Method{Spec: agentServiceCreateAgentSpec(), Handler: adapter.createAgent},
+		connect.Method{Spec: agentServiceRotateAgentTokenSpec(), Handler: adapter.rotateAgentToken},
+		connect.Method{Spec: agentServiceSetAgentDisabledSpec(), Handler: adapter.setAgentDisabled},
+		connect.Method{Spec: agentServiceDeleteAgentSpec(), Handler: adapter.deleteAgent},
+	)
+}
+
+// UnimplementedAgentServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedAgentServiceHandler struct{}
+
+func (UnimplementedAgentServiceHandler) ListAgents(context.Context, *v1.ListAgentsRequest) (*v1.ListAgentsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.AgentService.ListAgents is not implemented")
+}
+
+func (UnimplementedAgentServiceHandler) CreateAgent(context.Context, *v1.CreateAgentRequest) (*v1.CreateAgentResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.AgentService.CreateAgent is not implemented")
+}
+
+func (UnimplementedAgentServiceHandler) RotateAgentToken(context.Context, *v1.RotateAgentTokenRequest) (*v1.RotateAgentTokenResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.AgentService.RotateAgentToken is not implemented")
+}
+
+func (UnimplementedAgentServiceHandler) SetAgentDisabled(context.Context, *v1.SetAgentDisabledRequest) (*v1.SetAgentDisabledResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.AgentService.SetAgentDisabled is not implemented")
+}
+
+func (UnimplementedAgentServiceHandler) DeleteAgent(context.Context, *v1.DeleteAgentRequest) (*v1.DeleteAgentResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.AgentService.DeleteAgent is not implemented")
+}
+
+type agentServiceClient struct {
+	client *connect.Client
+}
+
+func (c *agentServiceClient) ListAgents(ctx context.Context, req *v1.ListAgentsRequest) (*v1.ListAgentsResponse, error) {
+	var res v1.ListAgentsResponse
+	if err := c.client.CallUnary(ctx, agentServiceListAgentsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *agentServiceClient) CreateAgent(ctx context.Context, req *v1.CreateAgentRequest) (*v1.CreateAgentResponse, error) {
+	var res v1.CreateAgentResponse
+	if err := c.client.CallUnary(ctx, agentServiceCreateAgentSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *agentServiceClient) RotateAgentToken(ctx context.Context, req *v1.RotateAgentTokenRequest) (*v1.RotateAgentTokenResponse, error) {
+	var res v1.RotateAgentTokenResponse
+	if err := c.client.CallUnary(ctx, agentServiceRotateAgentTokenSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *agentServiceClient) SetAgentDisabled(ctx context.Context, req *v1.SetAgentDisabledRequest) (*v1.SetAgentDisabledResponse, error) {
+	var res v1.SetAgentDisabledResponse
+	if err := c.client.CallUnary(ctx, agentServiceSetAgentDisabledSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *agentServiceClient) DeleteAgent(ctx context.Context, req *v1.DeleteAgentRequest) (*v1.DeleteAgentResponse, error) {
+	var res v1.DeleteAgentResponse
+	if err := c.client.CallUnary(ctx, agentServiceDeleteAgentSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type agentServiceHandler struct{ svc AgentServiceHandler }
+
+func (h agentServiceHandler) listAgents(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListAgentsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListAgents(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h agentServiceHandler) createAgent(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateAgentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateAgent(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h agentServiceHandler) rotateAgentToken(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RotateAgentTokenRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RotateAgentToken(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h agentServiceHandler) setAgentDisabled(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetAgentDisabledRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetAgentDisabled(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h agentServiceHandler) deleteAgent(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteAgentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteAgent(ctx, &req)
 	if err != nil {
 		return err
 	}

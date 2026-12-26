@@ -11,6 +11,6 @@ description: Work in the ForgeAgent repository (Gitea/Forgejo AI agent gateway w
 2. API 以 `proto/forgeagent/v1/` 为唯一契约；改 proto 后运行 `buf lint` 与 `buf generate`，提交 `gen/` 和 `web/src/gen/` 生成物。
 3. 控制面新功能优先通过 ConnectRPC handler 实现并在 `web/` 使用生成客户端；旧 REST `/api/*` 仅兼容保留。
 4. 修改事件/状态时同时检查：JetStream `WorkQueue` stream、consumer、TTL、Ack/Nak/Term、inflight journal、DLQ、KV TTL 与清理；不要把 Gitea 历史数据复制进中间层。
-5. 遵守凭据脱敏：`token`/`bot_token`/`webhook_secret` 只写不读；日志和响应不得出现 secret。
+5. 遵守凭据脱敏：`token`/`bot_token`/`webhook_secret` 只写不读；日志和响应不得出现 secret。Agent 注册 token 只存 SHA-256 哈希且明文只在创建/轮换时返回一次；worker 注册模式用 `worker_token_env`，不得把 token 写入平台文档/日志/仓库。
 6. 提交前运行 `task check`（或 `make check`）；前端单独运行 `cd web && npm test && npm run typecheck && npm run build`。
 7. 分支用 `feat/<slug>` / `fix/<slug>` / `docs/<slug>` / `chore/<slug>`，Conventional Commits；L 级改动（鉴权、proto 破坏性变更、TTL/存储策略、发布）需人工评审。

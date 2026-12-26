@@ -37,6 +37,11 @@ type Backend interface {
 	GetSession(tokenHash string) (state.SessionRecord, bool, error)
 	DeleteSession(tokenHash string) error
 	DeleteUserSessions(username string) error
+	ListAgents() ([]state.AgentRecord, error)
+	GetAgent(workerID string) (state.AgentRecord, bool, error)
+	PutAgent(rec state.AgentRecord) error
+	DeleteAgent(workerID string) error
+	GetAgentByTokenHash(tokenHash string) (state.AgentRecord, bool, error)
 }
 
 // Publisher publishes a event to the JetStream event stream (used for replay).

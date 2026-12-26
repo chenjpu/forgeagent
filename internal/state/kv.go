@@ -58,6 +58,7 @@ type KVStore struct {
 	dlq        nats.KeyValue
 	users      nats.KeyValue
 	sessions   nats.KeyValue
+	agents     nats.KeyValue
 
 	now func() time.Time
 
@@ -143,6 +144,9 @@ func OpenKV(nc *nats.Conn, opt KVOptions) (*KVStore, error) {
 	}
 	if s.sessions, err = mk("sessions", opt.SessionTTL); err != nil {
 		return nil, fmt.Errorf("open sessions bucket: %w", err)
+	}
+	if s.agents, err = mk("agents", 0); err != nil {
+		return nil, fmt.Errorf("open agents bucket: %w", err)
 	}
 	return s, nil
 }

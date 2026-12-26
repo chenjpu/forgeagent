@@ -13,8 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chenjpu/forgeagent/internal/auth"
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
+	"github.com/chenjpu/forgeagent/internal/state"
 )
 
 type fakePublisher struct {
@@ -177,11 +179,15 @@ func TestHookPublishFailureIsRetryable(t *testing.T) {
 
 func TestWorkerHeartbeatAndStatus(t *testing.T) {
 	s := newTestServer(t, &fakePublisher{})
+	s.coord.(*memoryCoord).putAgent(state.AgentRecord{
+		WorkerID: "worker-a", TokenHash: auth.HashSessionToken("worker-a-token"),
+	})
 	fixed := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return fixed }
 
 	body := `{"worker_id":"worker-a","hostname":"host1","version":"test","projects":["demo"],"interval_seconds":5}`
 	req := httptest.NewRequest(http.MethodPost, "/api/workers/heartbeat", bytes.NewBufferString(body))
+	req.Header.Set("Authorization", "Bearer worker-a-token")
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {

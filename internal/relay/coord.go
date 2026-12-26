@@ -23,6 +23,7 @@ type Coord interface {
 	ListWorkers(now time.Time) ([]state.WorkerStatus, error)
 	AddEvent(ev state.HookEvent) error
 	ListEvents(limit int) ([]state.HookEvent, error)
+	GetAgentByTokenHash(tokenHash string) (state.AgentRecord, bool, error)
 }
 
 const maxMemoryEvents = 500
@@ -31,6 +32,7 @@ type memoryCoord struct {
 	mu      sync.Mutex
 	workers map[string]*memoryWorker
 	events  []state.HookEvent
+	agents  map[string]state.AgentRecord // keyed by token hash
 }
 
 type memoryWorker struct {
@@ -41,7 +43,31 @@ type memoryWorker struct {
 }
 
 func newMemoryCoord() *memoryCoord {
-	return &memoryCoord{workers: make(map[string]*memoryWorker)}
+	return &memoryCoord{workers: make(map[string]*memoryWorker), agents: make(map[string]state.AgentRecord)}
+}
+
+// putAgent registers an agent for tests in this package, mirroring the KV
+// registry semantics where rotating a token replaces the record for a worker
+// id and therefore invalidates its previous token hash.
+func (m *memoryCoord) putAgent(rec state.AgentRecord) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for hash, existing := range m.agents {
+		if existing.WorkerID == rec.WorkerID {
+			delete(m.agents, hash)
+		}
+	}
+	m.agents[rec.TokenHash] = rec
+}
+
+func (m *memoryCoord) GetAgentByTokenHash(tokenHash string) (state.AgentRecord, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if tokenHash == "" {
+		return state.AgentRecord{}, false, nil
+	}
+	rec, ok := m.agents[tokenHash]
+	return rec, ok, nil
 }
 
 func (m *memoryCoord) UpsertWorker(hb state.WorkerHeartbeat, remote string, ttl time.Duration, now time.Time) error {

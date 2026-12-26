@@ -1,0 +1,126 @@
+package worker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+
+	v1 "github.com/chenjpu/forgeagent/gen/forgeagent/v1"
+	"github.com/chenjpu/forgeagent/gen/forgeagent/v1/forgeagentv1connect"
+)
+
+// BootstrapInfo is the shared connection configuration returned by the
+// control plane WorkerService.Bootstrap RPC. It never carries credentials.
+type BootstrapInfo struct {
+	WorkerID      string
+	NATSURL       string
+	KVPrefix      string
+	RelayURL      string
+	EventTTL      string
+	AckWait       string
+	MaxDeliver    int
+	DLQTTL        string
+	SweepInterval string
+	InflightTTL   string
+}
+
+// Bootstrap exchanges the worker bearer token for the shared connection
+// settings at controlURL. The token is sent only in the Authorization header
+// and is never logged; errors report only the Connect code.
+func Bootstrap(ctx context.Context, controlURL, workerID, token string, httpClient connecthttp.HTTPClient) (*BootstrapInfo, error) {
+	controlURL = strings.TrimRight(strings.TrimSpace(controlURL), "/")
+	workerID = strings.TrimSpace(workerID)
+	token = strings.TrimSpace(token)
+	if controlURL == "" {
+		return nil, errors.New("control_url is required for bootstrap")
+	}
+	if workerID == "" {
+		return nil, errors.New("worker_id is required for bootstrap")
+	}
+	if token == "" {
+		return nil, errors.New("worker_token is required for bootstrap")
+	}
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 15 * time.Second}
+	}
+	client := forgeagentv1connect.NewWorkerServiceClient(
+		connect.NewClient(connecthttp.NewTransport(httpClient, controlURL)),
+	)
+	ctx, callInfo := connect.NewClientContext(ctx)
+	callInfo.RequestHeader().Set("Authorization", "Bearer "+token)
+	resp, err := client.Bootstrap(ctx, &v1.BootstrapRequest{WorkerId: workerID})
+	if err != nil {
+		var cerr *connect.Error
+		if errors.As(err, &cerr) {
+			return nil, fmt.Errorf("bootstrap rejected: %s", cerr.Code().String())
+		}
+		return nil, fmt.Errorf("bootstrap request failed: %w", err)
+	}
+	return &BootstrapInfo{
+		WorkerID:      resp.GetWorkerId(),
+		NATSURL:       resp.GetNatsUrl(),
+		KVPrefix:      resp.GetKvPrefix(),
+		RelayURL:      resp.GetRelayUrl(),
+		EventTTL:      resp.GetEventTtl(),
+		AckWait:       resp.GetAckWait(),
+		MaxDeliver:    int(resp.GetMaxDeliver()),
+		DLQTTL:        resp.GetDlqTtl(),
+		SweepInterval: resp.GetSweepInterval(),
+		InflightTTL:   resp.GetInflightTtl(),
+	}, nil
+}
+
+// ApplyBootstrap overlays the control-plane shared connection settings onto a
+// registration-mode config and re-validates it. Local Gitea project entries are
+// untouched; registered workers normally receive projects from the platform
+// document watch instead.
+func (c *Config) ApplyBootstrap(info *BootstrapInfo) error {
+	if !c.IsRegistrationMode() {
+		return errors.New("bootstrap requires control_url")
+	}
+	if info == nil {
+		return errors.New("bootstrap info is nil")
+	}
+	if info.WorkerID != "" && strings.TrimSpace(c.WorkerID) != "" && info.WorkerID != strings.TrimSpace(c.WorkerID) {
+		return fmt.Errorf("bootstrap worker_id %q does not match worker_id %q", info.WorkerID, c.WorkerID)
+	}
+	if info.NATSURL != "" {
+		c.NATSURL = info.NATSURL
+	}
+	if info.KVPrefix != "" {
+		c.KVPrefix = info.KVPrefix
+	}
+	if info.RelayURL != "" {
+		c.RelayURL = info.RelayURL
+	}
+	if info.EventTTL != "" {
+		c.EventTTL = info.EventTTL
+	}
+	if info.AckWait != "" {
+		c.AckWait = info.AckWait
+	}
+	if info.MaxDeliver > 0 {
+		c.MaxDeliver = info.MaxDeliver
+	}
+	if info.DLQTTL != "" {
+		c.DLQTTL = info.DLQTTL
+	}
+	if info.SweepInterval != "" {
+		c.SweepInterval = info.SweepInterval
+	}
+	c.inflightTTL = 0
+	if strings.TrimSpace(info.InflightTTL) != "" {
+		d, err := time.ParseDuration(strings.TrimSpace(info.InflightTTL))
+		if err != nil || d <= 0 {
+			return fmt.Errorf("invalid bootstrap inflight_ttl %q", info.InflightTTL)
+		}
+		c.inflightTTL = d
+	}
+	return c.Validate()
+}

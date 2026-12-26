@@ -39,6 +39,22 @@ func run(configPath string) error {
 	}
 	logger.Printf("worker: config=%s worker_id=%s identity_source=%s", configPath, cfg.WorkerID, identitySource)
 
+	if cfg.IsRegistrationMode() {
+		bootCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		info, err := worker.Bootstrap(bootCtx, cfg.ControlURL, cfg.WorkerID, cfg.WorkerTokenValue(), nil)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("worker bootstrap: %w", err)
+		}
+		if err := cfg.ApplyBootstrap(info); err != nil {
+			return fmt.Errorf("apply bootstrap settings: %w", err)
+		}
+		logger.Printf("worker: bootstrap control=%s nats_url=%s kv_prefix=%s relay_url=%s",
+			cfg.ControlURL, cfg.NATSURL, cfg.KVPrefix, cfg.RelayURL)
+	} else if warning := cfg.LegacyCompatWarning(); warning != "" {
+		logger.Printf("worker: WARNING %s", warning)
+	}
+
 	var (
 		store state.Store
 		kv    *state.KVStore

@@ -36,6 +36,7 @@ type memBackend struct {
 	dlq       map[string]state.DLQRecord
 	users     map[string]state.UserAccount
 	sessions  map[string]state.SessionRecord
+	agents    map[string]state.AgentRecord
 }
 
 func newMemBackend() *memBackend {
@@ -43,6 +44,7 @@ func newMemBackend() *memBackend {
 		resources: map[string]state.ResourceState{}, pending: map[string][]state.PendingEvent{},
 		dlq: map[string]state.DLQRecord{}, users: map[string]state.UserAccount{},
 		sessions: map[string]state.SessionRecord{},
+		agents:   map[string]state.AgentRecord{},
 	}
 }
 
@@ -207,6 +209,54 @@ func (m *memBackend) DeleteUserSessions(username string) error {
 		}
 	}
 	return nil
+}
+
+func (m *memBackend) ListAgents() ([]state.AgentRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]state.AgentRecord, 0, len(m.agents))
+	for _, a := range m.agents {
+		out = append(out, a)
+	}
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j-1].WorkerID > out[j].WorkerID; j-- {
+			out[j-1], out[j] = out[j], out[j-1]
+		}
+	}
+	return out, nil
+}
+
+func (m *memBackend) GetAgent(workerID string) (state.AgentRecord, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a, ok := m.agents[strings.TrimSpace(workerID)]
+	return a, ok, nil
+}
+
+func (m *memBackend) PutAgent(rec state.AgentRecord) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec.WorkerID = strings.TrimSpace(rec.WorkerID)
+	m.agents[rec.WorkerID] = rec
+	return nil
+}
+
+func (m *memBackend) DeleteAgent(workerID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.agents, strings.TrimSpace(workerID))
+	return nil
+}
+
+func (m *memBackend) GetAgentByTokenHash(tokenHash string) (state.AgentRecord, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, a := range m.agents {
+		if a.TokenHash == tokenHash && tokenHash != "" {
+			return a, true, nil
+		}
+	}
+	return state.AgentRecord{}, false, nil
 }
 
 func (m *memBackend) DeleteProjectState(project string) (int, error) {

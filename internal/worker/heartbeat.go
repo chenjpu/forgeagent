@@ -96,6 +96,21 @@ func (s *Supervisor) heartbeatLoop(ctx context.Context) {
 	}
 	endpoint := s.cfg.RelayURL + "/api/workers/heartbeat"
 	registered := false
+	token := s.cfg.WorkerTokenValue()
+	var (
+		lastFailKey string
+		lastFailAt  time.Time
+	)
+	// logFailure rate-limits repeated heartbeat failures (at most once per
+	// minute while the same failure repeats) without ever logging the token.
+	logFailure := func(key, format string, args ...any) {
+		now := s.now()
+		if key == lastFailKey && now.Sub(lastFailAt) < time.Minute {
+			return
+		}
+		lastFailKey, lastFailAt = key, now
+		s.logf(format, args...)
+	}
 
 	send := func() {
 		payload := base
@@ -111,22 +126,26 @@ func (s *Supervisor) heartbeatLoop(ctx context.Context) {
 			return
 		}
 		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
 		resp, err := s.hb.Do(req)
 		if err != nil {
 			if ctx.Err() == nil {
-				s.logf("worker: heartbeat to %s failed: %v", endpoint, err)
+				logFailure("network: "+err.Error(), "worker: heartbeat to %s failed: %v", endpoint, err)
 			}
 			return
 		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 		_ = resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			s.logf("worker: heartbeat rejected by %s: HTTP %d", endpoint, resp.StatusCode)
+			logFailure("http: "+resp.Status, "worker: heartbeat rejected by %s: HTTP %d", endpoint, resp.StatusCode)
 			return
 		}
-		if !registered {
+		if !registered || lastFailKey != "" {
 			registered = true
-			s.logf("worker: heartbeat registered relay=%s worker_id=%s interval=%s", s.cfg.RelayURL, s.cfg.WorkerID, interval)
+			lastFailKey = ""
+			s.logf("worker: heartbeat accepted relay=%s worker_id=%s interval=%s", s.cfg.RelayURL, s.cfg.WorkerID, interval)
 		}
 	}
 

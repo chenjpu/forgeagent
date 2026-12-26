@@ -10,6 +10,19 @@ service WorkerService {
   rpc ListWorkers(ListWorkersRequest) returns (ListWorkersResponse);
   rpc DeleteWorker(DeleteWorkerRequest) returns (DeleteWorkerResponse);
   rpc UpdateWorkerSettings(UpdateWorkerSettingsRequest) returns (UpdateWorkerSettingsResponse);
+  // Bootstrap exchanges a worker bearer token for the shared connection
+  // settings. It is publicly reachable and validates the token itself.
+  rpc Bootstrap(BootstrapRequest) returns (BootstrapResponse);
+}
+
+// AgentService manages the worker registration registry and one-time worker
+// tokens. All RPCs require the admin or owner role.
+service AgentService {
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
+  rpc CreateAgent(CreateAgentRequest) returns (CreateAgentResponse);
+  rpc RotateAgentToken(RotateAgentTokenRequest) returns (RotateAgentTokenResponse);
+  rpc SetAgentDisabled(SetAgentDisabledRequest) returns (SetAgentDisabledResponse);
+  rpc DeleteAgent(DeleteAgentRequest) returns (DeleteAgentResponse);
 }
 
 // StateService exposes per-resource sessions/pending events and resets a
@@ -96,6 +109,83 @@ message UpdateWorkerSettingsResponse {
   WorkerSettings settings = 1;
   int64 revision = 2;
   string updated_at = 3;
+}
+
+message BootstrapRequest {
+  string worker_id = 1;
+}
+
+// BootstrapResponse carries the shared NATS/KV/relay settings a registered
+// worker needs. It never includes credentials.
+message BootstrapResponse {
+  string worker_id = 1;
+  string nats_url = 2;
+  string kv_prefix = 3;
+  string relay_url = 4;
+  string event_ttl = 5;
+  string ack_wait = 6;
+  int32 max_deliver = 7;
+  string dlq_ttl = 8;
+  string sweep_interval = 9;
+  string inflight_ttl = 10;
+}
+
+// Agent is a registered worker identity. Token material is never returned
+// after creation/rotation; token_set only reports whether a hash is stored.
+message Agent {
+  string worker_id = 1;
+  string name = 2;
+  bool disabled = 3;
+  bool token_set = 4;
+  string token_env = 5;
+  string created_at = 6;
+  string updated_at = 7;
+  string created_by = 8;
+  string rotated_at = 9;
+}
+
+message ListAgentsRequest {}
+
+message ListAgentsResponse {
+  repeated Agent agents = 1;
+}
+
+message CreateAgentRequest {
+  string worker_id = 1;
+  string name = 2;
+}
+
+message CreateAgentResponse {
+  Agent agent = 1;
+  // token is shown once and never persisted or returned again.
+  string token = 2;
+}
+
+message RotateAgentTokenRequest {
+  string worker_id = 1;
+}
+
+message RotateAgentTokenResponse {
+  Agent agent = 1;
+  // token is shown once and never persisted or returned again.
+  string token = 2;
+}
+
+message SetAgentDisabledRequest {
+  string worker_id = 1;
+  bool disabled = 2;
+}
+
+message SetAgentDisabledResponse {
+  Agent agent = 1;
+}
+
+message DeleteAgentRequest {
+  string worker_id = 1;
+}
+
+message DeleteAgentResponse {
+  string deleted = 1;
 }
 
 message Resource {
