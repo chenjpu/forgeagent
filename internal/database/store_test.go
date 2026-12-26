@@ -1,0 +1,206 @@
+package database
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chenjpu/forgeagent/internal/settings"
+	"github.com/chenjpu/forgeagent/internal/state"
+)
+
+func openTestSQLite(t *testing.T) *Store {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "forgeagent.db")
+	dsn := "file:" + filepath.ToSlash(path) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
+	st, err := Open(context.Background(), Config{Driver: "sqlite", DSN: dsn})
+	if err != nil {
+		t.Fatalf("Open sqlite: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+func TestStoreUsersAgentsAndSnapshotsSQLite(t *testing.T) {
+	st := openTestSQLite(t)
+	if st.Driver() != "sqlite" {
+		t.Fatalf("driver = %q", st.Driver())
+	}
+
+	// Users CRUD.
+	if err := st.PutUser(state.UserAccount{Username: "admin", DisplayName: "Admin", PasswordHash: "hash", Role: "owner"}); err != nil {
+		t.Fatalf("PutUser insert: %v", err)
+	}
+	u, found, err := st.GetUser("admin")
+	if err != nil || !found || u.Role != "owner" || u.CreatedAt == "" {
+		t.Fatalf("GetUser = %+v found=%v err=%v", u, found, err)
+	}
+	u.DisplayName = "Root"
+	u.Role = "owner"
+	if err := st.PutUser(u); err != nil {
+		t.Fatalf("PutUser update: %v", err)
+	}
+	users, err := st.ListUsers()
+	if err != nil || len(users) != 1 || users[0].DisplayName != "Root" {
+		t.Fatalf("ListUsers = %+v err=%v", users, err)
+	}
+	if err := st.DeleteUser("admin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, _ := st.GetUser("admin"); found {
+		t.Fatal("user should be deleted")
+	}
+
+	// Agents CRUD + token lookup.
+	rec := state.AgentRecord{WorkerID: "0001", Name: "Agent", TokenHash: "hash-1", CreatedBy: "admin"}
+	if err := st.PutAgent(rec); err != nil {
+		t.Fatalf("PutAgent insert: %v", err)
+	}
+	got, found, err := st.GetAgent("0001")
+	if err != nil || !found || got.TokenHash != "hash-1" {
+		t.Fatalf("GetAgent = %+v found=%v err=%v", got, found, err)
+	}
+	byHash, found, err := st.GetAgentByTokenHash("hash-1")
+	if err != nil || !found || byHash.WorkerID != "0001" {
+		t.Fatalf("GetAgentByTokenHash = %+v found=%v err=%v", byHash, found, err)
+	}
+	rec.RotatedAt = "2026-12-26T10:00:00Z"
+	rec.TokenHash = "hash-2"
+	rec.Disabled = true
+	if err := st.PutAgent(rec); err != nil {
+		t.Fatalf("PutAgent update: %v", err)
+	}
+	got, _, _ = st.GetAgent("0001")
+	if got.TokenHash != "hash-2" || !got.Disabled || got.RotatedAt == "" {
+		t.Fatalf("updated agent = %+v", got)
+	}
+	if err := st.DeleteAgent("0001"); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, _ := st.GetAgent("0001"); found {
+		t.Fatal("agent should be deleted")
+	}
+
+	// Platform snapshots + audit + usage.
+	doc := settings.Document{Projects: []settings.Project{{ID: "demo", GiteaURL: "https://git.example", Repo: "o/r"}}}
+	if _, err := st.SavePlatformSnapshot(doc); err != nil {
+		t.Fatalf("SavePlatformSnapshot 1: %v", err)
+	}
+	doc.Projects[0].Name = "Renamed"
+	saved, err := st.SavePlatformSnapshot(doc)
+	if err != nil || saved.Revision != 2 {
+		t.Fatalf("SavePlatformSnapshot 2 = %+v err=%v", saved, err)
+	}
+	latest, found, err := st.LatestPlatformConfig()
+	if err != nil || !found || latest.Revision != 2 || latest.Projects[0].Name != "Renamed" {
+		t.Fatalf("LatestPlatformConfig = %+v found=%v err=%v", latest, found, err)
+	}
+	revs, err := st.ListPlatformRevisions(10)
+	if err != nil || len(revs) != 2 || revs[0].Revision != 2 {
+		t.Fatalf("ListPlatformRevisions = %+v err=%v", revs, err)
+	}
+	if err := st.AddAudit(AuditRecord{Actor: "admin", Action: "update_project", Resource: "demo"}); err != nil {
+		t.Fatal(err)
+	}
+	audits, err := st.ListAudit(10)
+	if err != nil || len(audits) != 1 || audits[0].Action != "update_project" {
+		t.Fatalf("ListAudit = %+v err=%v", audits, err)
+	}
+	if err := st.AddUsage(UsageRecord{Project: "demo", WorkerID: "0001", Delivery: "d-1", InputTokens: 10, OutputTokens: 20}); err != nil {
+		t.Fatal(err)
+	}
+	usage, err := st.ListUsage(10)
+	if err != nil || len(usage) != 1 || usage[0].OutputTokens != 20 {
+		t.Fatalf("ListUsage = %+v err=%v", usage, err)
+	}
+}
+
+func TestStoreIdempotentSnapshotRevisions(t *testing.T) {
+	st := openTestSQLite(t)
+	doc := settings.Document{Revision: 7, Projects: []settings.Project{{ID: "demo"}}}
+	if _, err := st.SavePlatformSnapshot(doc); err != nil {
+		t.Fatalf("first explicit snapshot: %v", err)
+	}
+	// Re-saving the same explicit revision must be idempotent, not allocate 8.
+	if saved, err := st.SavePlatformSnapshot(doc); err != nil || saved.Revision != 7 {
+		t.Fatalf("second explicit snapshot = %+v err=%v", saved, err)
+	}
+	revs, err := st.ListPlatformRevisions(10)
+	if err != nil || len(revs) != 1 || revs[0].Revision != 7 {
+		t.Fatalf("revisions = %+v err=%v", revs, err)
+	}
+	// Revision 0 allocates the next revision.
+	gen, err := st.SavePlatformSnapshot(settings.Document{})
+	if err != nil || gen.Revision != 8 {
+		t.Fatalf("generated snapshot = %+v err=%v", gen, err)
+	}
+}
+
+// TestStorePostgresOptional exercises the PostgreSQL dialect against a real
+// database when FORGEAGENT_TEST_POSTGRES_DSN is set. Without it the test is
+// explicitly skipped (a skip is not a pass).
+func TestStorePostgresOptional(t *testing.T) {
+	dsn := strings.TrimSpace(os.Getenv("FORGEAGENT_TEST_POSTGRES_DSN"))
+	if dsn == "" {
+		t.Skip("set FORGEAGENT_TEST_POSTGRES_DSN to run the PostgreSQL integration test")
+	}
+	st, err := Open(context.Background(), Config{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatalf("Open postgres: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if st.Driver() != "postgres" {
+		t.Fatalf("driver = %q", st.Driver())
+	}
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	username := "pg-user-" + suffix
+	workerID := "pg-agent-" + suffix
+	if err := st.PutUser(state.UserAccount{Username: username, PasswordHash: "hash", Role: "viewer"}); err != nil {
+		t.Fatalf("PutUser: %v", err)
+	}
+	if u, found, err := st.GetUser(username); err != nil || !found || u.Role != "viewer" {
+		t.Fatalf("GetUser = %+v found=%v err=%v", u, found, err)
+	}
+	if err := st.DeleteUser(username); err != nil {
+		t.Fatalf("DeleteUser: %v", err)
+	}
+	rec := state.AgentRecord{WorkerID: workerID, Name: "Postgres Agent", TokenHash: "hash-" + suffix}
+	if err := st.PutAgent(rec); err != nil {
+		t.Fatalf("PutAgent: %v", err)
+	}
+	if a, found, err := st.GetAgent(workerID); err != nil || !found || a.TokenHash != rec.TokenHash {
+		t.Fatalf("GetAgent = %+v found=%v err=%v", a, found, err)
+	}
+	if err := st.DeleteAgent(workerID); err != nil {
+		t.Fatalf("DeleteAgent: %v", err)
+	}
+	if err := st.AddAudit(AuditRecord{Actor: "test", Action: "pg_integration", Resource: workerID}); err != nil {
+		t.Fatalf("AddAudit: %v", err)
+	}
+	if err := st.AddUsage(UsageRecord{Project: "pg", WorkerID: workerID, Delivery: suffix, InputTokens: 1}); err != nil {
+		t.Fatalf("AddUsage: %v", err)
+	}
+}
+
+func TestDatabaseConfigSQLiteDefaultAndEnv(t *testing.T) {
+	cfg := Config{Driver: "sqlite"}
+	if err := cfg.Normalize(); err != nil {
+		t.Fatalf("sqlite default: %v", err)
+	}
+	if !strings.Contains(cfg.DSNValue(), "foreign_keys(1)") || !strings.Contains(cfg.DSNValue(), "_txlock=immediate") {
+		t.Fatalf("sqlite default dsn = %q", cfg.DSNValue())
+	}
+	t.Setenv("TEST_DB_DSN", "postgres://user@127.0.0.1/db")
+	pg := Config{Driver: "postgresql", DSNEnv: "TEST_DB_DSN"}
+	if err := pg.Normalize(); err != nil || pg.Driver != "postgres" || pg.DSNValue() == "" {
+		t.Fatalf("postgres env normalize = %+v err=%v", pg, err)
+	}
+	missing := Config{Driver: "postgres"}
+	if err := missing.Normalize(); err == nil {
+		t.Fatal("postgres without dsn should fail")
+	}
+}

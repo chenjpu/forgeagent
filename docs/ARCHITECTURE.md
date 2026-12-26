@@ -68,6 +68,7 @@
   - `SweepExpiredEvents(now, limit)`：找出 `ExpiresAt <= now` 的 inflight；未 processed 则写 DLQ（`reason=ttl_expired`，error 说明流 TTL 已过）、`ClearPendingUpTo` 清理 pending，并在写入后二次检查 processed 以处理竞态（若已完成则删除刚写/残留的 DLQ）；processed 条目只清理 inflight 与任何残留 DLQ。返回移除数与新死信数。
   - `DeleteProjectState` 同时清理该项目的 resources/pending/processed/events/replies/inflight/DLQ。
 - `platform.go` 提供 `LoadPlatformConfig` / `SavePlatformConfig`（revision 自增的 CAS 保存）与 `WatchPlatformConfig`（KV watch `platform` key，供 relay/worker 热应用）。
+- 关系型控制面存储（决策 21 第一阶段）：`internal/database` 使用 ant ORM 支持 SQLite/PostgreSQL，embedded plain-SQL migrations；`control.DBBackend` 混合包装 KV：users/agents（镜像 KV 供 relay 心跳）/平台配置不可变快照历史（KV 仍为 relay/worker 运行时投影）/审计/用量走 DB，其余热状态与事件流继续走 KV；DB 为空时启动自动从 KV 迁移冷数据，未配置 `database` 时保持 NATS-only 模式。
 - KV key 做 `.`/`/` 映射；桶名统一加前缀以便测试与多环境隔离。
 
 ### 2.5 `relay`

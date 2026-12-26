@@ -14,6 +14,8 @@ web/test-results/
 # Runtime state and local secrets
 /var/
 /state/
+/forgeagent.db
+/forgeagent.db-*
 .forgeagent-worker-id
 *.local.json
 .env

@@ -1,0 +1,79 @@
+// Package database provides the relational control-plane store used for cold
+// and warm configuration data (users, agents, platform config history, audit
+// and usage records). Hot event streams and coordination state stay in NATS
+// JetStream KV.
+package database
+
+import (
+	"time"
+
+	"github.com/skudra-go/ant"
+)
+
+// UserRecord is the relational user account model. Username is unique.
+type UserRecord struct {
+	ant.Base
+	Username     string `ant:"unique"`
+	DisplayName  string
+	PasswordHash string
+	Role         string
+	Disabled     bool
+	CreatedBy    string
+}
+
+// AgentRecord is the relational registered virtual employee model.
+type AgentRecord struct {
+	ant.Base
+	WorkerID  string `ant:"unique"`
+	Name      string
+	TokenHash string `ant:"unique"`
+	Disabled  bool
+	RotatedAt *time.Time
+	CreatedBy string
+}
+
+// PlatformRevision stores one immutable platform configuration snapshot.
+type PlatformRevision struct {
+	ant.Base
+	Revision int64 `ant:"unique"`
+	Document string
+}
+
+// AuditRecord stores control-plane operation audit entries.
+type AuditRecord struct {
+	ant.Base
+	Actor    string
+	Action   string
+	Resource string
+	Detail   string
+}
+
+// UsageRecord stores per-turn model usage/cost metrics (phase 1 table).
+type UsageRecord struct {
+	ant.Base
+	Project      string
+	WorkerID     string
+	Delivery     string
+	SessionID    string
+	InputTokens  int64
+	OutputTokens int64
+	DurationMS   int64
+}
+
+// AppDB is the ant database context holding all relational tables.
+type AppDB struct {
+	ant.Context
+	Users             ant.Table[UserRecord]
+	Agents            ant.Table[AgentRecord]
+	PlatformRevisions ant.Table[PlatformRevision]
+	AuditRecords      ant.Table[AuditRecord]
+	UsageRecords      ant.Table[UsageRecord]
+}
+
+var (
+	Users             = ant.Fields[UserRecord]()
+	Agents            = ant.Fields[AgentRecord]()
+	PlatformRevisions = ant.Fields[PlatformRevision]()
+	AuditRecords      = ant.Fields[AuditRecord]()
+	UsageRecords      = ant.Fields[UsageRecord]()
+)

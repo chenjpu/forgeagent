@@ -45,6 +45,7 @@
 - **回复有效性**：OpenCode 返回原始 tool-call 标记（DSML/XML invoke/function_call 等）时不得发到 Gitea，worker 必须请求纯文本修正，仍失败则报错重试/DLQ。
 - **AI 风控（决策 19/20）**：worker 默认启用 guardrails（`max_concurrent_turns=2`、`min_trigger_interval=30s`、`max_triggers_per_minute=30`、`max_triggers_per_day=500`、`max_consecutive_failures=5`、`cooldown=10m`）；虚拟员工配置页面通过 `AgentSettings.Guardrails` 在线维护并热加载；worker 本地配置为硬上限，Agent 只能更严格；项目配置页面支持 `paused` kill switch 与项目级 `guardrails`（存平台文档，worker/relay 热加载），项目级共享计数/并发槽/熔断通过 JetStream KV `<prefix>_guardrails` 桶 CAS 维护（`state_store=file` 无共享项目计数）；触发前准入，超限/冷却记录日志并安全结算 delivery（不调用模型、不重复触发）；同一 delivery 重试不重复计费但受冷却约束；连续失败达到阈值按项目熔断冷却，成功后重置；`guardrails.disable=true` 可显式关闭。
 - **TTL 与容量**：审计/已处理/回复/inflight/DLQ 必须有界；`events`/`replies` 是可选观测缓存，不是长期历史库；`resources`/`pending`/`agents` 不设 TTL（丢了会破坏会话映射、待处理事件或 worker 身份），需显式清理/归档策略。
+- **关系型 DB（决策 21，第一阶段）**：控制面可选 `database.driver=sqlite|postgres` + `dsn`/`dsn_env`，使用 ant ORM 与 embedded plain-SQL migrations；DB 冷数据（users/agents/平台配置快照历史/审计/用量），KV 继续保持平台配置投影、事件流、会话、协调状态与项目风控；Agent 写 DB 后镜像 KV 供 relay 心跳鉴权；配置 DB 空时自动从 KV 迁移，未配置 DB 时保持 NATS-only 兼容。Platform config 快照含项目凭据，DB 备份/权限按敏感数据保护。
 - **认证与脱敏**：控制面除 `/healthz`、`AuthService.Login`、`SystemService.Health`、`WorkerService.Bootstrap`（handler 内校验 worker bearer token）与静态 SPA 入口外全部要求认证；默认 owner 仅在用户桶为空时由配置 `admin_user` + `admin_password(_env)` 创建；密码只存 bcrypt 哈希，会话 KV 只存 token 的 SHA-256；Connect 未认证返回 `unauthenticated`，无权限返回 `permission_denied`；旧 REST 同步角色校验；禁止把内部错误原文或驱动错误返回给客户端。relay 心跳必须校验 Agent bearer token 与 `worker_id` 绑定，禁用/删除/轮换后旧 token 立即失效；worker 使用 JetStream KV 单实例租约（同一 `worker_id` 重复启动失败），心跳收到 401/403 时必须自动停止运行，避免旧实例继续消费事件。
 - **用户与角色**：owner（用户管理 + 全部操作，含删除项目）、admin（项目/凭据/规则/Webhook + Agent 管理 + 运维操作，不能管用户/删项目）、operator（查看 + CheckBot/重放/DLQ 删除/重置会话/忘记 worker）、viewer（只读）；Agent 注册表、token 与虚拟员工配置（负责项目、默认模型、能力角色 viewer/committer，editor 预留）仅 owner/admin 管理；能力角色必须映射到 `tool_profile`/`permissions`/`publish` 并在保存时校验项目 bot token 的 Gitea 实际权限取交集，同一项目上的 worker 角色必须一致，禁止只做展示标签；至少保留一个启用 owner；禁用/改密/改角色吊销该用户全部会话；所有权限必须在服务端 Connect handler 与旧 REST 校验，前端隐藏只是体验。
 - **proto 契约**：新增字段保持 wire 兼容；破坏性变更必须走 L 级人工评审；请求校验在 handler/服务层完成，错误统一映射到 Connect Code。
@@ -60,6 +61,7 @@
 | `cmd/forgeagent-relay/` | webhook 入口、验签、归一化、JetStream 发布、worker 心跳入口 |
 | `cmd/forgeagent-control/` | 控制面入口：ConnectRPC + 兼容 REST + 可选静态 SPA 托管 |
 | `cmd/forgeagent-worker/` | worker 入口：消费事件、触发判定、OpenCode 编排、回写 Gitea |
+| `cmd/forgeagent-migrate/` | ant 迁移 CLI：生成/应用/检查 SQLite 与 PostgreSQL 迁移 |
 | `internal/event/` | `forgeagent.v1` 元数据事件模型、subject 生成、校验 |
 | `internal/eventstream/` | JetStream stream/consumer 管理、Publisher、MsgId 去重、inflight journal |
 | `internal/auth/` | 控制台角色（owner/admin/operator/viewer）、bcrypt 密码哈希、会话 token、请求 principal context |
@@ -69,6 +71,7 @@
 | `internal/relay/` | relay HTTP server、内存去重、KV 协调数据、webhook 处理 |
 | `internal/worker/` | 配置、触发、prompt、supervisor、心跳、reconcile、JetStream 消费 |
 | `internal/state/` | KV 存储抽象与实现、pending/deliveries/workers/events/replies/inflight/DLQ/users/sessions/agents、配置 watch、文件 fallback |
+| `internal/database/` | 关系型控制面存储（ant + SQLite/PostgreSQL）：模型、配置、embedded migrations、users/agents/平台快照/审计/用量 Repository |
 | `internal/control/` | 控制面 Server、项目/规则 CRUD、Connect handlers、webhook/bot 校验、重放、DLQ、旧 REST 兼容 |
 | `internal/scheduler/` | 资源 key 串行调度、重试退避、完成回调 |
 | `proto/forgeagent/v1/` | 唯一 API 契约（Protobuf + Connect services） |

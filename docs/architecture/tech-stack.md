@@ -87,6 +87,7 @@ docs/                          架构、流程、决策
 ## 3. 存储与 TTL 约定
 
 - 事件流 `FORGEAGENT_<prefix>_EVENTS`：`WorkQueuePolicy`、`MaxAge=event_ttl`（默认 24h）、`Duplicates=min(2m,event_ttl)`；Ack 后消息移除。
+- 关系型控制面存储（决策 21，第一阶段）：可选 `sqlite`（modernc）或 `postgres`（pgx），ORM 为 `github.com/skudra-go/ant`，迁移 SQL 由 `cmd/forgeagent-migrate` 生成并嵌入；DB 存 users/agents（KV 镜像）/platform_revisions 快照/audit/usage，NATS 继续负责事件流、协调状态与平台配置热更新投影。
 - KV 13 桶（默认前缀 `forgeagent`）：`resources`/`pending`（无 TTL，必须显式清理/归档）、`deliveries`（默认 7d）、`workers`（7d）、`events`（默认 24h 观测缓存）、`replies`（默认 24h）、`config`（单 key）、`inflight`（`event_ttl + 24h`）、`dlq`（`dlq_ttl` 默认 7d）、`users`（无 TTL，bcrypt 哈希）、`sessions`（默认 7d，token SHA-256）、`agents`（无 TTL，Agent 注册表，token 仅存 SHA-256 哈希，必须显式禁用/删除）、`guardrails`（48h 写入刷新，项目级 AI 风控共享状态）。
 - Gitea 历史不复制进中间层；`events`/`replies` 不是权威记录，应作为可选短期观测缓存，容量敏感场景缩短 TTL 或外接日志/分析存储。
 - 变更 TTL/清理策略属于 L 级决策，需新增 decision 并补测试。
