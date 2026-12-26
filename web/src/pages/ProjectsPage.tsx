@@ -100,6 +100,8 @@ export function ProjectsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [formTab, setFormTab] = useState("basic");
+  const formSteps = ["basic", "credentials", "tools", "triggers"];
+  const formStepIndex = Math.max(0, formSteps.indexOf(formTab));
   const me = useMe();
   const role = me.data?.user?.role ?? "viewer";
   const canAdmin = role === "owner" || role === "admin";
@@ -221,6 +223,26 @@ export function ProjectsPage() {
     setEditId(id);
     setFormTab("basic");
     setFormOpen(true);
+  };
+
+  const closeForm = () => {
+    setFormOpen(false);
+    setEditId(null);
+  };
+
+  const handleNext = async () => {
+    const stepFields: Record<string, (keyof ProjectFormValues)[]> = {
+      basic: ["id", "gitea_url", "repo"],
+      credentials: ["webhook_secret"],
+      tools: [],
+      triggers: [],
+    };
+    try {
+      await form.validateFields(stepFields[formTab] ?? []);
+    } catch {
+      return;
+    }
+    if (formStepIndex < formSteps.length - 1) setFormTab(formSteps[formStepIndex + 1]);
   };
 
   const handleSave = async () => {
@@ -438,15 +460,27 @@ export function ProjectsPage() {
         open={formOpen}
         title={editId ? t("projects.editProject") : t("projects.newProject")}
         width={980}
-        onCancel={() => {
-          setFormOpen(false);
-          setEditId(null);
-        }}
-        onOk={() => void handleSave()}
-        okText={t("common.save")}
-        cancelText={t("common.cancel")}
-        confirmLoading={putProject.isPending}
+        onCancel={closeForm}
         destroyOnHidden
+        footer={[
+          <Button key="cancel" onClick={closeForm}>
+            {t("common.cancel")}
+          </Button>,
+          formStepIndex > 0 ? (
+            <Button key="prev" onClick={() => setFormTab(formSteps[formStepIndex - 1])}>
+              {t("projects.prevStep")}
+            </Button>
+          ) : null,
+          formStepIndex < formSteps.length - 1 ? (
+            <Button key="next" type="primary" onClick={() => void handleNext()}>
+              {t("projects.nextStep")}
+            </Button>
+          ) : (
+            <Button key="save" type="primary" loading={putProject.isPending} onClick={() => void handleSave()}>
+              {t("common.save")}
+            </Button>
+          ),
+        ]}
       >
         <Form form={form} layout="vertical" requiredMark={false}>
           <Tabs
@@ -505,7 +539,11 @@ export function ProjectsPage() {
                     <Form.Item label={t("projects.botToken")} name="bot_token">
                       <Input.Password autoComplete="new-password" placeholder={t("projects.botTokenPlaceholder")} />
                     </Form.Item>
-                    <Form.Item label={t("projects.webhookSecret")} name="webhook_secret">
+                    <Form.Item
+                      label={t("projects.webhookSecret")}
+                      name="webhook_secret"
+                      rules={editId ? [] : [{ required: true, message: t("projects.requiredWebhookSecret") }]}
+                    >
                       <Input.Password autoComplete="new-password" placeholder={t("projects.webhookSecretPlaceholder")} />
                     </Form.Item>
                   </>
