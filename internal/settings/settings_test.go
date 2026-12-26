@@ -118,20 +118,31 @@ func TestNormalizeModelAndWorkerIDs(t *testing.T) {
 			t.Errorf("NormalizeModel(%q) accepted invalid value", bad)
 		}
 	}
-	ids, err := NormalizeWorkerIDs([]string{" worker-1 ", "worker-2", "worker-1", ""})
-	if err != nil || len(ids) != 2 || ids[0] != "worker-1" || ids[1] != "worker-2" {
-		t.Fatalf("NormalizeWorkerIDs = %v, %v", ids, err)
-	}
-	if _, err := NormalizeWorkerIDs([]string{"bad,id"}); err == nil {
+	if _, err := NormalizeWorkerID("bad,id"); err == nil {
 		t.Fatal("expected comma in worker id to be rejected")
 	}
-	p := Project{ID: "demo"}
-	if !WorkerManagesProject("any", p) {
-		t.Fatal("empty worker_ids should match every worker")
+	if id, err := NormalizeWorkerID(" local-ronglabel-1 "); err != nil || id != "local-ronglabel-1" {
+		t.Fatalf("NormalizeWorkerID = %q, %v", id, err)
 	}
-	p.WorkerIDs = []string{"worker-1", "worker-2"}
-	if !WorkerManagesProject("worker-2", p) || WorkerManagesProject("worker-3", p) || WorkerManagesProject("", p) {
-		t.Fatal("worker_ids matching is wrong")
+	ws, err := NormalizeWorkerSettings(WorkerSettings{
+		Projects: []string{" demo ", "zuoke", "demo", ""},
+		Model:    " agnes/agnes-2.0-flash ",
+	})
+	if err != nil || len(ws.Projects) != 2 || ws.Projects[0] != "demo" || ws.Model != "agnes/agnes-2.0-flash" {
+		t.Fatalf("NormalizeWorkerSettings = %+v, %v", ws, err)
+	}
+	if _, err := NormalizeWorkerSettings(WorkerSettings{Projects: []string{"Bad ID"}}); err == nil {
+		t.Fatal("expected invalid project id to be rejected")
+	}
+	if _, err := NormalizeWorkerSettings(WorkerSettings{Model: "nope"}); err == nil {
+		t.Fatal("expected invalid worker model to be rejected")
+	}
+	doc := Document{Workers: map[string]WorkerSettings{"worker-1": ws}}
+	if got := doc.WorkerConfig("worker-1"); len(got.Projects) != 2 || got.Model != ws.Model {
+		t.Fatalf("WorkerConfig = %+v", got)
+	}
+	if got := doc.WorkerConfig("worker-2"); len(got.Projects) != 0 || got.Model != "" {
+		t.Fatalf("missing worker config = %+v", got)
 	}
 }
 

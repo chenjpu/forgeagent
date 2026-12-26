@@ -79,11 +79,8 @@ message Project {
   // publish enables committing workspace edits to a branch and opening a PR.
   PublishConfig publish = 20;
   // model overrides the OpenCode model as "<providerID>/<modelID>". Empty
-  // inherits the worker-level opencode.model (then the agent default).
+  // inherits the worker-level model (online workers map, then opencode.model).
   string model = 21;
-  // worker_ids restricts which workers manage this project (matched against
-  // worker_id). Empty means every worker.
-  repeated string worker_ids = 22;
 }
 
 message ListProjectsRequest {}

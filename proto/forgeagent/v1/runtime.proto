@@ -9,6 +9,7 @@ option go_package = "github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv
 service WorkerService {
   rpc ListWorkers(ListWorkersRequest) returns (ListWorkersResponse);
   rpc DeleteWorker(DeleteWorkerRequest) returns (DeleteWorkerResponse);
+  rpc UpdateWorkerSettings(UpdateWorkerSettingsRequest) returns (UpdateWorkerSettingsResponse);
 }
 
 // StateService exposes per-resource sessions/pending events and resets a
@@ -64,10 +65,18 @@ message Worker {
   WorkerSummary summary = 12;
 }
 
+// WorkerSettings is the online per-worker configuration: which projects it
+// manages (empty = all) and its default OpenCode model.
+message WorkerSettings {
+  repeated string projects = 1;
+  string model = 2;
+}
+
 message ListWorkersRequest {}
 
 message ListWorkersResponse {
   repeated Worker workers = 1;
+  map<string, WorkerSettings> settings = 2;
 }
 
 message DeleteWorkerRequest {
@@ -76,6 +85,17 @@ message DeleteWorkerRequest {
 
 message DeleteWorkerResponse {
   string deleted = 1;
+}
+
+message UpdateWorkerSettingsRequest {
+  string worker_id = 1;
+  WorkerSettings settings = 2;
+}
+
+message UpdateWorkerSettingsResponse {
+  WorkerSettings settings = 1;
+  int64 revision = 2;
+  string updated_at = 3;
 }
 
 message Resource {

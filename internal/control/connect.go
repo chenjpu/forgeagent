@@ -112,7 +112,6 @@ func protoProjectView(p settings.Project) *v1.Project {
 		Workdir:          p.Workdir,
 		ToolProfile:      p.ToolProfile,
 		Model:            p.Model,
-		WorkerIds:        append([]string(nil), p.WorkerIDs...),
 		Publish: &v1.PublishConfig{
 			Enabled:      p.Publish.Enabled,
 			BaseBranch:   p.Publish.BaseBranch,
@@ -149,7 +148,6 @@ func settingsProjectFromProto(in *v1.Project) settings.Project {
 		Workdir:          in.GetWorkdir(),
 		ToolProfile:      in.GetToolProfile(),
 		Model:            in.GetModel(),
-		WorkerIDs:        append([]string(nil), in.GetWorkerIds()...),
 		Publish: settings.PublishConfig{
 			Enabled:      in.GetPublish().GetEnabled(),
 			BaseBranch:   in.GetPublish().GetBaseBranch(),
@@ -850,7 +848,63 @@ func (h *connectService) ListWorkers(ctx context.Context, _ *v1.ListWorkersReque
 			resp.Workers[j-1], resp.Workers[j] = resp.Workers[j], resp.Workers[j-1]
 		}
 	}
+	doc, _, err := h.s.loadDoc()
+	if err != nil {
+		h.s.logf("control: load platform config failed: %v", err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	if len(doc.Workers) > 0 {
+		resp.Settings = make(map[string]*v1.WorkerSettings, len(doc.Workers))
+		for id, ws := range doc.Workers {
+			resp.Settings[id] = &v1.WorkerSettings{
+				Projects: append([]string(nil), ws.Projects...),
+				Model:    ws.Model,
+			}
+		}
+	}
 	return resp, nil
+}
+
+func (h *connectService) UpdateWorkerSettings(ctx context.Context, req *v1.UpdateWorkerSettingsRequest) (*v1.UpdateWorkerSettingsResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleAdmin); err != nil {
+		return nil, err
+	}
+	id, err := settings.NormalizeWorkerID(req.GetWorkerId())
+	if err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, "invalid worker id")
+	}
+	ws, err := settings.NormalizeWorkerSettings(settings.WorkerSettings{
+		Projects: append([]string(nil), req.GetSettings().GetProjects()...),
+		Model:    req.GetSettings().GetModel(),
+	})
+	if err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, "invalid worker settings: "+err.Error())
+	}
+	s := h.s
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	if len(ws.Projects) == 0 && ws.Model == "" {
+		delete(doc.Workers, id)
+	} else {
+		if doc.Workers == nil {
+			doc.Workers = map[string]settings.WorkerSettings{}
+		}
+		doc.Workers[id] = ws
+	}
+	saved, err := s.backend.SavePlatformConfig(doc)
+	if err != nil {
+		s.logf("control: save platform config failed: %v", err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to save platform config")
+	}
+	s.logf("control: worker %s settings saved (revision=%d, projects=%d, model=%s)", id, saved.Revision, len(ws.Projects), ws.Model)
+	return &v1.UpdateWorkerSettingsResponse{
+		Settings: &v1.WorkerSettings{Projects: append([]string(nil), ws.Projects...), Model: ws.Model},
+		Revision: saved.Revision, UpdatedAt: saved.UpdatedAt,
+	}, nil
 }
 
 func (h *connectService) DeleteWorker(ctx context.Context, req *v1.DeleteWorkerRequest) (*v1.DeleteWorkerResponse, error) {

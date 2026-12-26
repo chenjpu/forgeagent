@@ -1,24 +1,29 @@
 ---
 id: 11
-title: "在线模型选择与项目 Worker 归属"
+title: "在线模型选择与 Worker 级项目归属"
 area: api
 status: active
 tags: [model, opencode, worker, routing, project, online-config]
 related: [5, 8, 9]
 changed_by: []
-code: [internal/settings/settings.go, internal/opencode/client.go, internal/worker/config.go, internal/worker/supervisor.go, internal/control/backend.go, internal/control/connect.go, proto/forgeagent/v1/project.proto]
-tests: [internal/opencode/client_test.go, internal/settings/settings_test.go, internal/worker/config_test.go, internal/worker/supervisor_test.go, internal/control/project_workspace_test.go]
+code: [internal/settings/settings.go, internal/opencode/client.go, internal/worker/config.go, internal/worker/supervisor.go, internal/control/backend.go, internal/control/connect.go, cmd/forgeagent-worker/main.go, proto/forgeagent/v1/project.proto, proto/forgeagent/v1/runtime.proto]
+tests: [internal/opencode/client_test.go, internal/settings/settings_test.go, internal/worker/config_test.go, internal/worker/supervisor_test.go, internal/control/project_workspace_test.go, internal/control/connect_test.go]
 ---
 
-# 11. 在线模型选择与项目 Worker 归属
+# 11. 在线模型选择与 Worker 级项目归属
 
-**In short:** 项目新增在线可配的 `model`（`providerID/modelID`，覆盖 worker 默认 `opencode.model`）和 `worker_ids`（限定管理该项目的 worker，空表示全部）；模型变化会重建会话，worker 只订阅/准备分配给自己的项目。
+**In short:** 平台配置新增 `workers[worker_id]`（负责项目列表 + 默认模型），由控制台 Worker 页在线编辑并热生效；项目可保留 `model` 覆盖 worker 默认模型，模型变化会重建会话。
 
 ## Decision
 
-背景：控制面已能在线维护全局项目清单，但缺少两个配置能力：(1) 无法在线选择 Agent 使用的模型，只能改 OpenCode agent 默认配置；(2) 多 worker 场景下每个 worker 都会管理全部项目，无法在线把项目分配给指定 worker。
+背景：控制面已能在线维护全局项目清单，但缺少两个配置能力：(1) 无法在线选择 Agent 使用的模型，只能改 OpenCode agent 默认配置；(2) 多 worker 场景下每个 worker 都会管理全部项目，无法把项目分配给指定 worker。
 
-- **模型选择**：`settings.Project.Model` 与 proto `Project.model = 21` 为在线可配字符串，格式 `<providerID>/<modelID>`（model ID 可含 `/`，例如 `WorkBuddy2API/workbuddy/deepseek-v4.1-flash`）；worker 级 `opencode.model` 为文件配置默认值；解析优先级 项目 `model` > worker `opencode.model` > OpenCode agent 默认模型。控制面/worker 共用 `settings.NormalizeModel` 校验（拒绝空 provider/id、空白与控制字符），`opencode.ParseModelRef` 转成 `{providerID, id}` 并在 `POST /api/session` 传 `model`（OpenCode v2 `Model.Ref`）。`session_policy` 指纹纳入模型，模型变更在下次触发时自动重建会话。控制台项目表单提供「模型覆盖」输入（不依赖 control 连接 OpenCode，因此为自由输入而非下拉）。
-- **项目 Worker 归属**：`settings.Project.WorkerIDs` 与 proto `Project.worker_ids = 22` 列出负责该项目的 worker_id；空列表表示所有 worker 管理（向后兼容）。worker 在 `NewSupervisor`（bootstrap 配置）与 `ApplyProjects`（KV 平台配置热更新）都用 `settings.WorkerManagesProject(cfg.WorkerID, p)` 过滤：只校验/订阅/准备工作区属于本 worker 的项目，心跳 summary 与 `projectIDs()` 也只包含这些项目；被移除或改派给其他 worker 的项目会取消订阅（远端 durable consumer 保留），本地工作区目录不删除。relay/control 忽略 `worker_ids`，始终看到全部项目（relay 仍需为所有项目路由 webhook）。控制台项目表单提供逗号分隔的「负责 Worker」输入。
-- **API/兼容**：proto 仅新增字段（`model = 21`、`worker_ids = 22`）保持 wire 兼容；JSON 平台文档新增同名字段；未配置时行为与之前一致（继承 worker/agent 模型、所有 worker 管理）。worker 心跳 `Worker.projects` 自然反映当前 worker 实际管理的项目，可用于控制台核对分配。
-- **拒绝的方案**：把模型配置放到 worker 全局而不支持项目级（不同仓库/任务无法区分）；在 control 直接维护 OpenCode 模型列表并强校验存在性（control 不连 OpenCode，跨实例配置不一致；交给 OpenCode 在发 prompt 报错并按既有重试/DLQ 暴露）；把 `worker_ids` 做成 worker 侧白名单文件（无法在线热改）；按 worker 拆分 NATS consumer 路由（当前需求只是项目归属过滤，保留同 durable consumer 竞争语义）。
+**归属判断**：模型可用性（provider/model/API Key/agent 默认）和“谁管理哪些项目”本质上属于 worker 维度；项目侧只保留可选的模型偏好覆盖。避免项目侧 `worker_ids` 与 worker 侧配置双事实来源。
+
+- **Worker 在线配置**：`settings.Document.Workers map[workerID]WorkerSettings`，`WorkerSettings{Projects []string, Model string}`，保存在同一个 KV 平台文档（revision CAS + watch，不新增桶/TTL）。`Projects` 为空表示管理全部项目（向后兼容）；非空时 worker 仅校验/订阅/准备列出的项目。`Model` 为该 worker 默认 OpenCode 模型。`settings.NormalizeWorkerID` / `NormalizeWorkerSettings` 校验 worker id、项目 ID（`event.ValidProject` 并去重）与模型格式。
+- **控制面 API/UI**：`WorkerService` 新增 `UpdateWorkerSettings(worker_id, settings) returns (settings, revision, updated_at)`（要求 admin 角色），`ListWorkersResponse` 增加 `map<string, WorkerSettings> settings`（viewer 可读）；空配置会删除该 worker 记录。控制台总览页 Worker 表格新增「Worker 配置」列（负责项目标签 + 默认模型）与「编辑配置」弹窗（只读角色隐藏入口，服务端仍强制校验）。
+- **Worker 应用语义**：`ApplyPlatform(doc)` 原子应用平台文档——先归一化当前 worker 的 `WorkerSettings`，再按项目列表过滤与校验（被排除的项目不校验/不订阅/不准备工作区），全部通过后一次性替换项目映射与 worker 设置；校验失败不改动现有运行态。`ApplyProjects(projects)` 保留为按当前 worker 设置应用项目列表。项目改派后热加载取消本 worker 订阅（NATS durable consumer 保留），本地工作区目录不删除；心跳 `Worker.projects` 反映实际管理集合。relay/control 忽略 `Workers`，始终看到全部项目（relay 仍需为所有项目路由 webhook）。
+- **模型选择**：项目 `settings.Project.Model` 与 proto `Project.model = 21` 为可选覆盖，格式 `<providerID>/<modelID>`（model ID 可含 `/`，例如 `WorkBuddy2API/workbuddy/deepseek-v4.1-flash`）。解析优先级：项目 `model` > worker 在线 `workers[worker_id].model` > `worker.json` 的 `opencode.model` > OpenCode agent 默认模型。控制面/worker 共用 `settings.NormalizeModel`，`opencode.ParseModelRef` 转成 `{providerID, id}` 并在 `POST /api/session` 传 `model`（OpenCode v2 `Model.Ref`）。`session_policy` 指纹包含模型，模型变化在下次触发时自动重建会话。控制台项目表单保留「模型覆盖」输入（control 不连 OpenCode，因此为自由输入而非下拉）。
+- **API/兼容**：proto 仅新增字段（`Project.model = 21`、`WorkerSettings`、`ListWorkersResponse.settings = 2`、`UpdateWorkerSettings` RPC），wire 兼容；未配置时行为与之前一致（继承 worker/opencode/agent 模型、所有 worker 管理）。worker_id 默认是 `主机名-pid`，需要稳定分配时应在 `worker.json` 固定 `worker_id`。
+
+拒绝的方案：项目侧 `worker_ids` 反向标注（新增/改派 worker 需改所有项目，且与 worker 配置形成双事实来源）；只把模型放在 worker 文件（无法在线热改）；只放项目级模型（异构 worker 可用模型不同）；control 连接 OpenCode 校验模型存在性（跨实例配置不一致，交给 OpenCode 在调用时报错并进入既有重试/DLQ）；把 `Workers` 单独建 KV 桶（同一文档 CAS/watch 已能保证项目和 worker 配置原子一致）。

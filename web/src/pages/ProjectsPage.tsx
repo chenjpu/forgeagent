@@ -26,7 +26,6 @@ interface ProjectFormValues {
   bot_username?: string;
   agent?: string;
   model?: string;
-  worker_ids?: string;
   workdir?: string;
   tool_profile?: string;
   permissions?: string;
@@ -195,7 +194,6 @@ export function ProjectsPage() {
       bot_username: p?.botUsername ?? "",
       agent: p?.agent ?? "",
       model: p?.model ?? "",
-      worker_ids: (p?.workerIds ?? []).join(", "),
       workdir: p?.workdir ?? "",
       tool_profile: p?.toolProfile ?? "",
       permissions: formatPermissions(p?.permissions),
@@ -258,7 +256,6 @@ export function ProjectsPage() {
       botUsername: (values.bot_username ?? "").trim(),
       agent: (values.agent ?? "").trim(),
       model: (values.model ?? "").trim(),
-      workerIds: splitList(values.worker_ids),
       workdir: (values.workdir ?? "").trim(),
       toolProfile: (values.tool_profile ?? "").trim(),
       permissions,
@@ -472,9 +469,6 @@ export function ProjectsPage() {
           </Space>
           <Form.Item label={t("projects.model")} name="model" extra={t("projects.modelHint")}>
             <Input placeholder={t("projects.modelPlaceholder")} />
-          </Form.Item>
-          <Form.Item label={t("projects.workerIds")} name="worker_ids" extra={t("projects.workerIdsHint")}>
-            <Input placeholder={t("projects.workerIdsPlaceholder")} />
           </Form.Item>
           <Form.Item label={t("projects.workdir")} name="workdir">
             <Input placeholder={t("projects.workdirPlaceholder")} />

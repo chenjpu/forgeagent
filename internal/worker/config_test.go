@@ -346,14 +346,13 @@ func TestParseConfigPublishSettings(t *testing.T) {
 	}
 }
 
-func TestParseConfigModelAndWorkerIDs(t *testing.T) {
+func TestParseConfigModel(t *testing.T) {
 	raw := `{
 		"worker_id": "worker-1",
 		"opencode": {"url": "http://127.0.0.1:28894", "password": "pw", "model": " agnes/agnes-2.0-flash "},
 		"projects": [{
 			"id": "demo", "gitea_url": "https://g", "repo": "o/r", "token": "t",
-			"model": "WorkBuddy2API/workbuddy/deepseek-v4.1-flash",
-			"worker_ids": ["worker-1", " worker-2 ", "worker-1"]
+			"model": "WorkBuddy2API/workbuddy/deepseek-v4.1-flash"
 		}]
 	}`
 	cfg, err := ParseConfig([]byte(raw))
@@ -367,13 +366,9 @@ func TestParseConfigModelAndWorkerIDs(t *testing.T) {
 	if p.Model != "WorkBuddy2API/workbuddy/deepseek-v4.1-flash" {
 		t.Fatalf("project model = %q", p.Model)
 	}
-	if len(p.WorkerIDs) != 2 || p.WorkerIDs[0] != "worker-1" || p.WorkerIDs[1] != "worker-2" {
-		t.Fatalf("worker_ids = %v", p.WorkerIDs)
-	}
 	for name, body := range map[string]string{
 		"bad opencode model": `{"opencode":{"url":"http://127.0.0.1:1","password":"pw","model":"nope"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t"}]}`,
 		"bad project model":  `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t","model":"provider/"}]}`,
-		"bad worker id":      `{"opencode":{"url":"http://127.0.0.1:1","password":"pw"},"projects":[{"id":"demo","gitea_url":"https://g","repo":"o/r","token":"t","worker_ids":["bad,id"]}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := ParseConfig([]byte(body)); err == nil {

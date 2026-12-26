@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/chenjpu/forgeagent/internal/event"
 )
 
 // maxPermissionRules bounds the per-project / global tool permission list.
@@ -182,11 +184,9 @@ type Project struct {
 	Permissions []PermissionRule `json:"permissions,omitempty"`
 	// Model overrides the OpenCode model for this project as
 	// "<providerID>/<modelID>" (for example "agnes/agnes-2.0-flash"). Empty
-	// inherits the worker-level opencode.model (and then the agent default).
+	// inherits the worker-level model (online workers map, then
+	// opencode.model, then the agent default).
 	Model string `json:"model,omitempty"`
-	// WorkerIDs limits which workers manage this project (matched against
-	// worker_id). Empty means every worker.
-	WorkerIDs []string `json:"worker_ids,omitempty"`
 	// Publish enables the optional commit/push/PR workflow for workspace edits.
 	Publish  PublishConfig `json:"publish,omitempty"`
 	Triggers Triggers      `json:"triggers"`
@@ -214,51 +214,67 @@ func NormalizeModel(raw string) (string, error) {
 	return s, nil
 }
 
-// NormalizeWorkerIDs trims/deduplicates worker id assignments.
-func NormalizeWorkerIDs(ids []string) ([]string, error) {
-	if len(ids) == 0 {
-		return nil, nil
+// WorkerSettings is online per-worker configuration stored in the platform
+// document under "workers". Projects empty means the worker manages every
+// configured project; Model is the worker's default OpenCode model (project
+// model still takes precedence).
+type WorkerSettings struct {
+	Projects []string `json:"projects,omitempty"`
+	Model    string   `json:"model,omitempty"`
+}
+
+// NormalizeWorkerID trims and validates a worker id key.
+func NormalizeWorkerID(raw string) (string, error) {
+	id := strings.TrimSpace(raw)
+	if id == "" {
+		return "", errors.New("worker id is required")
+	}
+	if len(id) > 128 {
+		return "", fmt.Errorf("worker id %q is too long", id)
+	}
+	for _, r := range id {
+		if r <= 0x20 || r == 0x7f || r == ',' {
+			return "", fmt.Errorf("invalid worker id %q", id)
+		}
+	}
+	return id, nil
+}
+
+// NormalizeWorkerSettings trims, deduplicates and validates worker settings.
+func NormalizeWorkerSettings(ws WorkerSettings) (WorkerSettings, error) {
+	model, err := NormalizeModel(ws.Model)
+	if err != nil {
+		return WorkerSettings{}, err
 	}
 	seen := map[string]bool{}
-	out := make([]string, 0, len(ids))
-	for _, raw := range ids {
+	var projects []string
+	for _, raw := range ws.Projects {
 		id := strings.TrimSpace(raw)
 		if id == "" {
 			continue
 		}
-		if len(id) > 128 {
-			return nil, fmt.Errorf("worker id %q is too long", id)
-		}
-		for _, r := range id {
-			if r <= 0x20 || r == 0x7f || r == ',' {
-				return nil, fmt.Errorf("invalid worker id %q", id)
-			}
+		if !event.ValidProject(id) {
+			return WorkerSettings{}, fmt.Errorf("invalid project id %q", id)
 		}
 		if seen[id] {
 			continue
 		}
 		seen[id] = true
-		out = append(out, id)
-		if len(out) > 64 {
-			return nil, errors.New("too many worker_ids (max 64)")
+		projects = append(projects, id)
+		if len(projects) > 64 {
+			return WorkerSettings{}, errors.New("too many worker projects (max 64)")
 		}
 	}
-	return out, nil
+	return WorkerSettings{Projects: projects, Model: model}, nil
 }
 
-// WorkerManagesProject reports whether workerID should manage project p. An
-// empty worker_ids list means all workers.
-func WorkerManagesProject(workerID string, p Project) bool {
-	if len(p.WorkerIDs) == 0 {
-		return true
+// WorkerConfig returns the online settings for workerID (zero value when the
+// worker has no explicit record; empty Projects then means all projects).
+func (d Document) WorkerConfig(workerID string) WorkerSettings {
+	if len(d.Workers) == 0 {
+		return WorkerSettings{}
 	}
-	workerID = strings.TrimSpace(workerID)
-	for _, id := range p.WorkerIDs {
-		if strings.TrimSpace(id) == workerID && workerID != "" {
-			return true
-		}
-	}
-	return false
+	return d.Workers[strings.TrimSpace(workerID)]
 }
 
 // NormalizePermissions trims and validates ordered permission rules. An empty
@@ -317,9 +333,10 @@ func ValidateWorkdir(raw string) error {
 // Document is the single platform configuration object persisted in KV under
 // the key "platform" of the <prefix>_config bucket.
 type Document struct {
-	Revision  int64     `json:"revision"`
-	UpdatedAt string    `json:"updated_at,omitempty"`
-	Projects  []Project `json:"projects"`
+	Revision  int64                     `json:"revision"`
+	UpdatedAt string                    `json:"updated_at,omitempty"`
+	Projects  []Project                 `json:"projects"`
+	Workers   map[string]WorkerSettings `json:"workers,omitempty"`
 }
 
 // NormalizeTriggers canonicalises trigger rules (lower-case mentions and

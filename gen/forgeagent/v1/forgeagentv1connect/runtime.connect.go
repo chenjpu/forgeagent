@@ -32,6 +32,9 @@ const (
 	WorkerServiceListWorkersProcedure = "/forgeagent.v1.WorkerService/ListWorkers"
 	// WorkerServiceDeleteWorkerProcedure is the procedure name of the WorkerService's DeleteWorker RPC.
 	WorkerServiceDeleteWorkerProcedure = "/forgeagent.v1.WorkerService/DeleteWorker"
+	// WorkerServiceUpdateWorkerSettingsProcedure is the procedure name of the WorkerService's
+	// UpdateWorkerSettings RPC.
+	WorkerServiceUpdateWorkerSettingsProcedure = "/forgeagent.v1.WorkerService/UpdateWorkerSettings"
 	// StateServiceGetStateProcedure is the procedure name of the StateService's GetState RPC.
 	StateServiceGetStateProcedure = "/forgeagent.v1.StateService/GetState"
 	// StateServiceResetSessionProcedure is the procedure name of the StateService's ResetSession RPC.
@@ -55,12 +58,20 @@ var (
 			Procedure:  WorkerServiceDeleteWorkerProcedure,
 		}
 	})
+	workerServiceUpdateWorkerSettingsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("WorkerService").Methods().ByName("UpdateWorkerSettings"),
+			Procedure:  WorkerServiceUpdateWorkerSettingsProcedure,
+		}
+	})
 )
 
 // WorkerServiceClient is a client for the forgeagent.v1.WorkerService service.
 type WorkerServiceClient interface {
 	ListWorkers(context.Context, *v1.ListWorkersRequest) (*v1.ListWorkersResponse, error)
 	DeleteWorker(context.Context, *v1.DeleteWorkerRequest) (*v1.DeleteWorkerResponse, error)
+	UpdateWorkerSettings(context.Context, *v1.UpdateWorkerSettingsRequest) (*v1.UpdateWorkerSettingsResponse, error)
 }
 
 // NewWorkerServiceClient constructs a client for the forgeagent.v1.WorkerService service. Multiple
@@ -73,6 +84,7 @@ func NewWorkerServiceClient(client *connect.Client) WorkerServiceClient {
 type WorkerServiceHandler interface {
 	ListWorkers(context.Context, *v1.ListWorkersRequest) (*v1.ListWorkersResponse, error)
 	DeleteWorker(context.Context, *v1.DeleteWorkerRequest) (*v1.DeleteWorkerResponse, error)
+	UpdateWorkerSettings(context.Context, *v1.UpdateWorkerSettingsRequest) (*v1.UpdateWorkerSettingsResponse, error)
 }
 
 // RegisterWorkerServiceHandler registers svc as the forgeagent.v1.WorkerService implementation on
@@ -82,6 +94,7 @@ func RegisterWorkerServiceHandler(server *connect.Server, svc WorkerServiceHandl
 	server.Register(
 		connect.Method{Spec: workerServiceListWorkersSpec(), Handler: adapter.listWorkers},
 		connect.Method{Spec: workerServiceDeleteWorkerSpec(), Handler: adapter.deleteWorker},
+		connect.Method{Spec: workerServiceUpdateWorkerSettingsSpec(), Handler: adapter.updateWorkerSettings},
 	)
 }
 
@@ -94,6 +107,10 @@ func (UnimplementedWorkerServiceHandler) ListWorkers(context.Context, *v1.ListWo
 
 func (UnimplementedWorkerServiceHandler) DeleteWorker(context.Context, *v1.DeleteWorkerRequest) (*v1.DeleteWorkerResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.WorkerService.DeleteWorker is not implemented")
+}
+
+func (UnimplementedWorkerServiceHandler) UpdateWorkerSettings(context.Context, *v1.UpdateWorkerSettingsRequest) (*v1.UpdateWorkerSettingsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.WorkerService.UpdateWorkerSettings is not implemented")
 }
 
 type workerServiceClient struct {
@@ -111,6 +128,14 @@ func (c *workerServiceClient) ListWorkers(ctx context.Context, req *v1.ListWorke
 func (c *workerServiceClient) DeleteWorker(ctx context.Context, req *v1.DeleteWorkerRequest) (*v1.DeleteWorkerResponse, error) {
 	var res v1.DeleteWorkerResponse
 	if err := c.client.CallUnary(ctx, workerServiceDeleteWorkerSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workerServiceClient) UpdateWorkerSettings(ctx context.Context, req *v1.UpdateWorkerSettingsRequest) (*v1.UpdateWorkerSettingsResponse, error) {
+	var res v1.UpdateWorkerSettingsResponse
+	if err := c.client.CallUnary(ctx, workerServiceUpdateWorkerSettingsSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -136,6 +161,18 @@ func (h workerServiceHandler) deleteWorker(ctx context.Context, _ connect.Spec, 
 		return err
 	}
 	res, err := h.svc.DeleteWorker(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workerServiceHandler) updateWorkerSettings(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateWorkerSettingsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateWorkerSettings(ctx, &req)
 	if err != nil {
 		return err
 	}

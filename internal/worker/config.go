@@ -333,11 +333,6 @@ func normalizeProjectWorkspace(p *ProjectConfig, workspaceRoot string, opencode 
 		return fmt.Errorf("project %q: model: %w", p.ID, err)
 	}
 	p.Model = model
-	workerIDs, workerErr := settings.NormalizeWorkerIDs(p.WorkerIDs)
-	if workerErr != nil {
-		return fmt.Errorf("project %q: worker_ids: %w", p.ID, workerErr)
-	}
-	p.WorkerIDs = workerIDs
 	profile, rules, err := settings.NormalizeToolPolicy(p.ToolProfile, p.Permissions)
 	if err != nil {
 		return fmt.Errorf("project %q: tool policy: %w", p.ID, err)

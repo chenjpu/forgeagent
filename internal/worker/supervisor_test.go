@@ -1475,45 +1475,77 @@ func TestSupervisorModelSelectionRecreatesSession(t *testing.T) {
 	}
 }
 
-func TestSupervisorWorkerIDScope(t *testing.T) {
+func TestSupervisorWorkerSettingsScopeAndDefaultModel(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
+	triggers := settings.Triggers{MentionNames: []string{"@agent"}}
 	projects := []settings.Project{
-		{ID: "demo", GiteaURL: f.g.server.URL, Repo: "o/r", Token: "gitea-token", WorkerIDs: []string{"other-worker"}},
-		{ID: "shared", GiteaURL: f.g.server.URL, Repo: "o/r", Token: "gitea-token"},
-		{ID: "mine", GiteaURL: f.g.server.URL, Repo: "o/r", Token: "gitea-token", WorkerIDs: []string{f.sup.cfg.WorkerID}},
+		{ID: "demo", GiteaURL: f.g.server.URL, Repo: "o/r", Token: "gitea-token", Triggers: triggers},
+		{ID: "shared", GiteaURL: f.g.server.URL, Repo: "o/r", Token: "gitea-token", Triggers: triggers},
+		{ID: "mine", GiteaURL: f.g.server.URL, Repo: "o/r", Token: "gitea-token", Triggers: triggers},
 	}
-	if err := f.sup.ApplyProjects(projects); err != nil {
-		t.Fatalf("ApplyProjects: %v", err)
+	doc := settings.Document{
+		Projects: projects,
+		Workers: map[string]settings.WorkerSettings{
+			f.sup.cfg.WorkerID: {Projects: []string{"mine", "shared"}, Model: "agnes/worker-default"},
+		},
+	}
+	if err := f.sup.ApplyPlatform(doc); err != nil {
+		t.Fatalf("ApplyPlatform: %v", err)
 	}
 	ids := f.sup.projectIDs()
 	if len(ids) != 2 || ids[0] != "mine" || ids[1] != "shared" {
 		t.Fatalf("managed project ids = %v, want [mine shared]", ids)
 	}
 	if p, _ := f.sup.project("demo"); p != nil {
-		t.Fatal("project assigned to another worker should not be managed")
+		t.Fatal("project outside worker settings should not be managed")
 	}
 
-	// Bootstrap worker config projects follow the same worker_ids filter.
-	raw := fmt.Sprintf(`{
-		"worker_id": "worker-a",
-		"state_file": %q,
-		"opencode": {"url": %q, "password": "oc-password", "agent": "general"},
-		"projects": [
-			{"id": "other", "gitea_url": %q, "repo": "o/r", "token": "gitea-token", "worker_ids": ["worker-b"]},
-			{"id": "managed", "gitea_url": %q, "repo": "o/r", "token": "gitea-token", "worker_ids": ["worker-a"]}
-		]
-	}`, filepath.Join(t.TempDir(), "state.json"), f.o.server.URL, f.g.server.URL, f.g.server.URL)
-	cfg, err := ParseConfig([]byte(raw))
-	if err != nil {
-		t.Fatal(err)
+	// Sessions use the worker online default model when the project has no override.
+	f.g.seedIssue(51, gitea.Issue{Title: "Scope task", Body: "body", State: "open"})
+	f.g.addHumanComment(51, "alice", "@agent first")
+	b := issueCommentEvent("scope-1", 51)
+	b.Project = "mine"
+	if err := f.sup.handle(ctx, b); err != nil {
+		t.Fatalf("handle scope-1: %v", err)
 	}
-	sup, err := NewSupervisor(cfg, f.store, opencode.NewClient(cfg.OpenCode.URL, cfg.OpenCode.Password, cfg.OpenCode.Agent), t.Logf)
-	if err != nil {
-		t.Fatal(err)
+	creations := f.o.creationRequests()
+	if len(creations) != 1 {
+		t.Fatalf("creations = %d", len(creations))
 	}
-	if ids := sup.projectIDs(); len(ids) != 1 || ids[0] != "managed" {
-		t.Fatalf("bootstrap managed ids = %v, want [managed]", ids)
+	m, _ := creations[0]["model"].(map[string]any)
+	if m["providerID"] != "agnes" || m["id"] != "worker-default" {
+		t.Fatalf("worker default model = %v, want agnes/worker-default", creations[0]["model"])
 	}
-	_ = ctx
+
+	// A project-level model overrides the worker default and recreates the session.
+	projects[2].Model = "Workers/project-model"
+	doc.Projects = projects
+	if err := f.sup.ApplyPlatform(doc); err != nil {
+		t.Fatalf("ApplyPlatform project model: %v", err)
+	}
+	f.g.addHumanComment(51, "alice", "@agent second")
+	b2 := issueCommentEvent("scope-2", 51)
+	b2.Project = "mine"
+	if err := f.sup.handle(ctx, b2); err != nil {
+		t.Fatalf("handle scope-2: %v", err)
+	}
+	creations = f.o.creationRequests()
+	if len(creations) != 2 {
+		t.Fatalf("creations after project model override = %d, want 2", len(creations))
+	}
+	m2, _ := creations[1]["model"].(map[string]any)
+	if m2["providerID"] != "Workers" || m2["id"] != "project-model" {
+		t.Fatalf("project model override = %v", creations[1]["model"])
+	}
+
+	// Removing the worker record restores the default "all projects" scope.
+	doc.Workers = nil
+	doc.Projects = []settings.Project{projects[0]}
+	if err := f.sup.ApplyPlatform(doc); err != nil {
+		t.Fatalf("ApplyPlatform no settings: %v", err)
+	}
+	if ids := f.sup.projectIDs(); len(ids) != 1 || ids[0] != "demo" {
+		t.Fatalf("managed project ids without worker settings = %v, want [demo]", ids)
+	}
 }

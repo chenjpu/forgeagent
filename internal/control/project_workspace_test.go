@@ -45,8 +45,7 @@ func TestValidateProjectWorkspaceAndPermissions(t *testing.T) {
 		"publish bad prefix": func(p *settings.Project) {
 			p.Publish = settings.PublishConfig{Enabled: true, BranchPrefix: "bad prefix"}
 		},
-		"bad model":  func(p *settings.Project) { p.Model = "not-a-model-ref" },
-		"bad worker": func(p *settings.Project) { p.WorkerIDs = []string{"bad,worker"} },
+		"bad model": func(p *settings.Project) { p.Model = "not-a-model-ref" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			bad := p
@@ -55,6 +54,22 @@ func TestValidateProjectWorkspaceAndPermissions(t *testing.T) {
 				t.Fatal("expected validation error")
 			}
 		})
+	}
+}
+
+func TestWorkerSettingsNormalization(t *testing.T) {
+	ws, err := settings.NormalizeWorkerSettings(settings.WorkerSettings{
+		Projects: []string{" demo ", "zuoke", "demo", ""},
+		Model:    " agnes/agnes-2.0-flash ",
+	})
+	if err != nil || len(ws.Projects) != 2 || ws.Projects[1] != "zuoke" || ws.Model != "agnes/agnes-2.0-flash" {
+		t.Fatalf("NormalizeWorkerSettings = %+v, %v", ws, err)
+	}
+	if _, err := settings.NormalizeWorkerSettings(settings.WorkerSettings{Projects: []string{"Bad ID"}}); err == nil {
+		t.Fatal("expected invalid project id error")
+	}
+	if _, err := settings.NormalizeWorkerSettings(settings.WorkerSettings{Model: "nope"}); err == nil {
+		t.Fatal("expected invalid model error")
 	}
 }
 
@@ -67,16 +82,15 @@ func TestProjectWorkspaceProtoRoundTrip(t *testing.T) {
 			{Action: "*", Resource: "*", Effect: "deny"},
 			{Action: "read", Resource: "*", Effect: "allow"},
 		},
-		Publish:   settings.PublishConfig{Enabled: true, BaseBranch: "main", BranchPrefix: "forgeagent/"},
-		Model:     "agnes/agnes-2.0-flash",
-		WorkerIDs: []string{"worker-1", "worker-2"},
+		Publish: settings.PublishConfig{Enabled: true, BaseBranch: "main", BranchPrefix: "forgeagent/"},
+		Model:   "agnes/agnes-2.0-flash",
 	}
 	view := protoProjectView(in)
 	if view.GetWorkdir() != "team/repo" || view.GetToolProfile() != settings.ToolProfileReadWrite || len(view.GetPermissions()) != 2 || view.GetPermissions()[1].GetAction() != "read" {
 		t.Fatalf("proto view = %+v", view)
 	}
-	if view.GetModel() != in.Model || len(view.GetWorkerIds()) != 2 || view.GetWorkerIds()[0] != "worker-1" {
-		t.Fatalf("proto model/worker_ids view = %+v", view)
+	if view.GetModel() != in.Model {
+		t.Fatalf("proto model view = %+v", view)
 	}
 	if !view.GetPublish().GetEnabled() || view.GetPublish().GetBaseBranch() != "main" || view.GetPublish().GetBranchPrefix() != "forgeagent/" {
 		t.Fatalf("proto publish view = %+v", view.GetPublish())
@@ -88,8 +102,8 @@ func TestProjectWorkspaceProtoRoundTrip(t *testing.T) {
 	if out.Publish != in.Publish {
 		t.Fatalf("publish round trip = %+v, want %+v", out.Publish, in.Publish)
 	}
-	if out.Model != in.Model || len(out.WorkerIDs) != 2 || out.WorkerIDs[1] != "worker-2" {
-		t.Fatalf("model/worker_ids round trip = %+v", out)
+	if out.Model != in.Model {
+		t.Fatalf("model round trip = %+v", out)
 	}
 	// Secret-bearing fields must stay empty in views.
 	if view.GetToken() != "" || view.GetBotToken() != "" || view.GetWebhookSecret() != "" {

@@ -44,9 +44,10 @@ type Supervisor struct {
 	nc       *nats.Conn
 	ownsConn bool
 
-	mu       sync.RWMutex
-	projects map[string]*ProjectConfig
-	gitea    map[string]*gitea.Client
+	mu             sync.RWMutex
+	projects       map[string]*ProjectConfig
+	gitea          map[string]*gitea.Client
+	workerSettings settings.WorkerSettings
 
 	subMu      sync.Mutex
 	js         nats.JetStreamContext
@@ -106,9 +107,6 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 	}
 	for i := range cfg.Projects {
 		p := &cfg.Projects[i]
-		if !settings.WorkerManagesProject(cfg.WorkerID, *p) {
-			continue
-		}
 		gc, err := gitea.NewClient(p.GiteaURL, workerGiteaToken(p), p.Repo)
 		if err != nil {
 			return nil, fmt.Errorf("project %q: %w", p.ID, err)
@@ -124,14 +122,47 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 // backing the JetStream KV store). The supervisor does not close it.
 func (s *Supervisor) SetNATSConn(nc *nats.Conn) { s.nc = nc }
 
-// ApplyProjects validates and atomically applies a new project list (from the
-// shared KV platform document) and reconciles NATS queue subscriptions.
+// ApplyPlatform atomically applies the shared KV platform document: this
+// worker's online settings (managed projects and default model) plus the
+// project list. Either everything validates and applies, or nothing changes.
+func (s *Supervisor) ApplyPlatform(doc settings.Document) error {
+	ws, err := settings.NormalizeWorkerSettings(doc.WorkerConfig(s.cfg.WorkerID))
+	if err != nil {
+		return fmt.Errorf("worker %s settings: %w", s.cfg.WorkerID, err)
+	}
+	return s.applyProjects(doc.Projects, &ws)
+}
+
+func workerManagesProject(projectID string, ws settings.WorkerSettings) bool {
+	if len(ws.Projects) == 0 {
+		return true
+	}
+	for _, id := range ws.Projects {
+		if id == projectID {
+			return true
+		}
+	}
+	return false
+}
+
+// ApplyProjects validates and atomically applies a new project list using the
+// current worker settings and reconciles NATS queue subscriptions.
 func (s *Supervisor) ApplyProjects(projects []settings.Project) error {
+	return s.applyProjects(projects, nil)
+}
+
+func (s *Supervisor) applyProjects(projects []settings.Project, wsUpdate *settings.WorkerSettings) error {
+	s.mu.RLock()
+	ws := s.workerSettings
+	s.mu.RUnlock()
+	if wsUpdate != nil {
+		ws = *wsUpdate
+	}
 	nextProjects := make(map[string]*ProjectConfig, len(projects))
 	nextGitea := make(map[string]*gitea.Client, len(projects))
 	for i := range projects {
 		p := projects[i]
-		if !settings.WorkerManagesProject(s.cfg.WorkerID, p) {
+		if !workerManagesProject(p.ID, ws) {
 			continue
 		}
 		if err := validateWorkerProject(&p, s.cfg.WorkspaceRootPath(), s.cfg.OpenCode); err != nil {
@@ -151,8 +182,11 @@ func (s *Supervisor) ApplyProjects(projects []settings.Project) error {
 	s.mu.Lock()
 	s.projects = nextProjects
 	s.gitea = nextGitea
+	if wsUpdate != nil {
+		s.workerSettings = *wsUpdate
+	}
 	s.mu.Unlock()
-	s.logf("worker: applied projects=%d", len(nextProjects))
+	s.logf("worker: applied projects=%d worker_id=%s", len(nextProjects), s.cfg.WorkerID)
 	if err := s.syncSubscriptions(); err != nil {
 		s.logf("worker: reconcile subscriptions after config change failed: %v", err)
 		return err
@@ -291,6 +325,17 @@ func (s *Supervisor) unsubscribeAll() {
 	s.subMu.Unlock()
 	// Wait for pull loops to exit so no new work is submitted after shutdown.
 	s.subWg.Wait()
+}
+
+// workerDefaultModel returns the worker's default model: online worker
+// settings first, then the worker.json opencode.model fallback.
+func (s *Supervisor) workerDefaultModel() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if m := strings.TrimSpace(s.workerSettings.Model); m != "" {
+		return m
+	}
+	return strings.TrimSpace(s.cfg.OpenCode.Model)
 }
 
 func (s *Supervisor) project(id string) (*ProjectConfig, *gitea.Client) {
@@ -726,7 +771,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) error {
 	}
 	modelRaw := strings.TrimSpace(project.Model)
 	if modelRaw == "" {
-		modelRaw = s.cfg.OpenCode.Model
+		modelRaw = s.workerDefaultModel()
 	}
 	modelRef, err := opencode.ParseModelRef(modelRaw)
 	if err != nil {
