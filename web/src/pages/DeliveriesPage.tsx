@@ -1,4 +1,4 @@
-import { PlayCircleOutlined, ReloadOutlined } from "@ant-design/icons";
+import { PlayCircleOutlined } from "@ant-design/icons";
 import { App, Button, Card, Table, Tag } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -54,13 +54,6 @@ export function DeliveriesPage() {
           <h2>{t("deliveries.title")}</h2>
           <p className="page-subtitle">{t("deliveries.subtitle")}</p>
         </div>
-        <Button
-          icon={<ReloadOutlined />}
-          loading={events.isFetching}
-          onClick={() => void events.refetch()}
-        >
-          {t("common.refresh")}
-        </Button>
       </div>
       <Card>
         <AsyncView

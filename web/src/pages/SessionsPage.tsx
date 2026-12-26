@@ -1,4 +1,4 @@
-import { ReloadOutlined, UndoOutlined } from "@ant-design/icons";
+import { UndoOutlined } from "@ant-design/icons";
 import { App, Button, Card, Table, Tag } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -47,13 +47,6 @@ export function SessionsPage() {
           <h2>{t("sessions.title")}</h2>
           <p className="page-subtitle">{t("sessions.subtitle")}</p>
         </div>
-        <Button
-          icon={<ReloadOutlined />}
-          loading={state.isFetching}
-          onClick={() => void state.refetch()}
-        >
-          {t("common.refresh")}
-        </Button>
       </div>
 
       <AsyncView query={state} isEmpty={() => false} onRetry={() => void state.refetch()} retrying={state.isFetching}>

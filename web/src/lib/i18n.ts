@@ -12,7 +12,6 @@ const resources = {
       common: {
         loading: "加载中…",
         retry: "重试",
-        refresh: "刷新",
         empty: "暂无数据",
         create: "新建",
         edit: "编辑",
@@ -48,7 +47,6 @@ const resources = {
         agents: "虚拟员工",
         users: "用户管理",
         logout: "退出登录",
-        refresh: "刷新全部",
       },
       roles: {
         owner: "所有者",

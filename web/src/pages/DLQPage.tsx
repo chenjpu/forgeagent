@@ -1,4 +1,4 @@
-import { DeleteOutlined, PlayCircleOutlined, ReloadOutlined } from "@ant-design/icons";
+import { DeleteOutlined, PlayCircleOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, Space, Table, Tag } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -62,9 +62,6 @@ export function DLQPage() {
           <h2>{t("dlq.title")}</h2>
           <p className="page-subtitle">{t("dlq.subtitle")}</p>
         </div>
-        <Button icon={<ReloadOutlined />} loading={dlq.isFetching} onClick={() => void dlq.refetch()}>
-          {t("common.refresh")}
-        </Button>
       </div>
       <Card>
         {dlq.data && !dlq.data.supported ? (

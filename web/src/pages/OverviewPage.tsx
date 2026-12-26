@@ -1,4 +1,4 @@
-import { DeleteOutlined, ReloadOutlined } from "@ant-design/icons";
+import { DeleteOutlined } from "@ant-design/icons";
 import {
   App,
   Button,
@@ -60,13 +60,6 @@ export function OverviewPage() {
           <h2>{t("overview.title")}</h2>
           <p className="page-subtitle">{t("overview.configUpdatedAt")}: {overview.data?.configUpdatedAt || "-"}</p>
         </div>
-        <Button
-          icon={<ReloadOutlined />}
-          loading={overview.isFetching || workers.isFetching}
-          onClick={() => void queryClient.invalidateQueries()}
-        >
-          {t("common.refresh")}
-        </Button>
       </div>
 
       <AsyncView query={overview} onRetry={() => void overview.refetch()} retrying={overview.isFetching}>

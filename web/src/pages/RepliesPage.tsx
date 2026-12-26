@@ -1,5 +1,4 @@
-import { ReloadOutlined } from "@ant-design/icons";
-import { Button, Card, Table } from "antd";
+import { Card, Table } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
@@ -23,13 +22,6 @@ export function RepliesPage() {
           <h2>{t("replies.title")}</h2>
           <p className="page-subtitle">{t("replies.subtitle")}</p>
         </div>
-        <Button
-          icon={<ReloadOutlined />}
-          loading={replies.isFetching}
-          onClick={() => void replies.refetch()}
-        >
-          {t("common.refresh")}
-        </Button>
       </div>
       <Card>
         <AsyncView
