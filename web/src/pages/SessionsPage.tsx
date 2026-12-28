@@ -1,12 +1,15 @@
-import { UndoOutlined } from "@ant-design/icons";
-import { App, Button, Card, Table, Tag } from "antd";
+import { SearchOutlined, UndoOutlined } from "@ant-design/icons";
+import { App, Button, Card, Input, Space, Table, Tag, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
+import { AutoRefresh } from "../components/AutoRefresh";
 import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { stateClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
+import { matchesQuery } from "../lib/filter";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import { formatDateTime } from "../lib/time";
 import type { Pending, Resource } from "../gen/forgeagent/v1/runtime_pb";
@@ -18,6 +21,7 @@ export function SessionsPage() {
   const me = useMe();
   const role = me.data?.user?.role ?? "viewer";
   const canOperator = role === "owner" || role === "admin" || role === "operator";
+  const [query, setQuery] = useState("");
   const state = useQuery({
     queryKey: ["state"],
     queryFn: () => stateClient.getState({}),
@@ -41,6 +45,22 @@ export function SessionsPage() {
     });
   };
 
+  const data = state.data;
+  const resources = data?.resources ?? [];
+  const pending = data?.pending ?? [];
+  const filteredResources = useMemo(
+    () =>
+      resources.filter((r) =>
+        matchesQuery(query, r.key, r.sessionId, r.title, r.branch, r.pullRequestUrl, r.project, r.domain, r.number),
+      ),
+    [query, resources],
+  );
+  const filteredPending = useMemo(
+    () => pending.filter((p) => matchesQuery(query, p.key, p.delivery, p.kind, p.action, p.actor)),
+    [pending, query],
+  );
+  const hasFilters = Boolean(query.trim());
+
   return (
     <div>
       <div className="page-header">
@@ -48,20 +68,46 @@ export function SessionsPage() {
           <h2>{t("sessions.title")}</h2>
           <p className="page-subtitle">{t("sessions.subtitle")}</p>
         </div>
+        <AutoRefresh
+          intervalMs={POLL_FAST_MS}
+          updatedAt={state.dataUpdatedAt}
+          loading={state.isFetching}
+          onRefresh={() => state.refetch()}
+        />
       </div>
 
       <AsyncView query={state} isEmpty={() => false} onRetry={() => void state.refetch()} retrying={state.isFetching}>
-        {(data) => (
+        {() => (
           <>
+            <Space wrap className="table-toolbar" size={12}>
+              <Input
+                allowClear
+                prefix={<SearchOutlined />}
+                placeholder={t("sessions.searchPlaceholder")}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <Button onClick={() => setQuery("")} disabled={!hasFilters}>
+                {t("common.clearFilters")}
+              </Button>
+              <Typography.Text type="secondary">
+                {t("common.totalItems", { total: filteredResources.length + filteredPending.length })}
+              </Typography.Text>
+            </Space>
             <Card title={t("sessions.resources")} style={{ marginBottom: 16 }}>
-              {data.resources.length === 0 ? (
+              {resources.length === 0 ? (
                 <div className="page-subtitle">{t("sessions.emptyResources")}</div>
               ) : (
                 <Table<Resource>
                   rowKey="key"
                   size="small"
-                  pagination={{ pageSize: 20 }}
-                  dataSource={data.resources}
+                  pagination={{
+                    pageSize: 20,
+                    showSizeChanger: true,
+                    showTotal: (total) => t("common.totalItems", { total }),
+                  }}
+                  locale={{ emptyText: hasFilters ? t("sessions.emptyFilteredResources") : t("common.empty") }}
+                  dataSource={filteredResources}
                   scroll={{ x: 1100 }}
                   columns={[
                     {
@@ -116,14 +162,19 @@ export function SessionsPage() {
             </Card>
 
             <Card title={t("sessions.pending")}>
-              {data.pending.length === 0 ? (
+              {pending.length === 0 ? (
                 <div className="page-subtitle">{t("sessions.emptyPending")}</div>
               ) : (
                 <Table<Pending>
                   rowKey={(p) => `${p.key}:${p.delivery}:${p.seq}`}
                   size="small"
-                  pagination={{ pageSize: 20 }}
-                  dataSource={data.pending}
+                  pagination={{
+                    pageSize: 20,
+                    showSizeChanger: true,
+                    showTotal: (total) => t("common.totalItems", { total }),
+                  }}
+                  locale={{ emptyText: hasFilters ? t("sessions.emptyFilteredPending") : t("common.empty") }}
+                  dataSource={filteredPending}
                   scroll={{ x: 1000 }}
                   columns={[
                     {

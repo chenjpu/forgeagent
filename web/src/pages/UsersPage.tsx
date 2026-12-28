@@ -1,13 +1,16 @@
-import { DeleteOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons";
+import { DeleteOutlined, EditOutlined, PlusOutlined, SearchOutlined } from "@ant-design/icons";
 import { App, Button, Card, Form, Input, Modal, Select, Space, Switch, Table, Tag, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
+import { AutoRefresh } from "../components/AutoRefresh";
 import { useMe } from "../features/auth/hooks";
 import { userClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
+import { matchesQuery } from "../lib/filter";
+import { POLL_SLOW_MS, pollQuery } from "../lib/polling";
 import { formatDateTime } from "../lib/time";
 import type { User } from "../gen/forgeagent/v1/user_pb";
 
@@ -42,11 +45,29 @@ export function UsersPage() {
   const [form] = Form.useForm<UserFormValues>();
   const [formOpen, setFormOpen] = useState(false);
   const [editUsername, setEditUsername] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   const users = useQuery({
     queryKey: ["users"],
     queryFn: () => userClient.listUsers({}),
+    ...pollQuery(POLL_SLOW_MS),
   });
+  const userRows = useMemo(() => users.data?.users ?? [], [users.data?.users]);
+  const filteredUsers = useMemo(
+    () =>
+      userRows.filter((u) =>
+        matchesQuery(
+          query,
+          u.username,
+          u.displayName,
+          u.role,
+          t(`roles.${u.role}`, { defaultValue: u.role }),
+          u.disabled ? t("users.disabledState") : t("users.enabled"),
+        ),
+      ),
+    [query, t, userRows],
+  );
+  const hasFilters = Boolean(query.trim());
 
   const createUser = useMutation({
     mutationFn: (input: UserFormValues) =>
@@ -134,9 +155,17 @@ export function UsersPage() {
           <h2>{t("users.title")}</h2>
           <p className="page-subtitle">{t("users.subtitle")}</p>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-          {t("users.newUser")}
-        </Button>
+        <Space align="center" size={12} className="page-header-actions">
+          <AutoRefresh
+            intervalMs={POLL_SLOW_MS}
+            updatedAt={users.dataUpdatedAt}
+            loading={users.isFetching}
+            onRefresh={() => users.refetch()}
+          />
+          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+            {t("users.newUser")}
+          </Button>
+        </Space>
       </div>
 
       <Card style={{ marginBottom: 16 }}>
@@ -157,13 +186,34 @@ export function UsersPage() {
           onRetry={() => void users.refetch()}
           retrying={users.isFetching}
         >
-          {(data) => (
-            <Table<User>
-              rowKey="username"
-              size="middle"
-              pagination={false}
-              dataSource={data.users}
-              scroll={{ x: 900 }}
+          {() => (
+            <>
+              <Space wrap className="table-toolbar" size={12}>
+                <Input
+                  allowClear
+                  prefix={<SearchOutlined />}
+                  placeholder={t("users.searchPlaceholder")}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <Button onClick={() => setQuery("")} disabled={!hasFilters}>
+                  {t("common.clearFilters")}
+                </Button>
+                <Typography.Text type="secondary">
+                  {t("common.totalItems", { total: filteredUsers.length })}
+                </Typography.Text>
+              </Space>
+              <Table<User>
+                rowKey="username"
+                size="middle"
+                pagination={{
+                  pageSize: 10,
+                  showSizeChanger: true,
+                  showTotal: (total) => t("common.totalItems", { total }),
+                }}
+                locale={{ emptyText: hasFilters ? t("users.emptyFiltered") : t("common.empty") }}
+                dataSource={filteredUsers}
+                scroll={{ x: 900 }}
               columns={[
                 {
                   title: t("users.username"),
@@ -214,8 +264,9 @@ export function UsersPage() {
                     </Space>
                   ),
                 },
-              ]}
-            />
+                ]}
+              />
+            </>
           )}
         </AsyncView>
       </Card>

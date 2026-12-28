@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
+import { AutoRefresh } from "../components/AutoRefresh";
 import type {
   ConfigRevision,
   ConfigRevisionProject,
@@ -126,6 +127,12 @@ export function ConfigRevisionsPage() {
           <h2>{t("revisions.title")}</h2>
           <p className="page-subtitle">{t("revisions.subtitle")}</p>
         </div>
+        <AutoRefresh
+          intervalMs={POLL_SLOW_MS}
+          updatedAt={revisions.dataUpdatedAt}
+          loading={revisions.isFetching}
+          onRefresh={() => revisions.refetch()}
+        />
       </div>
       <Card>
         <AsyncView
@@ -143,7 +150,11 @@ export function ConfigRevisionsPage() {
               <Table<ConfigRevision>
                 rowKey={(r) => String(r.revision)}
                 size="small"
-                pagination={{ pageSize: 10 }}
+                pagination={{
+                  pageSize: 10,
+                  showSizeChanger: true,
+                  showTotal: (total) => t("common.totalItems", { total }),
+                }}
                 dataSource={data.revisions}
                 scroll={{ x: 760 }}
                 expandable={{

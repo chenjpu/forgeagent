@@ -6,6 +6,7 @@ import {
   EditOutlined,
   KeyOutlined,
   PlusOutlined,
+  SearchOutlined,
   StopOutlined,
 } from "@ant-design/icons";
 import {
@@ -15,6 +16,7 @@ import {
   Card,
   Checkbox,
   Form,
+  Grid,
   Input,
   InputNumber,
   Modal,
@@ -26,15 +28,17 @@ import {
   Typography,
 } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
+import { AutoRefresh } from "../components/AutoRefresh";
 import type { Agent } from "../gen/forgeagent/v1/runtime_pb";
 import { buildWorkerRegistrationConfig } from "../lib/agentConfig";
 import { agentPackageFileName, buildAgentPackageZip } from "../lib/agentPackage";
 import { agentClient, projectClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
+import { matchesQuery } from "../lib/filter";
 import { POLL_SLOW_MS, pollQuery } from "../lib/polling";
 import { formatDateTime } from "../lib/time";
 
@@ -89,6 +93,9 @@ export function AgentsPage() {
   const [editAgent, setEditAgent] = useState<Agent | null>(null);
   const [tokenReveal, setTokenReveal] = useState<TokenReveal | null>(null);
   const [formTab, setFormTab] = useState("basic");
+  const [query, setQuery] = useState("");
+  const screens = Grid.useBreakpoint();
+  const modalTabPosition = screens.md ? "left" : "top";
 
   const agents = useQuery({
     queryKey: ["agents"],
@@ -100,6 +107,24 @@ export function AgentsPage() {
     queryFn: () => projectClient.listProjects({}),
     ...pollQuery(POLL_SLOW_MS),
   });
+  const agentRows = useMemo(() => agents.data?.agents ?? [], [agents.data?.agents]);
+  const filteredAgents = useMemo(
+    () =>
+      agentRows.filter((a) =>
+        matchesQuery(
+          query,
+          a.workerId,
+          a.name,
+          a.settings?.role,
+          a.settings?.model,
+          a.tokenEnv,
+          a.createdBy,
+          ...(a.settings?.projects ?? []),
+        ),
+      ),
+    [agentRows, query],
+  );
+  const hasFilters = Boolean(query.trim());
 
   const roleText = (role: string) => {
     if (role === "committer") return t("agents.roleCommitter");
@@ -348,9 +373,17 @@ export function AgentsPage() {
           <h2>{t("agents.title")}</h2>
           <p className="page-subtitle">{t("agents.subtitle")}</p>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-          {t("agents.newAgent")}
-        </Button>
+        <Space align="center" size={12} className="page-header-actions">
+          <AutoRefresh
+            intervalMs={POLL_SLOW_MS}
+            updatedAt={Math.max(agents.dataUpdatedAt, projects.dataUpdatedAt)}
+            loading={agents.isFetching || projects.isFetching}
+            onRefresh={() => Promise.all([agents.refetch(), projects.refetch()])}
+          />
+          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+            {t("agents.newAgent")}
+          </Button>
+        </Space>
       </div>
 
       <Card style={{ marginBottom: 16 }}>
@@ -369,13 +402,34 @@ export function AgentsPage() {
           onRetry={() => void agents.refetch()}
           retrying={agents.isFetching}
         >
-          {(data) => (
-            <Table<Agent>
-              rowKey="workerId"
-              size="middle"
-              pagination={false}
-              dataSource={data.agents}
-              scroll={{ x: 1400 }}
+          {() => (
+            <>
+              <Space wrap className="table-toolbar" size={12}>
+                <Input
+                  allowClear
+                  prefix={<SearchOutlined />}
+                  placeholder={t("agents.searchPlaceholder")}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <Button onClick={() => setQuery("")} disabled={!hasFilters}>
+                  {t("common.clearFilters")}
+                </Button>
+                <Typography.Text type="secondary">
+                  {t("common.totalItems", { total: filteredAgents.length })}
+                </Typography.Text>
+              </Space>
+              <Table<Agent>
+                rowKey="workerId"
+                size="middle"
+                pagination={{
+                  pageSize: 10,
+                  showSizeChanger: true,
+                  showTotal: (total) => t("common.totalItems", { total }),
+                }}
+                locale={{ emptyText: hasFilters ? t("agents.emptyFiltered") : t("common.empty") }}
+                dataSource={filteredAgents}
+                scroll={{ x: 1400 }}
               columns={[
                 {
                   title: t("agents.workerId"),
@@ -516,8 +570,9 @@ export function AgentsPage() {
                     </Space>
                   ),
                 },
-              ]}
-            />
+                ]}
+              />
+            </>
           )}
         </AsyncView>
       </Card>
@@ -539,7 +594,7 @@ export function AgentsPage() {
       >
         <Form form={form} layout="vertical" requiredMark={false}>
           <Tabs
-            tabPosition="left"
+            tabPosition={modalTabPosition}
             activeKey={formTab}
             onChange={setFormTab}
             items={[

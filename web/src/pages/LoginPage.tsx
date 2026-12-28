@@ -1,4 +1,4 @@
-import { LockOutlined, UserOutlined } from "@ant-design/icons";
+import { LockOutlined, ThunderboltOutlined, UserOutlined } from "@ant-design/icons";
 import { Alert, Button, Card, Form, Input, Typography } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -46,10 +46,20 @@ export function LoginPage() {
   return (
     <main className="login-page">
       <Card className="login-card" variant="borderless">
-        <Typography.Title level={3} style={{ marginTop: 0 }}>
-          {t("app.title")}
-        </Typography.Title>
-        <Typography.Paragraph type="secondary">{t("login.description")}</Typography.Paragraph>
+        <div className="login-brand">
+          <span className="login-logo" aria-hidden="true">
+            <ThunderboltOutlined />
+          </span>
+          <div>
+            <Typography.Title level={3} style={{ margin: 0 }}>
+              {t("app.title")}
+            </Typography.Title>
+            <Typography.Text type="secondary">{t("app.subtitle")}</Typography.Text>
+          </div>
+        </div>
+        <Typography.Paragraph type="secondary" className="login-description">
+          {t("login.description")}
+        </Typography.Paragraph>
         {errorKey ? <Alert type="error" showIcon title={t(errorKey)} style={{ marginBottom: 16 }} /> : null}
         <Form<LoginFormValues>
           layout="vertical"

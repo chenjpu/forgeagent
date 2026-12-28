@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
+import { AutoRefresh } from "../components/AutoRefresh";
 import type { AuditRecord } from "../gen/forgeagent/v1/audit_pb";
 import { auditClient } from "../lib/clients";
 import { POLL_MEDIUM_MS, pollQuery } from "../lib/polling";
@@ -51,6 +52,12 @@ export function AuditPage() {
           <h2>{t("audit.title")}</h2>
           <p className="page-subtitle">{t("audit.subtitle")}</p>
         </div>
+        <AutoRefresh
+          intervalMs={POLL_MEDIUM_MS}
+          updatedAt={audit.dataUpdatedAt}
+          loading={audit.isFetching}
+          onRefresh={() => audit.refetch()}
+        />
       </div>
       <Card>
         <Space wrap style={{ marginBottom: 16 }}>
@@ -90,7 +97,11 @@ export function AuditPage() {
               <Table<AuditRecord>
                 rowKey={(r) => `${r.time}:${r.actor}:${r.action}:${r.resource}`}
                 size="small"
-                pagination={{ pageSize: 20 }}
+                pagination={{
+                  pageSize: 20,
+                  showSizeChanger: true,
+                  showTotal: (total) => t("common.totalItems", { total }),
+                }}
                 dataSource={data.records}
                 scroll={{ x: 1000 }}
                 columns={[

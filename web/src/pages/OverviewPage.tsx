@@ -16,6 +16,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
+import { AutoRefresh } from "../components/AutoRefresh";
 import { overviewQueryKey, useMe, useOverview } from "../features/auth/hooks";
 import { workerClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
@@ -63,16 +64,22 @@ export function OverviewPage() {
             {t("overview.configUpdatedAt")}: {formatDateTime(overview.data?.configUpdatedAt)}
           </p>
         </div>
+        <AutoRefresh
+          intervalMs={POLL_FAST_MS}
+          updatedAt={Math.max(overview.dataUpdatedAt, workers.dataUpdatedAt)}
+          loading={overview.isFetching || workers.isFetching}
+          onRefresh={() => Promise.all([overview.refetch(), workers.refetch()])}
+        />
       </div>
 
       <AsyncView query={overview} onRetry={() => void overview.refetch()} retrying={overview.isFetching}>
         {(o) => (
           <>
-            <Row gutter={[16, 16]}>
-              <Col xs={24} sm={12} lg={8} xl={4}>
+            <Row className="overview-stats" gutter={[16, 16]}>
+              <Col xs={12} sm={12} lg={8} xl={4}>
                 <Card><Statistic title={t("overview.projects")} value={o.projects} /></Card>
               </Col>
-              <Col xs={24} sm={12} lg={8} xl={4}>
+              <Col xs={12} sm={12} lg={8} xl={4}>
                 <Card>
                   <Statistic
                     title={t("overview.workersOnline")}
@@ -81,16 +88,16 @@ export function OverviewPage() {
                   />
                 </Card>
               </Col>
-              <Col xs={24} sm={12} lg={8} xl={4}>
+              <Col xs={12} sm={12} lg={8} xl={4}>
                 <Card><Statistic title={t("overview.resources")} value={o.resources} /></Card>
               </Col>
-              <Col xs={24} sm={12} lg={8} xl={4}>
+              <Col xs={12} sm={12} lg={8} xl={4}>
                 <Card><Statistic title={t("overview.pending")} value={o.pending} /></Card>
               </Col>
-              <Col xs={24} sm={12} lg={8} xl={4}>
+              <Col xs={12} sm={12} lg={8} xl={4}>
                 <Card><Statistic title={t("overview.dlq")} value={o.dlq} /></Card>
               </Col>
-              <Col xs={24} sm={12} lg={8} xl={4}>
+              <Col xs={12} sm={12} lg={8} xl={4}>
                 <Card><Statistic title={t("overview.configRevision")} value={Number(o.configRevision)} /></Card>
               </Col>
             </Row>
@@ -113,7 +120,8 @@ export function OverviewPage() {
               <AsyncView
                 query={workers}
                 isEmpty={(d) => d.workers.length === 0}
-                emptyTitle={t("common.empty")}
+                emptyTitle={t("overview.workersEmptyTitle")}
+                emptyDescription={t("overview.workersEmptyHint")}
                 onRetry={() => void workers.refetch()}
                 retrying={workers.isFetching}
               >

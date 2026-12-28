@@ -23,6 +23,7 @@ createRoot(root).render(
       theme={{
         token: {
           colorPrimary: "#1677ff",
+          colorBgLayout: "#f5f7fa",
           borderRadius: 8,
           fontFamily:
             'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',

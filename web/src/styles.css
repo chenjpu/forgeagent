@@ -36,11 +36,31 @@ body {
   margin-top: 16px;
 }
 
+.skip-link {
+  position: fixed;
+  left: 12px;
+  top: -48px;
+  z-index: 1000;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #1677ff;
+  color: #fff;
+  transition: top 0.2s ease;
+}
+
+.skip-link:focus {
+  top: 12px;
+  color: #fff;
+}
+
 .app-shell {
   min-height: 100vh;
 }
 
 .app-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -48,30 +68,95 @@ body {
   gap: 12px;
 }
 
-.app-brand {
-  margin: 0 !important;
+.app-header-left {
+  min-width: 0;
+}
+
+.nav-toggle {
   color: #fff !important;
 }
 
+.nav-toggle:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 !important;
+  color: #fff !important;
+  white-space: nowrap;
+}
+
+.app-brand-icon {
+  color: #69b1ff;
+  font-size: 18px;
+}
+
+.app-brand-subtitle {
+  font-size: 16px;
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.app-sider {
+  border-inline-end: 1px solid #f0f0f0;
+}
+
 .app-content {
+  min-width: 0;
   padding: 20px 24px 40px;
+}
+
+.app-content:focus {
+  outline: none;
 }
 
 .page-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 16px;
   margin-bottom: 16px;
 }
 
+.page-header > div:first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
 .page-header h2 {
   margin: 0 0 4px;
+  line-height: 1.3;
 }
 
 .page-subtitle {
-  color: rgba(0, 0, 0, 0.55);
   margin: 0;
+  color: rgba(0, 0, 0, 0.65);
+  line-height: 1.5;
+}
+
+.page-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.auto-refresh {
+  flex-shrink: 0;
+}
+
+.auto-refresh-text {
+  display: inline-block;
+  min-width: 94px;
+  color: rgba(0, 0, 0, 0.65) !important;
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .page-center .ant-result {
@@ -83,16 +168,143 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f5f7fb;
+  background:
+    radial-gradient(circle at 15% 20%, rgba(22, 119, 255, 0.1), transparent 35%),
+    radial-gradient(circle at 85% 80%, rgba(82, 196, 26, 0.08), transparent 35%),
+    #f5f7fb;
   padding: 24px;
 }
 
 .login-card {
   width: 420px;
   max-width: 100%;
+  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.08);
+}
+
+.login-card .ant-card-body {
+  padding: 32px;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.login-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: #1677ff;
+  color: #fff;
+  font-size: 22px;
+}
+
+.login-description {
+  margin-bottom: 20px !important;
 }
 
 .ant-table-cell .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
+  white-space: nowrap;
+}
+
+.table-toolbar {
+  margin-bottom: 16px;
+}
+
+.table-toolbar .ant-input-affix-wrapper {
+  width: 280px;
+  max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  .app-header {
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .app-header-left {
+    gap: 4px !important;
+  }
+
+  .app-brand {
+    gap: 6px;
+    font-size: 17px !important;
+    line-height: 1.3;
+  }
+
+  .app-brand-icon {
+    font-size: 16px;
+  }
+
+  .app-content {
+    padding: 16px 12px 32px;
+  }
+
+  .page-header {
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .page-header > div:first-child {
+    flex-basis: 100%;
+  }
+
+  .page-header-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .page-header > .auto-refresh {
+    margin-left: auto;
+  }
+
+  .overview-stats .ant-card .ant-card-body {
+    padding: 14px 16px;
+  }
+
+  .overview-stats .ant-statistic-title {
+    font-size: 13px;
+  }
+
+  .app-content .ant-card .ant-card-body {
+    padding: 16px;
+  }
+
+  .login-card .ant-card-body {
+    padding: 24px 20px;
+  }
+}
+
+@media (max-width: 480px) {
+  .logout-button {
+    padding-inline: 8px;
+  }
+
+  .ant-modal {
+    max-width: calc(100vw - 16px) !important;
+    margin: 8px auto !important;
+  }
+
+  .ant-modal .ant-modal-content {
+    padding: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

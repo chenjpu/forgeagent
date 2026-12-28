@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
+import { AutoRefresh } from "../components/AutoRefresh";
 import type { UsageRecord } from "../gen/forgeagent/v1/usage_pb";
 import { usageClient } from "../lib/clients";
 import { POLL_MEDIUM_MS, pollQuery } from "../lib/polling";
@@ -55,6 +56,12 @@ export function UsagePage() {
           <h2>{t("usage.title")}</h2>
           <p className="page-subtitle">{t("usage.subtitle")}</p>
         </div>
+        <AutoRefresh
+          intervalMs={POLL_MEDIUM_MS}
+          updatedAt={usage.dataUpdatedAt}
+          loading={usage.isFetching}
+          onRefresh={() => usage.refetch()}
+        />
       </div>
       <Card>
         <Space wrap style={{ marginBottom: 16 }}>
@@ -126,7 +133,11 @@ export function UsagePage() {
                 <Table<UsageRecord>
                   rowKey={(r) => `${r.workerId}:${r.delivery}:${r.time}`}
                   size="small"
-                  pagination={{ pageSize: 20 }}
+                  pagination={{
+                    pageSize: 20,
+                    showSizeChanger: true,
+                    showTotal: (total) => t("common.totalItems", { total }),
+                  }}
                   dataSource={data.records}
                   scroll={{ x: 1100 }}
                   columns={[

@@ -1,14 +1,16 @@
-import { CheckCircleOutlined, DeleteOutlined, EditOutlined, LinkOutlined, PlusOutlined } from "@ant-design/icons";
-import { App, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Select, Space, Table, Tabs, Tag, Typography } from "antd";
+import { CheckCircleOutlined, DeleteOutlined, EditOutlined, LinkOutlined, PlusOutlined, SearchOutlined } from "@ant-design/icons";
+import { Alert, App, Button, Card, Checkbox, Collapse, Form, Grid, Input, InputNumber, Modal, Select, Space, Table, Tabs, Tag, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "@bufbuild/protobuf";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
+import { AutoRefresh } from "../components/AutoRefresh";
 import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { projectClient, webhookClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
+import { matchesQuery } from "../lib/filter";
 import { POLL_SLOW_MS, pollQuery } from "../lib/polling";
 import {
   DesignWorkflowConfigSchema,
@@ -70,10 +72,10 @@ interface ProjectFormValues {
   workflow_pr_skip_checks?: boolean;
   workflow_pr_cleanup?: boolean;
   workflow_pr_label_new_pr?: boolean;
-  workflow_pr_default_assignees?: string;
-  workflow_pr_default_reviewers?: string;
-  workflow_pr_high_risk_paths?: string;
-  workflow_pr_merge_commands?: string;
+  workflow_pr_default_assignees?: string[];
+  workflow_pr_default_reviewers?: string[];
+  workflow_pr_high_risk_paths?: string[];
+  workflow_pr_merge_commands?: string[];
   workflow_pr_prompt?: string;
   workflow_pr_post_merge_prompt?: string;
 }
@@ -83,6 +85,10 @@ function splitList(value?: string): string[] {
     .split(",")
     .map((v) => v.trim())
     .filter(Boolean);
+}
+
+function cleanList(values?: string[]): string[] {
+  return (values ?? []).map((v) => v.trim()).filter(Boolean);
 }
 
 function parsePrompts(value?: string): Record<string, string> {
@@ -134,6 +140,17 @@ const defaultProjectGuardrails = {
   cooldown: "10m",
 };
 
+// Recommended workflow defaults mirrored from settings.NormalizeWorkflowConfig.
+const defaultWorkflow = {
+  designInProgressLabel: "status/design-in-progress",
+  designReviewLabel: "status/needs-design-review",
+  designApprovedLabel: "status/design-approved",
+  prReviewLabel: "status/needs-human-review",
+  prMergeMethod: "squash",
+  prHighRiskPaths: ["internal/auth/", "internal/scope/", "migrations/", "internal/storage/", "internal/export/", "proto/"],
+  prMergeCommands: ["lgtm", "可合并", "可以合并", "/merge", "approve"],
+};
+
 function projectGuardrailsFromValues(values: ProjectFormValues) {
   if (!values.project_guardrails_enabled) return undefined;
   return {
@@ -155,8 +172,14 @@ export function ProjectsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [formTab, setFormTab] = useState("basic");
+  const [query, setQuery] = useState("");
   const formSteps = ["basic", "credentials", "tools", "guardrails", "triggers", "workflow"];
   const formStepIndex = Math.max(0, formSteps.indexOf(formTab));
+  const workflowEnabled = Form.useWatch("workflow_enabled", form);
+  const workflowPRAutoMerge = Form.useWatch("workflow_pr_auto_merge", form);
+  const workflowPRSkipChecks = Form.useWatch("workflow_pr_skip_checks", form);
+  const screens = Grid.useBreakpoint();
+  const modalTabPosition = screens.md ? "left" : "top";
   const me = useMe();
   const role = me.data?.user?.role ?? "viewer";
   const canAdmin = role === "owner" || role === "admin";
@@ -168,6 +191,27 @@ export function ProjectsPage() {
     queryFn: () => projectClient.listProjects({}),
     ...pollQuery(POLL_SLOW_MS),
   });
+  const projectRows = useMemo(() => projects.data?.projects ?? [], [projects.data?.projects]);
+  const filteredProjects = useMemo(
+    () =>
+      projectRows.filter((p) =>
+        matchesQuery(
+          query,
+          p.id,
+          p.name,
+          p.repo,
+          p.giteaUrl,
+          p.botUsername,
+          p.agent,
+          p.model,
+          ...(p.triggers?.mentionNames ?? []),
+          ...(p.triggers?.slashCommands ?? []),
+          ...(p.triggers?.labels ?? []),
+        ),
+      ),
+    [projectRows, query],
+  );
+  const hasFilters = Boolean(query.trim());
 
   const invalidate = async () => {
     await queryClient.invalidateQueries({ queryKey: ["projects"] });
@@ -282,22 +326,25 @@ export function ProjectsPage() {
       reply_without_mention: p?.triggers?.replyWithoutMention ?? false,
       workflow_enabled: p?.workflow?.enabled ?? false,
       workflow_participants_only: p?.workflow?.participantsOnly ?? false,
-      workflow_design_in_progress_label: p?.workflow?.design?.inProgressLabel ?? "",
-      workflow_design_review_label: p?.workflow?.design?.reviewLabel ?? "",
-      workflow_design_approved_label: p?.workflow?.design?.approvedLabel ?? "",
+      workflow_design_in_progress_label:
+        p?.workflow?.design?.inProgressLabel || defaultWorkflow.designInProgressLabel,
+      workflow_design_review_label: p?.workflow?.design?.reviewLabel || defaultWorkflow.designReviewLabel,
+      workflow_design_approved_label: p?.workflow?.design?.approvedLabel || defaultWorkflow.designApprovedLabel,
       workflow_design_placeholder: p?.workflow?.design?.placeholderText ?? "",
       workflow_design_prompt: p?.workflow?.design?.prompt ?? "",
       workflow_design_review_prompt: p?.workflow?.design?.reviewPrompt ?? "",
-      workflow_pr_review_label: p?.workflow?.pr?.reviewLabel ?? "",
+      workflow_pr_review_label: p?.workflow?.pr?.reviewLabel || defaultWorkflow.prReviewLabel,
       workflow_pr_auto_merge: p?.workflow?.pr?.autoMerge ?? false,
-      workflow_pr_merge_method: p?.workflow?.pr?.mergeMethod || "squash",
+      workflow_pr_merge_method: p?.workflow?.pr?.mergeMethod || defaultWorkflow.prMergeMethod,
       workflow_pr_skip_checks: p?.workflow?.pr?.skipChecks ?? false,
       workflow_pr_cleanup: p?.workflow?.pr?.cleanup ?? false,
       workflow_pr_label_new_pr: p?.workflow?.pr?.labelNewPr ?? false,
-      workflow_pr_default_assignees: (p?.workflow?.pr?.defaultAssignees ?? []).join(", "),
-      workflow_pr_default_reviewers: (p?.workflow?.pr?.defaultReviewers ?? []).join(", "),
-      workflow_pr_high_risk_paths: (p?.workflow?.pr?.highRiskPaths ?? []).join(", "),
-      workflow_pr_merge_commands: (p?.workflow?.pr?.mergeCommands ?? []).join(", "),
+      workflow_pr_default_assignees: p?.workflow?.pr?.defaultAssignees ?? [],
+      workflow_pr_default_reviewers: p?.workflow?.pr?.defaultReviewers ?? [],
+      workflow_pr_high_risk_paths:
+        p?.workflow?.pr?.highRiskPaths?.length ? [...p.workflow.pr.highRiskPaths] : [...defaultWorkflow.prHighRiskPaths],
+      workflow_pr_merge_commands:
+        p?.workflow?.pr?.mergeCommands?.length ? [...p.workflow.pr.mergeCommands] : [...defaultWorkflow.prMergeCommands],
       workflow_pr_prompt: p?.workflow?.pr?.prompt ?? "",
       workflow_pr_post_merge_prompt: p?.workflow?.pr?.postMergePrompt ?? "",
     });
@@ -415,10 +462,10 @@ export function ProjectsPage() {
               skipChecks: Boolean(values.workflow_pr_skip_checks),
               cleanup: Boolean(values.workflow_pr_cleanup),
               labelNewPr: Boolean(values.workflow_pr_label_new_pr),
-              defaultAssignees: splitList(values.workflow_pr_default_assignees),
-              defaultReviewers: splitList(values.workflow_pr_default_reviewers),
-              highRiskPaths: splitList(values.workflow_pr_high_risk_paths),
-              mergeCommands: splitList(values.workflow_pr_merge_commands),
+              defaultAssignees: cleanList(values.workflow_pr_default_assignees),
+              defaultReviewers: cleanList(values.workflow_pr_default_reviewers),
+              highRiskPaths: cleanList(values.workflow_pr_high_risk_paths),
+              mergeCommands: cleanList(values.workflow_pr_merge_commands),
               prompt: (values.workflow_pr_prompt ?? "").trim(),
               postMergePrompt: (values.workflow_pr_post_merge_prompt ?? "").trim(),
             }),
@@ -449,26 +496,57 @@ export function ProjectsPage() {
           <h2>{t("projects.title")}</h2>
           <p className="page-subtitle">{t("projects.subtitle")}</p>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} disabled={!canAdmin} onClick={openCreate}>
-          {t("projects.newProject")}
-        </Button>
+        <Space align="center" size={12} className="page-header-actions">
+          <AutoRefresh
+            intervalMs={POLL_SLOW_MS}
+            updatedAt={projects.dataUpdatedAt}
+            loading={projects.isFetching}
+            onRefresh={() => projects.refetch()}
+          />
+          <Button type="primary" icon={<PlusOutlined />} disabled={!canAdmin} onClick={openCreate}>
+            {t("projects.newProject")}
+          </Button>
+        </Space>
       </div>
 
       <Card>
         <AsyncView
           query={projects}
           isEmpty={(d) => d.projects.length === 0}
-          emptyTitle={t("common.empty")}
+          emptyTitle={t("projects.emptyTitle")}
+          emptyDescription={t("projects.emptyHint")}
+          emptyAction={
+            <Button type="primary" icon={<PlusOutlined />} disabled={!canAdmin} onClick={openCreate}>
+              {t("projects.newProject")}
+            </Button>
+          }
           onRetry={() => void projects.refetch()}
           retrying={projects.isFetching}
         >
-          {(data) => (
-            <Table<Project>
-              rowKey="id"
-              size="middle"
-              pagination={false}
-              dataSource={data.projects}
-              scroll={{ x: 1200 }}
+          {() => (
+            <>
+              <Space wrap className="table-toolbar" size={12}>
+                <Input
+                  allowClear
+                  prefix={<SearchOutlined />}
+                  placeholder={t("projects.searchPlaceholder")}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <Button onClick={() => setQuery("")} disabled={!hasFilters}>
+                  {t("common.clearFilters")}
+                </Button>
+                <Typography.Text type="secondary">
+                  {t("common.totalItems", { total: filteredProjects.length })}
+                </Typography.Text>
+              </Space>
+              <Table<Project>
+                rowKey="id"
+                size="middle"
+                pagination={false}
+                locale={{ emptyText: hasFilters ? t("projects.emptyFiltered") : t("common.empty") }}
+                dataSource={filteredProjects}
+                scroll={{ x: 1200 }}
               columns={[
                 {
                   title: t("projects.project"),
@@ -580,8 +658,9 @@ export function ProjectsPage() {
                     </Space>
                   ),
                 },
-              ]}
-            />
+                ]}
+              />
+            </>
           )}
         </AsyncView>
       </Card>
@@ -614,7 +693,7 @@ export function ProjectsPage() {
       >
         <Form form={form} layout="vertical" requiredMark={false}>
           <Tabs
-            tabPosition="left"
+            tabPosition={modalTabPosition}
             activeKey={formTab}
             onChange={setFormTab}
             items={[
@@ -812,77 +891,175 @@ export function ProjectsPage() {
                     <Form.Item name="workflow_enabled" valuePropName="checked" extra={t("projects.workflowHint")}>
                       <Checkbox>{t("projects.workflowEnabled")}</Checkbox>
                     </Form.Item>
-                    <Form.Item name="workflow_participants_only" valuePropName="checked">
-                      <Checkbox>{t("projects.workflowParticipantsOnly")}</Checkbox>
-                    </Form.Item>
-                    <Typography.Paragraph strong>{t("projects.workflowDesignTitle")}</Typography.Paragraph>
-                    <Space wrap size={16} align="start">
-                      <Form.Item label={t("projects.workflowDesignInProgress")} name="workflow_design_in_progress_label" style={{ width: 260 }}>
-                        <Input placeholder="status/design-in-progress" />
-                      </Form.Item>
-                      <Form.Item label={t("projects.workflowDesignReview")} name="workflow_design_review_label" style={{ width: 260 }}>
-                        <Input placeholder="status/needs-design-review" />
-                      </Form.Item>
-                      <Form.Item label={t("projects.workflowDesignApproved")} name="workflow_design_approved_label" style={{ width: 260 }}>
-                        <Input placeholder="status/design-approved" />
-                      </Form.Item>
-                    </Space>
-                    <Form.Item label={t("projects.workflowDesignPlaceholder")} name="workflow_design_placeholder">
-                      <Input placeholder={t("projects.workflowDesignPlaceholderHint")} />
-                    </Form.Item>
-                    <Form.Item label={t("projects.workflowDesignPrompt")} name="workflow_design_prompt">
-                      <Input.TextArea rows={2} />
-                    </Form.Item>
-                    <Form.Item label={t("projects.workflowDesignReviewPrompt")} name="workflow_design_review_prompt">
-                      <Input.TextArea rows={2} />
-                    </Form.Item>
-                    <Typography.Paragraph strong>{t("projects.workflowPRTitle")}</Typography.Paragraph>
-                    <Space wrap size={16} align="start">
-                      <Form.Item label={t("projects.workflowPRReviewLabel")} name="workflow_pr_review_label" style={{ width: 260 }}>
-                        <Input placeholder="status/needs-human-review" />
-                      </Form.Item>
-                      <Form.Item label={t("projects.workflowPRMergeMethod")} name="workflow_pr_merge_method" style={{ width: 180 }}>
-                        <Select
-                          options={[
-                            { value: "squash", label: "squash" },
-                            { value: "merge", label: "merge" },
-                            { value: "rebase", label: "rebase" },
+                    {workflowEnabled ? (
+                      <>
+                        <Form.Item name="workflow_participants_only" valuePropName="checked">
+                          <Checkbox>{t("projects.workflowParticipantsOnly")}</Checkbox>
+                        </Form.Item>
+                        <Tabs
+                          size="small"
+                          items={[
+                            {
+                              key: "design",
+                              label: t("projects.workflowDesignTab"),
+                              forceRender: true,
+                              children: (
+                                <>
+                                  <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+                                    {t("projects.workflowDesignHint")}
+                                  </Typography.Paragraph>
+                                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 16 }}>
+                                    <Form.Item label={t("projects.workflowDesignInProgress")} name="workflow_design_in_progress_label">
+                                      <Input placeholder="status/design-in-progress" />
+                                    </Form.Item>
+                                    <Form.Item label={t("projects.workflowDesignReview")} name="workflow_design_review_label">
+                                      <Input placeholder="status/needs-design-review" />
+                                    </Form.Item>
+                                    <Form.Item label={t("projects.workflowDesignApproved")} name="workflow_design_approved_label">
+                                      <Input placeholder="status/design-approved" />
+                                    </Form.Item>
+                                  </div>
+                                  <Form.Item label={t("projects.workflowDesignPlaceholder")} name="workflow_design_placeholder">
+                                    <Input placeholder={t("projects.workflowDesignPlaceholderHint")} />
+                                  </Form.Item>
+                                  <Collapse
+                                    items={[
+                                      {
+                                        key: "design-prompts",
+                                        label: t("projects.workflowAdvanced"),
+                                        forceRender: true,
+                                        children: (
+                                          <>
+                                            <Form.Item label={t("projects.workflowDesignPrompt")} name="workflow_design_prompt">
+                                              <Input.TextArea rows={2} />
+                                            </Form.Item>
+                                            <Form.Item label={t("projects.workflowDesignReviewPrompt")} name="workflow_design_review_prompt">
+                                              <Input.TextArea rows={2} />
+                                            </Form.Item>
+                                          </>
+                                        ),
+                                      },
+                                    ]}
+                                  />
+                                </>
+                              ),
+                            },
+                            {
+                              key: "pr",
+                              label: t("projects.workflowPRTab"),
+                              forceRender: true,
+                              children: (
+                                <>
+                                  <Alert
+                                    type="info"
+                                    showIcon
+                                    style={{ marginBottom: 16 }}
+                                    message={
+                                      workflowPRAutoMerge
+                                        ? t("projects.workflowPRAutoMergeOnHint")
+                                        : t("projects.workflowPRAutoMergeOffHint")
+                                    }
+                                  />
+                                  {workflowPRSkipChecks ? (
+                                    <Alert
+                                      type="warning"
+                                      showIcon
+                                      style={{ marginBottom: 16 }}
+                                      message={t("projects.workflowPRSkipChecksHint")}
+                                    />
+                                  ) : null}
+                                  <Card size="small" title={t("projects.workflowPRStrategyTitle")} style={{ marginBottom: 16 }}>
+                                    <Space wrap size={16} align="start">
+                                      <Form.Item label={t("projects.workflowPRReviewLabel")} name="workflow_pr_review_label" style={{ width: 260 }}>
+                                        <Input placeholder="status/needs-human-review" />
+                                      </Form.Item>
+                                      <Form.Item label={t("projects.workflowPRMergeMethod")} name="workflow_pr_merge_method" style={{ width: 180 }}>
+                                        <Select
+                                          options={[
+                                            { value: "squash", label: "squash" },
+                                            { value: "merge", label: "merge" },
+                                            { value: "rebase", label: "rebase" },
+                                          ]}
+                                        />
+                                      </Form.Item>
+                                    </Space>
+                                    <Space wrap size={16}>
+                                      <Form.Item name="workflow_pr_auto_merge" valuePropName="checked" style={{ marginBottom: 0 }}>
+                                        <Checkbox>{t("projects.workflowPRAutoMerge")}</Checkbox>
+                                      </Form.Item>
+                                      <Form.Item name="workflow_pr_cleanup" valuePropName="checked" style={{ marginBottom: 0 }}>
+                                        <Checkbox>{t("projects.workflowPRCleanup")}</Checkbox>
+                                      </Form.Item>
+                                      <Form.Item name="workflow_pr_label_new_pr" valuePropName="checked" style={{ marginBottom: 0 }}>
+                                        <Checkbox>{t("projects.workflowPRLabelNewPR")}</Checkbox>
+                                      </Form.Item>
+                                    </Space>
+                                    <Form.Item name="workflow_pr_skip_checks" valuePropName="checked" style={{ marginTop: 12, marginBottom: 0 }}>
+                                      <Checkbox>{t("projects.workflowPRSkipChecks")}</Checkbox>
+                                    </Form.Item>
+                                  </Card>
+                                  <Card size="small" title={t("projects.workflowPRReviewersTitle")} style={{ marginBottom: 16 }}>
+                                    <Form.Item label={t("projects.workflowPRDefaultAssignees")} name="workflow_pr_default_assignees" extra={t("projects.workflowPRListHint")}>
+                                      <Select
+                                        mode="tags"
+                                        tokenSeparators={[",", "，"]}
+                                        placeholder={t("projects.workflowPRDefaultAssigneesPlaceholder")}
+                                        style={{ width: "100%" }}
+                                      />
+                                    </Form.Item>
+                                    <Form.Item label={t("projects.workflowPRDefaultReviewers")} name="workflow_pr_default_reviewers" style={{ marginBottom: 0 }}>
+                                      <Select
+                                        mode="tags"
+                                        tokenSeparators={[",", "，"]}
+                                        placeholder={t("projects.workflowPRDefaultReviewersPlaceholder")}
+                                        style={{ width: "100%" }}
+                                      />
+                                    </Form.Item>
+                                  </Card>
+                                  <Card size="small" title={t("projects.workflowPRGuardTitle")} style={{ marginBottom: 16 }}>
+                                    <Form.Item label={t("projects.workflowPRHighRiskPaths")} name="workflow_pr_high_risk_paths" extra={t("projects.workflowPRTagsHint")}>
+                                      <Select
+                                        mode="tags"
+                                        tokenSeparators={[",", "，"]}
+                                        placeholder={t("projects.workflowPRHighRiskPathsPlaceholder")}
+                                        style={{ width: "100%" }}
+                                      />
+                                    </Form.Item>
+                                    <Form.Item label={t("projects.workflowPRMergeCommands")} name="workflow_pr_merge_commands" style={{ marginBottom: 0 }}>
+                                      <Select
+                                        mode="tags"
+                                        tokenSeparators={[",", "，"]}
+                                        placeholder={t("projects.workflowPRMergeCommandsPlaceholder")}
+                                        style={{ width: "100%" }}
+                                      />
+                                    </Form.Item>
+                                  </Card>
+                                  <Collapse
+                                    items={[
+                                      {
+                                        key: "pr-prompts",
+                                        label: t("projects.workflowAdvanced"),
+                                        forceRender: true,
+                                        children: (
+                                          <>
+                                            <Form.Item label={t("projects.workflowPRPrompt")} name="workflow_pr_prompt">
+                                              <Input.TextArea rows={2} />
+                                            </Form.Item>
+                                            <Form.Item label={t("projects.workflowPRPostMergePrompt")} name="workflow_pr_post_merge_prompt">
+                                              <Input.TextArea rows={2} />
+                                            </Form.Item>
+                                          </>
+                                        ),
+                                      },
+                                    ]}
+                                  />
+                                </>
+                              ),
+                            },
                           ]}
                         />
-                      </Form.Item>
-                    </Space>
-                    <Space wrap size={16}>
-                      <Form.Item name="workflow_pr_auto_merge" valuePropName="checked" style={{ marginBottom: 0 }}>
-                        <Checkbox>{t("projects.workflowPRAutoMerge")}</Checkbox>
-                      </Form.Item>
-                      <Form.Item name="workflow_pr_skip_checks" valuePropName="checked" style={{ marginBottom: 0 }}>
-                        <Checkbox>{t("projects.workflowPRSkipChecks")}</Checkbox>
-                      </Form.Item>
-                      <Form.Item name="workflow_pr_cleanup" valuePropName="checked" style={{ marginBottom: 0 }}>
-                        <Checkbox>{t("projects.workflowPRCleanup")}</Checkbox>
-                      </Form.Item>
-                      <Form.Item name="workflow_pr_label_new_pr" valuePropName="checked" style={{ marginBottom: 0 }}>
-                        <Checkbox>{t("projects.workflowPRLabelNewPR")}</Checkbox>
-                      </Form.Item>
-                    </Space>
-                    <Form.Item label={t("projects.workflowPRDefaultAssignees")} name="workflow_pr_default_assignees">
-                      <Input placeholder="alice, bob" />
-                    </Form.Item>
-                    <Form.Item label={t("projects.workflowPRDefaultReviewers")} name="workflow_pr_default_reviewers">
-                      <Input placeholder="alice, bob" />
-                    </Form.Item>
-                    <Form.Item label={t("projects.workflowPRHighRiskPaths")} name="workflow_pr_high_risk_paths">
-                      <Input placeholder="internal/auth/, migrations/, proto/" />
-                    </Form.Item>
-                    <Form.Item label={t("projects.workflowPRMergeCommands")} name="workflow_pr_merge_commands">
-                      <Input placeholder="lgtm, 可合并, /merge" />
-                    </Form.Item>
-                    <Form.Item label={t("projects.workflowPRPrompt")} name="workflow_pr_prompt">
-                      <Input.TextArea rows={2} />
-                    </Form.Item>
-                    <Form.Item label={t("projects.workflowPRPostMergePrompt")} name="workflow_pr_post_merge_prompt">
-                      <Input.TextArea rows={2} />
-                    </Form.Item>
+                      </>
+                    ) : null}
                   </>
                 ),
               },
