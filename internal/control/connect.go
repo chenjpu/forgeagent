@@ -101,6 +101,72 @@ func settingsTriggersFromProto(t *v1.Triggers) settings.Triggers {
 	return out
 }
 
+func protoWorkflowFromSettings(w *settings.WorkflowConfig) *v1.WorkflowConfig {
+	if w == nil {
+		return nil
+	}
+	out := &v1.WorkflowConfig{Enabled: w.Enabled, ParticipantsOnly: w.ParticipantsOnly}
+	if w.Design != nil {
+		out.Design = &v1.DesignWorkflowConfig{
+			InProgressLabel: w.Design.InProgressLabel,
+			ReviewLabel:     w.Design.ReviewLabel,
+			ApprovedLabel:   w.Design.ApprovedLabel,
+			PlaceholderText: w.Design.PlaceholderText,
+			Prompt:          w.Design.Prompt,
+			ReviewPrompt:    w.Design.ReviewPrompt,
+		}
+	}
+	if w.PR != nil {
+		out.Pr = &v1.PRWorkflowConfig{
+			ReviewLabel:      w.PR.ReviewLabel,
+			AutoMerge:        w.PR.AutoMerge,
+			MergeMethod:      w.PR.MergeMethod,
+			SkipChecks:       w.PR.SkipChecks,
+			Cleanup:          w.PR.Cleanup,
+			LabelNewPr:       w.PR.LabelNewPR,
+			DefaultAssignees: append([]string(nil), w.PR.DefaultAssignees...),
+			DefaultReviewers: append([]string(nil), w.PR.DefaultReviewers...),
+			HighRiskPaths:    append([]string(nil), w.PR.HighRiskPaths...),
+			MergeCommands:    append([]string(nil), w.PR.MergeCommands...),
+			Prompt:           w.PR.Prompt,
+		}
+	}
+	return out
+}
+
+func settingsWorkflowFromProto(w *v1.WorkflowConfig) *settings.WorkflowConfig {
+	if w == nil {
+		return nil
+	}
+	out := &settings.WorkflowConfig{Enabled: w.GetEnabled(), ParticipantsOnly: w.GetParticipantsOnly()}
+	if d := w.GetDesign(); d != nil {
+		out.Design = &settings.DesignWorkflowConfig{
+			InProgressLabel: d.GetInProgressLabel(),
+			ReviewLabel:     d.GetReviewLabel(),
+			ApprovedLabel:   d.GetApprovedLabel(),
+			PlaceholderText: d.GetPlaceholderText(),
+			Prompt:          d.GetPrompt(),
+			ReviewPrompt:    d.GetReviewPrompt(),
+		}
+	}
+	if p := w.GetPr(); p != nil {
+		out.PR = &settings.PRWorkflowConfig{
+			ReviewLabel:      p.GetReviewLabel(),
+			AutoMerge:        p.GetAutoMerge(),
+			MergeMethod:      p.GetMergeMethod(),
+			SkipChecks:       p.GetSkipChecks(),
+			Cleanup:          p.GetCleanup(),
+			LabelNewPR:       p.GetLabelNewPr(),
+			DefaultAssignees: append([]string(nil), p.GetDefaultAssignees()...),
+			DefaultReviewers: append([]string(nil), p.GetDefaultReviewers()...),
+			HighRiskPaths:    append([]string(nil), p.GetHighRiskPaths()...),
+			MergeCommands:    append([]string(nil), p.GetMergeCommands()...),
+			Prompt:           p.GetPrompt(),
+		}
+	}
+	return out
+}
+
 // protoProjectView returns a secret-free project view for API responses.
 func protoProjectView(p settings.Project) *v1.Project {
 	out := &v1.Project{
@@ -122,6 +188,7 @@ func protoProjectView(p settings.Project) *v1.Project {
 			BranchPrefix: p.Publish.BranchPrefix,
 		},
 		Triggers:         protoTriggersFromSettings(p.Triggers),
+		Workflow:         protoWorkflowFromSettings(p.Workflow),
 		TokenSet:         p.Token != "",
 		BotTokenSet:      p.BotToken != "",
 		WebhookSecretSet: p.WebhookSecret != "",
@@ -158,6 +225,7 @@ func settingsProjectFromProto(in *v1.Project) settings.Project {
 			BranchPrefix: in.GetPublish().GetBranchPrefix(),
 		},
 		Triggers: settingsTriggersFromProto(in.GetTriggers()),
+		Workflow: settingsWorkflowFromProto(in.GetWorkflow()),
 	}
 	for _, r := range in.GetPermissions() {
 		out.Permissions = append(out.Permissions, settings.PermissionRule{Action: r.GetAction(), Resource: r.GetResource(), Effect: r.GetEffect()})

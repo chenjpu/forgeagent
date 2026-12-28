@@ -1,0 +1,1013 @@
+package worker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/chenjpu/forgeagent/internal/event"
+	"github.com/chenjpu/forgeagent/internal/gitea"
+	"github.com/chenjpu/forgeagent/internal/settings"
+	"github.com/chenjpu/forgeagent/internal/state"
+)
+
+const implementationInProgressLabel = "status/in-progress"
+
+type workflowDecision struct {
+	Handled      bool
+	Triggered    bool
+	Action       string // design_start / design_review / pr_repair
+	Round        int
+	Instructions []string
+	NewComments  []gitea.Comment
+	MaxCommentID int64
+
+	PreLabelsAdd     []string
+	PreLabelsRemove  []string
+	PostLabelsAdd    []string
+	PostLabelsRemove []string
+	Placeholder      bool
+	EditPlaceholder  bool
+
+	// PR feedback cursor updates persisted after a successful turn.
+	LastReviewID        int64
+	LastReviewCommentID int64
+}
+
+func workflowEnabled(p *ProjectConfig) bool {
+	return p != nil && p.Workflow != nil && p.Workflow.Enabled
+}
+
+func mergedLabels(issue *gitea.Issue, pr *gitea.PullRequest) []gitea.Label {
+	var out []gitea.Label
+	seen := map[string]bool{}
+	add := func(ls []gitea.Label) {
+		for _, l := range ls {
+			key := strings.ToLower(strings.TrimSpace(l.Name))
+			if key == "" || seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, l)
+		}
+	}
+	if issue != nil {
+		add(issue.Labels)
+	}
+	if pr != nil {
+		add(pr.Labels)
+	}
+	return out
+}
+
+func hasLabel(labels []gitea.Label, name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	for _, l := range labels {
+		if strings.EqualFold(strings.TrimSpace(l.Name), name) {
+			return true
+		}
+	}
+	return false
+}
+
+func labelNames(labels []gitea.Label) string {
+	if len(labels) == 0 {
+		return "(none)"
+	}
+	names := make([]string, 0, len(labels))
+	for _, l := range labels {
+		names = append(names, strings.TrimSpace(l.Name))
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
+}
+
+func assigneeNames(issue *gitea.Issue, pr *gitea.PullRequest) string {
+	var names []string
+	seen := map[string]bool{}
+	add := func(users []gitea.User) {
+		for _, u := range users {
+			login := strings.TrimSpace(u.Login)
+			if login == "" || seen[strings.ToLower(login)] {
+				continue
+			}
+			seen[strings.ToLower(login)] = true
+			names = append(names, login)
+		}
+	}
+	if issue != nil {
+		add(issue.Assignees)
+	}
+	if pr != nil {
+		add(pr.Assignees)
+	}
+	if len(names) == 0 {
+		return "(none)"
+	}
+	return strings.Join(names, ", ")
+}
+
+func maxCommentID(comments []gitea.Comment) int64 {
+	var max int64
+	for _, c := range comments {
+		if c.ID > max {
+			max = c.ID
+		}
+	}
+	return max
+}
+
+// isWorkflowParticipant verifies the actor is a human project participant.
+// Issue/PR authors, assignees and requested reviewers are participants;
+// collaborators with write/admin/owner permission are also accepted.
+func (s *Supervisor) isWorkflowParticipant(ctx context.Context, gc *gitea.Client, project *ProjectConfig, actor string, issue *gitea.Issue, pr *gitea.PullRequest) (bool, error) {
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		return false, nil
+	}
+	if strings.EqualFold(actor, project.BotUsername) {
+		return false, nil
+	}
+	if strings.EqualFold(actor, "reconcile") {
+		return true, nil
+	}
+	if issue != nil && strings.EqualFold(strings.TrimSpace(issue.User.Login), actor) {
+		return true, nil
+	}
+	if pr != nil {
+		if strings.EqualFold(strings.TrimSpace(pr.User.Login), actor) {
+			return true, nil
+		}
+		for _, u := range pr.RequestedReviewers {
+			if strings.EqualFold(strings.TrimSpace(u.Login), actor) {
+				return true, nil
+			}
+		}
+	}
+	if issue != nil {
+		for _, u := range issue.Assignees {
+			if strings.EqualFold(strings.TrimSpace(u.Login), actor) {
+				return true, nil
+			}
+		}
+	}
+	if pr != nil {
+		for _, u := range pr.Assignees {
+			if strings.EqualFold(strings.TrimSpace(u.Login), actor) {
+				return true, nil
+			}
+		}
+	}
+	if project.Workflow == nil || !project.Workflow.ParticipantsOnly {
+		return true, nil
+	}
+	perm, err := gc.CollaboratorPermission(ctx, actor)
+	if err != nil {
+		return false, err
+	}
+	switch strings.ToLower(strings.TrimSpace(perm)) {
+	case "owner", "admin", "write", "push":
+		return true, nil
+	default:
+		return false, nil
+	}
+}
+
+func (s *Supervisor) evaluateWorkflow(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData, rec *stateResource) (*workflowDecision, error) {
+	if !workflowEnabled(project) {
+		return nil, nil
+	}
+	allowed, err := s.isWorkflowParticipant(ctx, gc, project, b.Actor, res.issue, res.pr)
+	if err != nil {
+		return nil, err
+	}
+	if !allowed {
+		s.logf("worker: workflow ignored non-participant key=%s actor=%s kind=%s action=%s", b.Key(), b.Actor, b.Kind, b.Action)
+		// Advance only the conversation cursor for ignored human comments so
+		// they are not re-evaluated as actionable later.
+		if b.Domain == event.DomainIssue {
+			if max := maxCommentID(res.comments); max > rec.LastCommentID {
+				rec.LastCommentID = max
+			}
+		}
+		return &workflowDecision{Handled: true, Triggered: false, MaxCommentID: maxCommentID(res.comments)}, nil
+	}
+	if b.Domain == event.DomainPR {
+		return s.evaluatePRWorkflow(ctx, gc, project, b, res, rec)
+	}
+	return s.evaluateDesignWorkflow(ctx, gc, project, b, res, rec)
+}
+
+func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData, rec *stateResource) (*workflowDecision, error) {
+	cfg := project.Workflow.Design
+	maxID := maxCommentID(res.comments)
+	dec := &workflowDecision{Handled: true, MaxCommentID: maxID}
+	if cfg == nil {
+		return dec, nil
+	}
+	labels := mergedLabels(res.issue, nil)
+	issue := res.issue
+	approved := hasLabel(labels, cfg.ApprovedLabel)
+	review := hasLabel(labels, cfg.ReviewLabel)
+	inProgress := hasLabel(labels, cfg.InProgressLabel)
+	implLocked := len(issue.Assignees) > 0 || hasLabel(labels, implementationInProgressLabel)
+
+	if issue.State != "" && !strings.EqualFold(issue.State, "open") {
+		return dec, nil
+	}
+	// Approved (or implementation-locked) issues are outside the design loop.
+	if approved || (implLocked && !inProgress && !review) {
+		if maxID > rec.LastCommentID {
+			rec.LastCommentID = maxID
+		}
+		rec.DesignPhase = "approved"
+		return dec, nil
+	}
+	if inProgress && !review {
+		// Another design/revision turn is currently active or stalled; do not
+		// start a duplicate design.
+		return dec, nil
+	}
+
+	newHuman := make([]gitea.Comment, 0)
+	for _, c := range res.comments {
+		if c.ID <= rec.LastCommentID || isBotComment(c, project.BotUsername) {
+			continue
+		}
+		newHuman = append(newHuman, c)
+	}
+	mentionTriggered := false
+	for _, c := range newHuman {
+		for _, name := range append(append([]string(nil), project.Triggers.MentionNames...), mentionName(project.BotUsername)) {
+			if containsMention(c.Body, name) {
+				mentionTriggered = true
+			}
+		}
+		for _, cmd := range project.Triggers.SlashCommands {
+			if containsSlashCommand(c.Body, cmd) {
+				mentionTriggered = true
+			}
+		}
+	}
+	labelTriggered := b.Kind == "label" && b.Action != "label_cleared" && hasTriggerLabel(project, labels)
+
+	if !review {
+		if !mentionTriggered && !labelTriggered {
+			if maxID > rec.LastCommentID {
+				rec.LastCommentID = maxID
+			}
+			return dec, nil
+		}
+		round := rec.DesignRound + 1
+		if round <= 0 {
+			round = 1
+		}
+		dec.Triggered = true
+		dec.Action = "design_start"
+		dec.Round = round
+		dec.Placeholder = true
+		dec.EditPlaceholder = true
+		dec.NewComments = newHuman
+		dec.PreLabelsAdd = []string{cfg.InProgressLabel}
+		dec.PostLabelsAdd = []string{cfg.ReviewLabel}
+		dec.PostLabelsRemove = []string{cfg.InProgressLabel}
+		dec.Instructions = designInstructions(project, cfg, cfg.Prompt, round, labels, assigneeNames(issue, nil), newHuman, nil)
+		return dec, nil
+	}
+
+	// needs-design-review: participant review comments trigger a new revision round.
+	if len(newHuman) == 0 {
+		if b.Kind == "label" && b.Action != "label_cleared" && hasTriggerLabel(project, labels) {
+			// explicit label re-trigger while waiting for review is ignored
+		}
+		return dec, nil
+	}
+	round := rec.DesignRound + 1
+	if round <= 0 {
+		round = 1
+	}
+	prompt := strings.TrimSpace(cfg.ReviewPrompt)
+	if prompt == "" {
+		prompt = cfg.Prompt
+	}
+	dec.Triggered = true
+	dec.Action = "design_review"
+	dec.Round = round
+	dec.Placeholder = true
+	dec.EditPlaceholder = true
+	dec.NewComments = newHuman
+	dec.PreLabelsRemove = []string{cfg.ReviewLabel}
+	dec.PreLabelsAdd = []string{cfg.InProgressLabel}
+	dec.PostLabelsAdd = []string{cfg.ReviewLabel}
+	dec.PostLabelsRemove = []string{cfg.InProgressLabel}
+	dec.Instructions = designInstructions(project, cfg, prompt, round, labels, assigneeNames(issue, nil), newHuman, nil)
+	return dec, nil
+}
+
+type stateResource = state.ResourceState
+
+func mentionName(botUsername string) string {
+	bot := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(botUsername)), "@")
+	if bot == "" {
+		return ""
+	}
+	return "@" + bot
+}
+
+func hasTriggerLabel(project *ProjectConfig, labels []gitea.Label) bool {
+	if len(project.Triggers.Labels) == 0 {
+		return false
+	}
+	for _, want := range project.Triggers.Labels {
+		if hasLabel(labels, want) {
+			return true
+		}
+	}
+	return false
+}
+
+func designInstructions(project *ProjectConfig, cfg *settings.DesignWorkflowConfig, prompt string, round int, labels []gitea.Label, assignees string, newComments []gitea.Comment, extra []string) []string {
+	var out []string
+	out = append(out, fmt.Sprintf("Workflow: Issue design round r%d. Output the design comment text only; the worker edits the placeholder comment in place.", round))
+	out = append(out, fmt.Sprintf("Current Issue labels: %s. Assignees: %s.", labelNames(labels), assignees))
+	if strings.TrimSpace(prompt) != "" {
+		out = append(out, prompt)
+	} else {
+		out = append(out, "Follow repository AGENTS.md and docs/process/forgeagent-review.md: read decisions/roadmap, satisfy workflow §3.2 length/sections, list open questions, and ask for human status/design-approved confirmation. Do not claim the Issue, set assignee/status/in-progress, or add status/design-approved.")
+	}
+	if len(newComments) > 0 {
+		out = append(out, "Address each new review comment explicitly in the design / revision summary, referencing its comment ID when useful.")
+	}
+	out = append(out, extra...)
+	return out
+}
+
+func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData, rec *stateResource) (*workflowDecision, error) {
+	cfg := project.Workflow.PR
+	labels := mergedLabels(res.issue, res.pr)
+	maxID := maxCommentID(res.comments)
+	dec := &workflowDecision{Handled: true, MaxCommentID: maxID}
+	if cfg == nil || res.pr == nil {
+		return dec, nil
+	}
+	pr := res.pr
+	pr.Merged = pr.Merged || pr.MergedAt != nil
+	if pr.Merged || strings.EqualFold(pr.State, "closed") {
+		return dec, nil
+	}
+	reviews, err := gc.ListPullReviews(ctx, b.Number)
+	if err != nil {
+		return nil, fmt.Errorf("list pull reviews: %w", err)
+	}
+	var reviewComments []gitea.ReviewComment
+	for _, rv := range reviews {
+		cs, err := gc.ListPullReviewComments(ctx, b.Number, rv.ID)
+		if err != nil {
+			return nil, fmt.Errorf("list review comments review=%d: %w", rv.ID, err)
+		}
+		reviewComments = append(reviewComments, cs...)
+	}
+	state := strings.ToLower(strings.TrimSpace(pr.State))
+	if state == "" {
+		state = "open"
+	}
+
+	// Snapshot designated reviewers from requested_reviewers (or configured
+	// defaults) the first time the PR enters the workflow.
+	reviewers := append([]string(nil), rec.Reviewers...)
+	if len(reviewers) == 0 {
+		for _, u := range pr.RequestedReviewers {
+			if login := strings.TrimSpace(u.Login); login != "" {
+				reviewers = append(reviewers, login)
+			}
+		}
+		if len(reviewers) == 0 && len(cfg.DefaultReviewers) > 0 {
+			reviewers = append(reviewers, cfg.DefaultReviewers...)
+		}
+		reviewers = uniqueStrings(reviewers)
+		if len(reviewers) > 0 {
+			rec.Reviewers = reviewers
+		}
+	}
+	head := strings.TrimSpace(pr.Head.SHA)
+	if head == "" {
+		head = rec.HeadSHA
+	}
+	if head != "" && !strings.EqualFold(head, rec.HeadSHA) {
+		if rec.HeadSHA == "" {
+			// First observation of the head: allow confirmation comments made
+			// after the PR was opened (no local observation boundary yet).
+			if !pr.CreatedAt.IsZero() {
+				rec.HeadObservedAt = pr.CreatedAt.UTC().Format(time.RFC3339)
+			} else {
+				rec.HeadObservedAt = ""
+			}
+		} else {
+			rec.HeadObservedAt = eventObservedAt(b, s.now())
+		}
+		rec.HeadSHA = head
+	}
+
+	humanLabel := hasLabel(labels, cfg.ReviewLabel)
+	if humanLabel {
+		// New participant feedback drives a repair turn.
+		newComments := make([]gitea.Comment, 0)
+		for _, c := range res.comments {
+			if c.ID > rec.LastCommentID && !isBotComment(c, project.BotUsername) {
+				if !mergeCommandOnly(c.Body, cfg.MergeCommands) {
+					newComments = append(newComments, c)
+				}
+			}
+		}
+		var newReviews []gitea.Review
+		for _, rv := range reviews {
+			if rv.ID > rec.LastReviewID && !isBotReview(rv, project.BotUsername) && reviewIsFeedback(rv) {
+				newReviews = append(newReviews, rv)
+			}
+		}
+		var newInline []gitea.ReviewComment
+		for _, rc := range reviewComments {
+			if rc.ID > rec.LastReviewCommentID && !isBotUser(rc.User, project.BotUsername) {
+				newInline = append(newInline, rc)
+			}
+		}
+		if len(newComments) > 0 || len(newReviews) > 0 || len(newInline) > 0 {
+			dec.Triggered = true
+			dec.Action = "pr_repair"
+			dec.NewComments = newComments
+			dec.LastReviewID = maxReviewID(reviews)
+			dec.LastReviewCommentID = maxReviewCommentID(reviewComments)
+			dec.Instructions = prInstructions(project, cfg, humanLabel, head, reviewers, newComments, newReviews, newInline)
+			return dec, nil
+		}
+		// No new feedback: check whether all designated reviewers confirmed
+		// the current head and merge deterministically.
+		ok, reason, err := s.humanMergeReady(ctx, gc, project, pr, res.comments, reviews, reviewComments, reviewers, head, rec, cfg)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			if err := s.performWorkflowMerge(ctx, gc, project, b, res, rec, cfg); err != nil {
+				return nil, err
+			}
+			return dec, nil
+		}
+		if reason != "" {
+			s.logf("worker: workflow PR not ready key=%s reason=%s", b.Key(), reason)
+		}
+		rec.LastReviewID = maxIDOr(rec.LastReviewID, maxReviewID(reviews))
+		rec.LastReviewCommentID = maxIDOr(rec.LastReviewCommentID, maxReviewCommentID(reviewComments))
+		if maxID > rec.LastCommentID {
+			rec.LastCommentID = maxID
+		}
+		return dec, nil
+	}
+
+	// No human-review label: only configured AutoMerge PRs are eligible.
+	if !cfg.AutoMerge {
+		return dec, nil
+	}
+	if isHighRiskDiff(res.diff, cfg.HighRiskPaths) {
+		if err := gc.AddLabel(ctx, b.Number, cfg.ReviewLabel); err != nil {
+			return nil, fmt.Errorf("escalate high-risk PR label: %w", err)
+		}
+		rec.Reviewers = append([]string(nil), reviewers...)
+		s.logf("worker: workflow escalated high-risk PR key=%s label=%s", b.Key(), cfg.ReviewLabel)
+		return dec, nil
+	}
+	ok, reason, err := s.autoMergeReady(ctx, gc, project, pr, reviews, head, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		if err := s.performWorkflowMerge(ctx, gc, project, b, res, rec, cfg); err != nil {
+			return nil, err
+		}
+		return dec, nil
+	}
+	if reason != "" {
+		s.logf("worker: workflow auto-merge not ready key=%s reason=%s", b.Key(), reason)
+	}
+	if maxID > rec.LastCommentID {
+		rec.LastCommentID = maxID
+	}
+	rec.LastReviewID = maxIDOr(rec.LastReviewID, maxReviewID(reviews))
+	rec.LastReviewCommentID = maxIDOr(rec.LastReviewCommentID, maxReviewCommentID(reviewComments))
+	return dec, nil
+}
+
+func eventObservedAt(b event.Event, now time.Time) string {
+	if t, err := time.Parse(time.RFC3339, strings.TrimSpace(b.TS)); err == nil && !t.IsZero() {
+		return t.UTC().Format(time.RFC3339)
+	}
+	return now.UTC().Format(time.RFC3339)
+}
+
+func uniqueStrings(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[strings.ToLower(s)] {
+			continue
+		}
+		seen[strings.ToLower(s)] = true
+		out = append(out, s)
+	}
+	return out
+}
+
+func maxIDOr(a, b int64) int64 {
+	if b > a {
+		return b
+	}
+	return a
+}
+
+func maxReviewID(reviews []gitea.Review) int64 {
+	var max int64
+	for _, rv := range reviews {
+		if rv.ID > max {
+			max = rv.ID
+		}
+	}
+	return max
+}
+
+func maxReviewCommentID(comments []gitea.ReviewComment) int64 {
+	var max int64
+	for _, c := range comments {
+		if c.ID > max {
+			max = c.ID
+		}
+	}
+	return max
+}
+
+func isBotUser(u gitea.User, botUsername string) bool {
+	login := strings.TrimSpace(u.Login)
+	return botUsername != "" && strings.EqualFold(login, botUsername)
+}
+
+func isBotReview(rv gitea.Review, botUsername string) bool {
+	return isBotUser(rv.User, botUsername) || strings.Contains(rv.Body, ReplyMarkerPrefix)
+}
+
+func reviewIsFeedback(rv gitea.Review) bool {
+	state := strings.ToUpper(strings.TrimSpace(rv.State))
+	if state == "APPROVED" || state == "PENDING" || state == "DISMISSED" {
+		return false
+	}
+	// REQUEST_CHANGES or COMMENTED reviews drive repair when they carry a body.
+	return strings.TrimSpace(rv.Body) != ""
+}
+
+func prInstructions(project *ProjectConfig, cfg *settings.PRWorkflowConfig, humanLabel bool, head string, reviewers []string, comments []gitea.Comment, reviews []gitea.Review, inline []gitea.ReviewComment) []string {
+	var out []string
+	out = append(out, fmt.Sprintf("Workflow: PR review repair. Current head SHA: %s. Human review required: %t.", head, humanLabel))
+	out = append(out, fmt.Sprintf("Designated reviewers: %s. Current PR labels: (use the labels above).", reviewerList(reviewers)))
+	if strings.TrimSpace(cfg.Prompt) != "" {
+		out = append(out, cfg.Prompt)
+	} else {
+		out = append(out, "Review the feedback, update code/tests/docs in the workspace when needed, run the repository quality gates, and reply item by item. A summary of published changes is appended automatically. Never force-push or merge yourself; the worker merges only after all designated reviewers confirm the current head.")
+	}
+	for _, c := range comments {
+		out = append(out, fmt.Sprintf("New PR comment #%d by @%s: %s", c.ID, c.User.Login, excerpt(c.Body, 1200)))
+	}
+	for _, rv := range reviews {
+		state := strings.ToUpper(strings.TrimSpace(rv.State))
+		out = append(out, fmt.Sprintf("New PR review #%d by @%s state=%s commit=%s: %s", rv.ID, rv.User.Login, state, rv.CommitID, excerpt(rv.Body, 1200)))
+	}
+	for _, rc := range inline {
+		loc := rc.Path
+		if loc == "" {
+			loc = "(inline)"
+		}
+		out = append(out, fmt.Sprintf("New PR inline comment #%d by @%s at %s: %s", rc.ID, rc.User.Login, loc, excerpt(rc.Body, 1200)))
+	}
+	return out
+}
+
+func reviewerList(reviewers []string) string {
+	if len(reviewers) == 0 {
+		return "(none)"
+	}
+	return strings.Join(reviewers, ", ")
+}
+
+// humanMergeReady checks that every designated reviewer confirmed the current
+// head (Approve with matching commit_id or explicit merge command comment
+// after the head was observed), no reviewer's latest review on the head asks
+// for changes, checks pass, and the PR is open/mergeable.
+func (s *Supervisor) humanMergeReady(ctx context.Context, gc *gitea.Client, project *ProjectConfig, pr *gitea.PullRequest, comments []gitea.Comment, reviews []gitea.Review, inline []gitea.ReviewComment, reviewers []string, head string, rec *stateResource, cfg *settings.PRWorkflowConfig) (bool, string, error) {
+	if len(reviewers) == 0 {
+		return false, "no designated reviewers", nil
+	}
+	if !prReadyForMerge(pr, head) {
+		return false, "pr not ready/mergeable", nil
+	}
+	if !cfg.SkipChecks {
+		ok, reason, err := s.checksReady(ctx, gc, head)
+		if err != nil || !ok {
+			return false, reason, err
+		}
+	}
+	headObserved := parseTimeOrZero(rec.HeadObservedAt)
+	latestState := map[string]string{}
+	approved := map[string]bool{}
+	for _, rv := range reviews {
+		login := strings.ToLower(strings.TrimSpace(rv.User.Login))
+		if login == "" {
+			continue
+		}
+		commitMatches := strings.EqualFold(strings.TrimSpace(rv.CommitID), head) || (strings.TrimSpace(rv.CommitID) == "" && rv.SubmittedAt.After(headObserved))
+		if !commitMatches {
+			continue
+		}
+		state := strings.ToUpper(strings.TrimSpace(rv.State))
+		if state == "APPROVED" {
+			approved[login] = true
+			latestState[login] = state
+		} else if state == "REQUEST_CHANGES" || state == "COMMENTED" {
+			latestState[login] = state
+			if state == "REQUEST_CHANGES" {
+				approved[login] = false
+			}
+		}
+	}
+	// Explicit merge command comments by designated reviewers after the head
+	// was observed also count as confirmation.
+	for _, c := range comments {
+		login := strings.ToLower(strings.TrimSpace(c.User.Login))
+		if login == "" || isBotComment(c, project.BotUsername) {
+			continue
+		}
+		if !headObserved.IsZero() && c.CreatedAt.Before(headObserved) {
+			continue
+		}
+		if hasMergeCommand(c.Body, cfg.MergeCommands) {
+			approved[login] = true
+		}
+	}
+	for _, raw := range reviewers {
+		login := strings.ToLower(strings.TrimSpace(raw))
+		if latestState[login] == "REQUEST_CHANGES" {
+			return false, "changes requested by " + raw, nil
+		}
+		if !approved[login] {
+			return false, "waiting confirmation from " + raw, nil
+		}
+	}
+	return true, "", nil
+}
+
+func (s *Supervisor) autoMergeReady(ctx context.Context, gc *gitea.Client, project *ProjectConfig, pr *gitea.PullRequest, reviews []gitea.Review, head string, cfg *settings.PRWorkflowConfig) (bool, string, error) {
+	_ = project
+	if !prReadyForMerge(pr, head) {
+		return false, "pr not ready/mergeable", nil
+	}
+	if !cfg.SkipChecks {
+		ok, reason, err := s.checksReady(ctx, gc, head)
+		if err != nil || !ok {
+			return false, reason, err
+		}
+	}
+	// Auto-merge waits when any reviewer has an unresolved Request changes
+	// review on the current head.
+	for _, rv := range reviews {
+		if strings.EqualFold(strings.TrimSpace(rv.CommitID), head) && strings.EqualFold(strings.TrimSpace(rv.State), "REQUEST_CHANGES") {
+			return false, "changes requested", nil
+		}
+	}
+	return true, "", nil
+}
+
+func prReadyForMerge(pr *gitea.PullRequest, head string) bool {
+	if pr == nil || pr.Merged || !strings.EqualFold(strings.TrimSpace(pr.State), "open") {
+		return false
+	}
+	if pr.Draft {
+		return false
+	}
+	if !pr.Mergeable {
+		return false
+	}
+	if strings.TrimSpace(head) == "" || !strings.EqualFold(strings.TrimSpace(pr.Head.SHA), strings.TrimSpace(head)) {
+		return false
+	}
+	return true
+}
+
+func (s *Supervisor) checksReady(ctx context.Context, gc *gitea.Client, head string) (bool, string, error) {
+	state, err := gc.CombinedStatus(ctx, head)
+	if err != nil {
+		return false, "combined status unavailable", err
+	}
+	if strings.ToLower(strings.TrimSpace(state)) != "success" {
+		return false, "checks not successful: " + state, nil
+	}
+	return true, "", nil
+}
+
+func parseTimeOrZero(raw string) time.Time {
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(raw))
+	if err != nil {
+		return time.Time{}
+	}
+	return t.UTC()
+}
+
+func hasMergeCommand(body string, commands []string) bool {
+	body = strings.ToLower(strings.TrimSpace(body))
+	if body == "" {
+		return false
+	}
+	for _, cmd := range commands {
+		cmd = strings.ToLower(strings.TrimSpace(cmd))
+		if cmd != "" && strings.Contains(body, cmd) {
+			return true
+		}
+	}
+	return false
+}
+
+// mergeCommandOnly reports whether a comment is solely a merge instruction
+// (e.g. "LGTM，可合并" or "/merge") rather than review feedback requesting
+// code changes.
+func mergeCommandOnly(body string, commands []string) bool {
+	lower := strings.ToLower(strings.TrimSpace(body))
+	if lower == "" {
+		return false
+	}
+	for _, cmd := range commands {
+		cmd = strings.ToLower(strings.TrimSpace(cmd))
+		if cmd == "" || !strings.Contains(lower, cmd) {
+			continue
+		}
+		rest := strings.Replace(lower, cmd, "", 1)
+		rest = strings.Trim(rest, " \t\r\n。.!！,，:：;；、👍✅🎉")
+		if rest == "" {
+			return true
+		}
+	}
+	return false
+}
+
+func isHighRiskDiff(diff string, patterns []string) bool {
+	if strings.TrimSpace(diff) == "" || len(patterns) == 0 {
+		return false
+	}
+	var files []string
+	for _, line := range strings.Split(diff, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "+++ b/") {
+			files = append(files, strings.TrimPrefix(line, "+++ b/"))
+		} else if strings.HasPrefix(line, "--- a/") {
+			files = append(files, strings.TrimPrefix(line, "--- a/"))
+		}
+	}
+	for _, f := range files {
+		f = strings.TrimPrefix(f, "./")
+		for _, pat := range patterns {
+			pat = strings.TrimSpace(pat)
+			if pat == "" {
+				continue
+			}
+			if strings.HasSuffix(pat, "/") {
+				if strings.HasPrefix(f, pat) {
+					return true
+				}
+			} else if strings.HasSuffix(pat, "*") {
+				if strings.HasPrefix(f, strings.TrimSuffix(pat, "*")) {
+					return true
+				}
+			} else if f == pat || strings.HasPrefix(f, pat) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var linkedIssueRE = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\s*:?\s*#(\d+)`)
+
+func linkedIssueNumbers(body string) []int {
+	seen := map[int]bool{}
+	var out []int
+	for _, m := range linkedIssueRE.FindAllStringSubmatch(body, -1) {
+		if len(m) < 2 {
+			continue
+		}
+		n, err := strconv.Atoi(m[1])
+		if err != nil || n <= 0 || seen[n] {
+			continue
+		}
+		seen[n] = true
+		out = append(out, n)
+	}
+	return out
+}
+
+func (s *Supervisor) performWorkflowMerge(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData, rec *stateResource, cfg *settings.PRWorkflowConfig) error {
+	pr := res.pr
+	head := strings.TrimSpace(pr.Head.SHA)
+	if head == "" {
+		head = rec.HeadSHA
+	}
+	// Re-fetch PR immediately before merge so the deterministic guard sees
+	// the latest head/mergeable state.
+	fresh, err := gc.GetPullRequest(ctx, b.Number)
+	if err != nil {
+		return fmt.Errorf("refetch pull request before merge: %w", err)
+	}
+	if fresh.Merged || fresh.MergedAt != nil {
+		s.logf("worker: workflow PR already merged key=%s", b.Key())
+		rec.HeadSHA = head
+		return nil
+	}
+	if !strings.EqualFold(strings.TrimSpace(fresh.Head.SHA), head) {
+		return fmt.Errorf("pull request head changed before merge (want %s got %s)", head, fresh.Head.SHA)
+	}
+	msg := fmt.Sprintf("Merged by ForgeAgent virtual employee %s", attributionWorkerID(s.cfg.WorkerID))
+	if err := gc.MergePullRequest(ctx, b.Number, gitea.MergePullRequestOptions{
+		Method:       cfg.MergeMethod,
+		Title:        fresh.Title,
+		Message:      msg,
+		HeadSHA:      head,
+		DeleteBranch: cfg.Cleanup,
+	}); err != nil {
+		// A retry after a successful merge may observe an already merged PR.
+		if refreshed, gerr := gc.GetPullRequest(ctx, b.Number); gerr == nil && (refreshed.Merged || refreshed.MergedAt != nil) {
+			s.logf("worker: workflow PR already merged key=%s", b.Key())
+		} else {
+			return fmt.Errorf("merge pull request: %w", err)
+		}
+	}
+	s.logf("worker: workflow merged key=%s head=%s method=%s", b.Key(), head, cfg.MergeMethod)
+	if cfg.Cleanup {
+		s.cleanupAfterMerge(ctx, gc, project, b, pr, cfg)
+	}
+	rec.HeadSHA = head
+	return nil
+}
+
+func (s *Supervisor) cleanupAfterMerge(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, pr *gitea.PullRequest, cfg *settings.PRWorkflowConfig) {
+	// Branch deletion is normally handled by delete_branch_after_merge; call it
+	// idempotently for servers that ignore the flag.
+	if pr != nil && strings.TrimSpace(pr.Head.Ref) != "" && !strings.EqualFold(pr.Head.Ref, pr.Base.Ref) {
+		if err := gc.DeleteBranch(ctx, pr.Head.Ref, true); err != nil {
+			s.logf("worker: cleanup delete branch key=%s branch=%s failed: %v", b.Key(), pr.Head.Ref, err)
+		}
+	}
+	_ = gc.RemoveLabel(ctx, b.Number, cfg.ReviewLabel)
+	var linked []int
+	if pr != nil {
+		linked = linkedIssueNumbers(pr.Body)
+	}
+	for _, n := range linked {
+		if n == b.Number {
+			continue
+		}
+		issue, err := gc.GetIssue(ctx, n)
+		if err != nil {
+			continue
+		}
+		labelsToRemove := []string{implementationInProgressLabel, cfg.ReviewLabel}
+		if project.Workflow != nil && project.Workflow.Design != nil {
+			labelsToRemove = append(labelsToRemove, project.Workflow.Design.InProgressLabel)
+		}
+		for _, ln := range labelsToRemove {
+			if err := gc.RemoveLabel(ctx, n, ln); err != nil {
+				s.logf("worker: cleanup remove label issue=%d label=%s failed: %v", n, ln, err)
+			}
+		}
+		if err := gc.UpdateIssueAssignees(ctx, n, nil); err != nil {
+			s.logf("worker: cleanup clear assignees issue=%d failed: %v", n, err)
+		}
+		if strings.EqualFold(issue.State, "open") {
+			if err := gc.SetIssueState(ctx, n, "closed"); err != nil {
+				s.logf("worker: cleanup close issue=%d failed: %v", n, err)
+			}
+		}
+	}
+}
+
+// registerPublishedPR creates a minimal resource entry for a PR opened by
+// publish so worker reconcile can evaluate its workflow merge rules even when
+// webhook events from the bot push are ignored by the relay.
+func (s *Supervisor) registerPublishedPR(projectID string, pub publishResult) {
+	key := event.ProviderGitea + "/" + projectID + "/pr/" + strconv.Itoa(pub.PullRequestNumber)
+	if _, ok, err := s.store.Resource(key); err != nil || ok {
+		return
+	}
+	now := s.now().UTC().Format(time.RFC3339)
+	rec := state.ResourceState{
+		Branch: pub.Branch, PullRequestURL: pub.PullRequestURL,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := s.store.PutResource(key, rec); err != nil {
+		s.logf("worker: register published PR key=%s failed: %v", key, err)
+	}
+}
+
+func (s *Supervisor) persistWorkflowResource(key string, rec stateResource) {
+	now := s.now().UTC().Format(time.RFC3339)
+	rec.UpdatedAt = now
+	if err := s.store.PutResource(key, rec); err != nil {
+		s.logf("worker: persist workflow resource key=%s failed: %v", key, err)
+	}
+}
+
+func (s *Supervisor) applyWorkflowLabels(ctx context.Context, gc *gitea.Client, b event.Event, add, remove []string) error {
+	for _, ln := range remove {
+		if strings.TrimSpace(ln) == "" {
+			continue
+		}
+		if err := gc.RemoveLabel(ctx, b.Number, ln); err != nil {
+			return fmt.Errorf("remove label %q: %w", ln, err)
+		}
+	}
+	for _, ln := range add {
+		if strings.TrimSpace(ln) == "" {
+			continue
+		}
+		if err := gc.AddLabel(ctx, b.Number, ln); err != nil {
+			return fmt.Errorf("add label %q: %w", ln, err)
+		}
+	}
+	return nil
+}
+
+func workflowPlaceholderBody(text, workerID, role, delivery, msgID string) string {
+	if strings.TrimSpace(text) == "" {
+		text = "⏳ 正在处理，完成后将原地更新本评论。"
+	}
+	return buildReplyBody(text, workerID, role, delivery, msgID)
+}
+
+func designPlaceholderText(project *ProjectConfig, wf *workflowDecision) string {
+	text := ""
+	if project != nil && project.Workflow != nil && project.Workflow.Design != nil {
+		text = strings.TrimSpace(project.Workflow.Design.PlaceholderText)
+	}
+	if text == "" {
+		if wf != nil && wf.Action == "design_review" {
+			text = "⏳ 已收到评审意见，正在修订第 r{round} 轮设计说明，完成后将原地更新本评论。"
+		} else {
+			text = "⏳ 已收到设计请求，正在撰写第 r{round} 轮设计说明，完成后将原地更新本评论。"
+		}
+	}
+	if wf != nil {
+		text = strings.ReplaceAll(text, "{round}", strconv.Itoa(wf.Round))
+	}
+	return text
+}
+
+// cleanupFailedDesignTurn best-effort updates the placeholder to a failure
+// notice and restores labels so the resource is not left in an in-progress
+// state. The placeholder id is kept so a retry edits the same comment.
+func (s *Supervisor) cleanupFailedDesignTurn(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, rec *stateResource, wf *workflowDecision, recID string) {
+	_ = ctx
+	_ = recID
+	cctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if rec.DesignPlaceholderID > 0 {
+		body := workflowFailureBody(errWorkflowAbort, s.cfg.WorkerID, s.agentRole(), b.Delivery, "failed-"+b.Delivery)
+		if _, err := gc.EditComment(cctx, rec.DesignPlaceholderID, body); err != nil {
+			s.logf("worker: workflow failure comment update failed key=%s comment=%d: %v", b.Key(), rec.DesignPlaceholderID, err)
+		}
+	}
+	if err := s.applyWorkflowLabels(cctx, gc, b, wf.PreLabelsRemove, wf.PreLabelsAdd); err != nil {
+		s.logf("worker: workflow failure label restore failed key=%s: %v", b.Key(), err)
+	}
+	if wf.Action == "design_review" {
+		rec.DesignPhase = "review"
+	} else {
+		rec.DesignPhase = ""
+	}
+	rec.UpdatedAt = s.now().UTC().Format(time.RFC3339)
+	if err := s.store.PutResource(b.Key(), *rec); err != nil {
+		s.logf("worker: workflow failure persist failed key=%s: %v", b.Key(), err)
+	}
+}
+
+func workflowFailureBody(err error, workerID, role, delivery, msgID string) string {
+	msg := "❌ 处理失败，请稍后重试或查看 ForgeAgent 控制台/DLQ。"
+	if err != nil && strings.TrimSpace(err.Error()) != "" {
+		// Do not leak secrets or upstream raw errors; keep a short generic
+		// classification only.
+		msg = "❌ 处理失败，请稍后重试或查看 ForgeAgent 控制台/DLQ。"
+	}
+	return buildReplyBody(msg, workerID, role, delivery, msgID)
+}
+
+// errWorkflowAbort is returned when a workflow turn failed after cleanup.
+var errWorkflowAbort = errors.New("workflow turn failed")

@@ -110,6 +110,13 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 	}
 	for i := range cfg.Projects {
 		p := &cfg.Projects[i]
+		if p.Workflow != nil {
+			workflow, err := settings.NormalizeWorkflowConfig(p.Workflow)
+			if err != nil {
+				return nil, fmt.Errorf("project %q: %w", p.ID, err)
+			}
+			p.Workflow = workflow
+		}
 		gc, err := gitea.NewClient(p.GiteaURL, workerGiteaToken(p), p.Repo)
 		if err != nil {
 			return nil, fmt.Errorf("project %q: %w", p.ID, err)
@@ -278,6 +285,11 @@ func validateWorkerProject(p *ProjectConfig, workspaceRoot string, opencode Open
 	p.Repo = strings.TrimSpace(p.Repo)
 	p.BotUsername = strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@")
 	p.Agent = strings.TrimSpace(p.Agent)
+	workflow, err := settings.NormalizeWorkflowConfig(p.Workflow)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	p.Workflow = workflow
 	if !event.ValidProject(p.ID) {
 		return fmt.Errorf("invalid project id %q", p.ID)
 	}
@@ -824,7 +836,36 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		rec = state.ResourceState{}
 	}
 	hasSession := strings.TrimSpace(rec.SessionID) != ""
-	decision := evaluateTriggers(project, b, res.issue, res.pr, res.comments, rec.LastCommentID, hasSession)
+	var wf *workflowDecision
+	var decision Decision
+	if workflowEnabled(project) {
+		var werr error
+		wf, werr = s.evaluateWorkflow(ctx, gc, project, b, res, &rec)
+		if werr != nil {
+			return fmt.Errorf("evaluate workflow: %w", werr)
+		}
+		if wf == nil {
+			wf = &workflowDecision{}
+		}
+		if wf.Handled && !wf.Triggered {
+			rec.UpdatedAt = s.now().UTC().Format(time.RFC3339)
+			if err := s.store.PutResource(b.Key(), rec); err != nil {
+				return fmt.Errorf("persist workflow resource state: %w", err)
+			}
+			s.logf("worker: workflow handled without model turn key=%s delivery=%s kind=%s action=%s actor=%s",
+				b.Key(), b.Delivery, b.Kind, b.Action, b.Actor)
+			return s.finish(b, recID)
+		}
+		if wf.Handled && wf.Triggered {
+			decision = Decision{
+				Triggered: true, Reasons: []string{wf.Action}, NewComments: wf.NewComments,
+				MaxCommentID: wf.MaxCommentID, Instructions: wf.Instructions,
+			}
+		}
+	}
+	if wf == nil || !wf.Triggered {
+		decision = evaluateTriggers(project, b, res.issue, res.pr, res.comments, rec.LastCommentID, hasSession)
+	}
 	if !decision.Triggered {
 		s.logf("worker: not triggered key=%s delivery=%s kind=%s action=%s actor=%s",
 			b.Key(), b.Delivery, b.Kind, b.Action, b.Actor)
@@ -888,6 +929,39 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}
 		s.guard.recordSuccess(b.Project)
 	}()
+
+	workflowTurn := wf != nil && wf.Handled && wf.Triggered
+	workflowDesign := workflowTurn && wf.EditPlaceholder
+	if workflowTurn {
+		if err := s.applyWorkflowLabels(ctx, gc, b, wf.PreLabelsAdd, wf.PreLabelsRemove); err != nil {
+			_ = s.applyWorkflowLabels(ctx, gc, b, wf.PreLabelsRemove, wf.PreLabelsAdd)
+			return fmt.Errorf("apply workflow pre labels: %w", err)
+		}
+		if wf.Placeholder && rec.DesignPlaceholderID == 0 {
+			phMsgID := "placeholder-" + b.Delivery
+			body := workflowPlaceholderBody(designPlaceholderText(project, wf), s.cfg.WorkerID, s.agentRole(), b.Delivery, phMsgID)
+			created, err := gc.CreateComment(ctx, b.Number, body)
+			if err != nil {
+				_ = s.applyWorkflowLabels(ctx, gc, b, wf.PreLabelsRemove, wf.PreLabelsAdd)
+				return fmt.Errorf("post workflow placeholder comment: %w", err)
+			}
+			rec.DesignPlaceholderID = created.ID
+			rec.UpdatedAt = s.now().UTC().Format(time.RFC3339)
+			if err := s.store.PutResource(b.Key(), rec); err != nil {
+				return fmt.Errorf("persist workflow placeholder id: %w", err)
+			}
+			s.logf("worker: workflow placeholder posted key=%s delivery=%s comment=%d round=%d", b.Key(), b.Delivery, created.ID, wf.Round)
+		}
+	}
+	workflowSucceeded := false
+	if workflowDesign {
+		defer func() {
+			if retErr == nil || workflowSucceeded {
+				return
+			}
+			s.cleanupFailedDesignTurn(ctx, gc, project, b, &rec, wf, recID)
+		}()
+	}
 
 	wsDir, pubCtx, err := s.prepareSessionWorkspace(ctx, gc, project, b, res)
 	if err != nil {
@@ -985,7 +1059,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		durationMS = 0
 	}
 	s.reportUsage(b, sessionID, modelRaw, durationMS, turnUsage)
-	if pubCtx != nil {
+	if pubCtx != nil && (!workflowTurn || wf.Action == "pr_repair") {
 		pub, err := s.publishChanges(ctx, gc, project, b, res, pubCtx, reply)
 		if err != nil {
 			return fmt.Errorf("publish workspace changes: %w", err)
@@ -996,9 +1070,52 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			reply += publishReplySuffix(pub)
 			rec.Branch = pub.Branch
 			rec.PullRequestURL = pub.PullRequestURL
+			if workflowEnabled(project) && project.Workflow.PR != nil && pub.PullRequestNumber > 0 {
+				s.registerPublishedPR(b.Project, pub)
+			}
 		}
 	}
-	if hasCommentWithDelivery(res.comments, b.Delivery) {
+	if workflowDesign {
+		body := buildReplyBody(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, msgID)
+		commentID := rec.DesignPlaceholderID
+		if commentID > 0 {
+			if _, err := gc.EditComment(ctx, commentID, body); err != nil {
+				return fmt.Errorf("edit workflow design comment: %w", err)
+			}
+			s.logf("worker: workflow design comment updated key=%s delivery=%s comment=%d round=%d bytes=%d",
+				b.Key(), b.Delivery, commentID, wf.Round, len(body))
+		} else {
+			created, err := gc.CreateComment(ctx, b.Number, body)
+			if err != nil {
+				return fmt.Errorf("post workflow design comment: %w", err)
+			}
+			commentID = created.ID
+			s.logf("worker: workflow design comment posted key=%s delivery=%s comment=%d round=%d bytes=%d",
+				b.Key(), b.Delivery, commentID, wf.Round, len(body))
+		}
+		if err := s.applyWorkflowLabels(ctx, gc, b, wf.PostLabelsAdd, wf.PostLabelsRemove); err != nil {
+			return fmt.Errorf("apply workflow post labels: %w", err)
+		}
+		rec.DesignRound = wf.Round
+		rec.DesignCommentID = commentID
+		rec.DesignPlaceholderID = 0
+		rec.DesignPhase = "review"
+		workflowSucceeded = true
+		if err := s.store.AddReply(state.ReplyRecord{
+			Time:      s.now().UTC().Format(time.RFC3339),
+			WorkerID:  s.cfg.WorkerID,
+			Project:   b.Project,
+			Key:       b.Key(),
+			Domain:    b.Domain,
+			Number:    b.Number,
+			Delivery:  b.Delivery,
+			SessionID: sessionID,
+			Bytes:     len(body),
+			Excerpt:   excerpt(reply, 240),
+		}); err != nil {
+			s.logf("worker: record reply audit failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
+		}
+	} else if hasCommentWithDelivery(res.comments, b.Delivery) {
 		s.logf("worker: reply already posted key=%s delivery=%s; skipping duplicate", b.Key(), b.Delivery)
 	} else {
 		body := buildReplyBody(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, msgID)
@@ -1035,6 +1152,14 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	rec.Deliveries++
 	if decision.MaxCommentID > rec.LastCommentID {
 		rec.LastCommentID = decision.MaxCommentID
+	}
+	if workflowTurn {
+		if wf.LastReviewID > rec.LastReviewID {
+			rec.LastReviewID = wf.LastReviewID
+		}
+		if wf.LastReviewCommentID > rec.LastReviewCommentID {
+			rec.LastReviewCommentID = wf.LastReviewCommentID
+		}
 	}
 	if err := s.store.PutResource(b.Key(), rec); err != nil {
 		return fmt.Errorf("persist resource state: %w", err)
@@ -1190,15 +1315,18 @@ func (s *Supervisor) reconcileOnce(ctx context.Context) {
 			return
 		}
 		parts := strings.Split(key, "/")
-		if len(parts) != 4 || parts[0] != event.ProviderGitea || strings.TrimSpace(rec.SessionID) == "" {
-			continue
-		}
-		if len(pendingByKey[key]) > 0 {
-			s.logf("worker: reconcile: skip key=%s: %d pending event(s) already queued", key, len(pendingByKey[key]))
+		if len(parts) != 4 || parts[0] != event.ProviderGitea {
 			continue
 		}
 		project, gc := s.project(parts[1])
 		if project == nil || gc == nil {
+			continue
+		}
+		if strings.TrimSpace(rec.SessionID) == "" && !workflowEnabled(project) {
+			continue
+		}
+		if len(pendingByKey[key]) > 0 {
+			s.logf("worker: reconcile: skip key=%s: %d pending event(s) already queued", key, len(pendingByKey[key]))
 			continue
 		}
 		domain := parts[2]
@@ -1239,7 +1367,12 @@ func (s *Supervisor) reconcileOnce(ctx context.Context) {
 				break
 			}
 		}
-		if !newHuman {
+		workflowPR := workflowEnabled(project) && domain == event.DomainPR && project.Workflow.PR != nil
+		if workflowPR {
+			if strings.EqualFold(strings.TrimSpace(issue.State), "closed") {
+				continue
+			}
+		} else if !newHuman {
 			continue
 		}
 		// A normal event may have started processing while we fetched Gitea;
@@ -1257,6 +1390,14 @@ func (s *Supervisor) reconcileOnce(ctx context.Context) {
 		}
 		if err := b.Validate(); err != nil {
 			s.logf("worker: reconcile: invalid synthetic event key=%s: %v", key, err)
+			continue
+		}
+		if workflowEnabled(project) {
+			// Workflow resources are re-evaluated by the workflow state machine
+			// (missed comments, approve/merge confirmations and CI completion).
+			s.logf("worker: reconcile: submitting workflow check key=%s delivery=%s", key, delivery)
+			s.sched.Submit(b)
+			submitted++
 			continue
 		}
 		decision := evaluateTriggers(project, b, issue, nil, comments, rec.LastCommentID, rec.SessionID != "")

@@ -333,6 +333,7 @@ export function ProjectsPage() {
       onPrSync: Boolean(values.on_pr_sync),
       replyWithoutMention: Boolean(values.reply_without_mention),
     });
+    const editing = editId ? projects.data?.projects.find((item) => item.id === editId) : undefined;
     const project = create(ProjectSchema, {
       id: values.id.trim(),
       name: (values.name ?? "").trim(),
@@ -350,6 +351,9 @@ export function ProjectsPage() {
         baseBranch: (values.publish_base_branch ?? "").trim(),
         branchPrefix: (values.publish_branch_prefix ?? "").trim(),
       }),
+      // Preserve workflow configuration edited via API; the console form does
+      // not edit it yet and must not wipe it on save.
+      workflow: editing?.workflow,
       botToken: (values.bot_token ?? "").trim(),
       webhookSecret: (values.webhook_secret ?? "").trim(),
       paused: Boolean(values.paused),

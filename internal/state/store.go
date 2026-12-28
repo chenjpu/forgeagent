@@ -34,6 +34,16 @@ type ResourceState struct {
 	// resource when publish.enabled is turned on.
 	Branch         string `json:"branch,omitempty"`
 	PullRequestURL string `json:"pull_request_url,omitempty"`
+	// Workflow state for label-driven Issue design rounds and PR review loops.
+	DesignRound         int      `json:"design_round,omitempty"`
+	DesignCommentID     int64    `json:"design_comment_id,omitempty"`
+	DesignPlaceholderID int64    `json:"design_placeholder_id,omitempty"`
+	DesignPhase         string   `json:"design_phase,omitempty"`
+	LastReviewID        int64    `json:"last_review_id,omitempty"`
+	LastReviewCommentID int64    `json:"last_review_comment_id,omitempty"`
+	HeadSHA             string   `json:"head_sha,omitempty"`
+	HeadObservedAt      string   `json:"head_observed_at,omitempty"`
+	Reviewers           []string `json:"reviewers,omitempty"`
 }
 
 // PendingEvent is one received but not yet completed event. Seq is a

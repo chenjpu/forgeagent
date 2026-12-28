@@ -1,0 +1,662 @@
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/chenjpu/forgeagent/internal/event"
+	"github.com/chenjpu/forgeagent/internal/gitea"
+	"github.com/chenjpu/forgeagent/internal/opencode"
+	"github.com/chenjpu/forgeagent/internal/state"
+)
+
+type workflowFakeGitea struct {
+	mu              sync.Mutex
+	server          *httptest.Server
+	repo            string
+	token           string
+	botLogin        string
+	issues          map[int]*gitea.Issue
+	prs             map[int]*gitea.PullRequest
+	comments        map[int][]gitea.Comment
+	reviews         map[int][]gitea.Review
+	reviewComments  map[int64][]gitea.ReviewComment
+	repoLabels      []gitea.Label
+	diffs           map[int]string
+	status          map[string]string
+	permissions     map[string]string
+	nextCommentID   int64
+	commentCreates  int
+	commentEdits    []int64
+	merges          []map[string]any
+	mergedBody      map[string]any
+	deletedBranches []string
+	patched         []map[string]any
+}
+
+func newWorkflowFakeGitea(t *testing.T) *workflowFakeGitea {
+	t.Helper()
+	f := &workflowFakeGitea{
+		repo: "o/r", token: "tok", botLogin: "botuser",
+		issues: map[int]*gitea.Issue{}, prs: map[int]*gitea.PullRequest{},
+		comments: map[int][]gitea.Comment{}, reviews: map[int][]gitea.Review{},
+		reviewComments: map[int64][]gitea.ReviewComment{}, diffs: map[int]string{},
+		status: map[string]string{}, permissions: map[string]string{"alice": "write", "bob": "read"},
+		repoLabels: []gitea.Label{
+			{ID: 1, Name: "status/design-in-progress"}, {ID: 2, Name: "status/needs-design-review"},
+			{ID: 3, Name: "status/design-approved"}, {ID: 4, Name: "status/needs-human-review"},
+			{ID: 5, Name: "status/in-progress"}, {ID: 6, Name: "ai-assist"},
+		},
+	}
+	f.server = httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(f.server.Close)
+	return f
+}
+
+func (f *workflowFakeGitea) seedIssue(number int, issue gitea.Issue) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	issue.Number = number
+	cp := issue
+	f.issues[number] = &cp
+}
+
+func (f *workflowFakeGitea) seedPR(number int, pr gitea.PullRequest, issue gitea.Issue) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	pr.Number = number
+	cp := pr
+	f.prs[number] = &cp
+	issue.Number = number
+	icp := issue
+	f.issues[number] = &icp
+}
+
+func (f *workflowFakeGitea) addComment(number int, login, body string) gitea.Comment {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nextCommentID++
+	c := gitea.Comment{ID: f.nextCommentID, Body: body, User: gitea.User{Login: login}, CreatedAt: time.Now().UTC()}
+	f.comments[number] = append(f.comments[number], c)
+	return c
+}
+
+func (f *workflowFakeGitea) addReview(number int, rv gitea.Review) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if rv.ID == 0 {
+		var max int64
+		for _, r := range f.reviews[number] {
+			if r.ID > max {
+				max = r.ID
+			}
+		}
+		rv.ID = max + 1
+	}
+	if rv.SubmittedAt.IsZero() {
+		rv.SubmittedAt = time.Now().UTC()
+	}
+	f.reviews[number] = append(f.reviews[number], rv)
+}
+
+func (f *workflowFakeGitea) addReviewComment(reviewID int64, rc gitea.ReviewComment) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if rc.ID == 0 {
+		rc.ID = int64(len(f.reviewComments[reviewID]) + 1)
+	}
+	if rc.CreatedAt.IsZero() {
+		rc.CreatedAt = time.Now().UTC()
+	}
+	f.reviewComments[reviewID] = append(f.reviewComments[reviewID], rc)
+}
+
+func (f *workflowFakeGitea) setIssueLabels(number int, names ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	setLabels := func(issue *gitea.Issue) {
+		if issue == nil {
+			return
+		}
+		var labels []gitea.Label
+		for _, name := range names {
+			for _, l := range f.repoLabels {
+				if strings.EqualFold(l.Name, name) {
+					labels = append(labels, l)
+					break
+				}
+			}
+		}
+		issue.Labels = labels
+	}
+	setLabels(f.issues[number])
+	if pr := f.prs[number]; pr != nil {
+		pr.Labels = append([]gitea.Label(nil), f.issues[number].Labels...)
+	}
+}
+
+func (f *workflowFakeGitea) issue(number int) gitea.Issue {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if i := f.issues[number]; i != nil {
+		return *i
+	}
+	return gitea.Issue{}
+}
+
+func (f *workflowFakeGitea) commentsFor(number int) []gitea.Comment {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]gitea.Comment(nil), f.comments[number]...)
+}
+
+func (f *workflowFakeGitea) serve(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "token "+f.token {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	const prefix = "/api/v1/repos/o/r"
+	if !strings.HasPrefix(r.URL.Path, prefix) {
+		http.NotFound(w, r)
+		return
+	}
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/")
+	var parts []string
+	if rest != "" {
+		parts = strings.Split(rest, "/")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	writeJSON := func(status int, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	// PATCH /issues/comments/{id}
+	if len(parts) == 3 && parts[0] == "issues" && parts[1] == "comments" && r.Method == http.MethodPatch {
+		id, _ := strconv.ParseInt(parts[2], 10, 64)
+		var in struct {
+			Body string `json:"body"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		for n, list := range f.comments {
+			for i := range list {
+				if list[i].ID == id {
+					list[i].Body = in.Body
+					list[i].UpdatedAt = time.Now().UTC()
+					f.comments[n] = list
+					f.commentEdits = append(f.commentEdits, id)
+					writeJSON(http.StatusOK, list[i])
+					return
+				}
+			}
+		}
+		http.NotFound(w, r)
+		return
+	}
+	switch {
+	case len(parts) == 0 && r.Method == http.MethodGet:
+		writeJSON(http.StatusOK, map[string]any{"id": 1, "full_name": f.repo, "default_branch": "main"})
+	case len(parts) == 1 && parts[0] == "labels" && r.Method == http.MethodGet:
+		writeJSON(http.StatusOK, f.repoLabels)
+	case len(parts) == 1 && parts[0] == "pulls" && r.Method == http.MethodGet:
+		var list []gitea.PullRequest
+		for _, pr := range f.prs {
+			if !pr.Merged && pr.State == "open" {
+				list = append(list, *pr)
+			}
+		}
+		writeJSON(http.StatusOK, list)
+	case len(parts) == 2 && parts[0] == "pulls" && r.Method == http.MethodGet:
+		raw := parts[1]
+		if strings.HasSuffix(raw, ".diff") {
+			n, _ := strconv.Atoi(strings.TrimSuffix(raw, ".diff"))
+			_, _ = w.Write([]byte(f.diffs[n]))
+			return
+		}
+		n, _ := strconv.Atoi(raw)
+		pr := f.prs[n]
+		if pr == nil {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(http.StatusOK, pr)
+	case len(parts) == 3 && parts[0] == "pulls" && parts[2] == "reviews" && r.Method == http.MethodGet:
+		n, _ := strconv.Atoi(parts[1])
+		writeJSON(http.StatusOK, f.reviews[n])
+	case len(parts) == 5 && parts[0] == "pulls" && parts[2] == "reviews" && parts[4] == "comments" && r.Method == http.MethodGet:
+		rid, _ := strconv.ParseInt(parts[3], 10, 64)
+		writeJSON(http.StatusOK, f.reviewComments[rid])
+	case len(parts) == 3 && parts[0] == "pulls" && parts[2] == "merge" && r.Method == http.MethodPost:
+		n, _ := strconv.Atoi(parts[1])
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.merges = append(f.merges, body)
+		f.mergedBody = body
+		if pr := f.prs[n]; pr != nil {
+			pr.Merged = true
+			pr.State = "closed"
+			now := time.Now().UTC()
+			pr.MergedAt = &now
+		}
+		writeJSON(http.StatusOK, map[string]any{})
+	case len(parts) >= 2 && parts[0] == "branches" && r.Method == http.MethodDelete:
+		f.deletedBranches = append(f.deletedBranches, strings.Join(parts[1:], "/"))
+		w.WriteHeader(http.StatusNoContent)
+	case len(parts) == 3 && parts[0] == "collaborators" && parts[2] == "permission" && r.Method == http.MethodGet:
+		perm, ok := f.permissions[parts[1]]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(http.StatusOK, map[string]string{"permission": perm})
+	case len(parts) == 3 && parts[0] == "commits" && parts[2] == "status" && r.Method == http.MethodGet:
+		st := f.status[parts[1]]
+		if st == "" {
+			st = "pending"
+		}
+		writeJSON(http.StatusOK, map[string]string{"state": st})
+	case len(parts) == 2 && parts[0] == "issues" && r.Method == http.MethodGet:
+		n, _ := strconv.Atoi(parts[1])
+		issue := f.issues[n]
+		if issue == nil {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(http.StatusOK, issue)
+	case len(parts) == 2 && parts[0] == "issues" && r.Method == http.MethodPatch:
+		n, _ := strconv.Atoi(parts[1])
+		issue := f.issues[n]
+		if issue == nil {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.patched = append(f.patched, map[string]any{"number": n, "body": body})
+		if stateStr, ok := body["state"].(string); ok {
+			issue.State = stateStr
+		}
+		if raw, ok := body["assignees"].([]any); ok {
+			issue.Assignees = nil
+			for _, v := range raw {
+				if login, ok := v.(string); ok {
+					issue.Assignees = append(issue.Assignees, gitea.User{Login: login})
+				}
+			}
+		}
+		writeJSON(http.StatusOK, issue)
+	case len(parts) == 3 && parts[0] == "issues" && parts[2] == "comments":
+		n, _ := strconv.Atoi(parts[1])
+		if f.issues[n] == nil {
+			http.NotFound(w, r)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(http.StatusOK, f.comments[n])
+		case http.MethodPost:
+			f.commentCreates++
+			var in struct {
+				Body string `json:"body"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			f.nextCommentID++
+			c := gitea.Comment{ID: f.nextCommentID, Body: in.Body, User: gitea.User{Login: f.botLogin}, CreatedAt: time.Now().UTC()}
+			f.comments[n] = append(f.comments[n], c)
+			writeJSON(http.StatusCreated, c)
+		default:
+			http.Error(w, "method", http.StatusMethodNotAllowed)
+		}
+	case len(parts) == 3 && parts[0] == "issues" && parts[2] == "labels" && r.Method == http.MethodPost:
+		n, _ := strconv.Atoi(parts[1])
+		var in struct {
+			Labels []int64 `json:"labels"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		issue := f.issues[n]
+		if issue == nil {
+			http.NotFound(w, r)
+			return
+		}
+		for _, id := range in.Labels {
+			for _, l := range f.repoLabels {
+				if l.ID == id && !hasLabel(issue.Labels, l.Name) {
+					issue.Labels = append(issue.Labels, l)
+				}
+			}
+		}
+		if pr := f.prs[n]; pr != nil {
+			pr.Labels = append([]gitea.Label(nil), issue.Labels...)
+		}
+		writeJSON(http.StatusOK, issue.Labels)
+	case len(parts) == 4 && parts[0] == "issues" && parts[2] == "labels" && r.Method == http.MethodDelete:
+		n, _ := strconv.Atoi(parts[1])
+		id, _ := strconv.ParseInt(parts[3], 10, 64)
+		issue := f.issues[n]
+		if issue == nil {
+			http.NotFound(w, r)
+			return
+		}
+		var kept []gitea.Label
+		for _, l := range issue.Labels {
+			if l.ID != id {
+				kept = append(kept, l)
+			}
+		}
+		issue.Labels = kept
+		if pr := f.prs[n]; pr != nil {
+			pr.Labels = append([]gitea.Label(nil), issue.Labels...)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func newWorkflowFixture(t *testing.T) (*workflowFakeGitea, *fakeOpenCode, *Supervisor, state.Store) {
+	t.Helper()
+	g := newWorkflowFakeGitea(t)
+	o := newFakeOpenCode(t, "oc-password")
+	statePath := filepath.Join(t.TempDir(), "state", "worker-state.json")
+	raw := fmt.Sprintf(`{
+		"worker_id": "worker-1", "nats_url": "nats://127.0.0.1:4222", "state_file": %q,
+		"opencode": {"url": %q, "password": "oc-password", "agent": "general", "wait_timeout": "5s"},
+		"retry": {"max_attempts": 2, "backoff": "1ms"}, "guardrails": {"disable": true},
+		"projects": [{
+			"id": "demo", "name": "Demo", "gitea_url": %q, "repo": "o/r",
+			"token": "tok", "bot_token": "tok", "bot_username": "botuser",
+			"triggers": {"mention_names": ["@agent"], "labels": ["ai-assist"]},
+			"workflow": {
+				"enabled": true, "participants_only": true,
+				"design": {"prompt": "Follow RongLabel workflow and AGENTS.md"},
+				"pr": {"review_label": "status/needs-human-review", "auto_merge": true, "merge_method": "squash",
+					"cleanup": true, "default_reviewers": ["alice"], "merge_commands": ["可合并"]}
+			}
+		}]
+	}`, statePath, o.server.URL, g.server.URL)
+	cfg, err := ParseConfig([]byte(raw))
+	if err != nil {
+		t.Fatalf("parse config: %v", err)
+	}
+	fs, err := state.Load(cfg.StateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := state.NewFileStore(fs)
+	oc := opencode.NewClient(cfg.OpenCode.URL, cfg.OpenCode.Password, cfg.OpenCode.Agent)
+	sup, err := NewSupervisor(cfg, store, oc, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g, o, sup, store
+}
+
+func workflowEvent(domain, kind, action, delivery string, number int, actor string) event.Event {
+	b := event.Event{
+		Schema: event.SchemaV1, Delivery: delivery, Provider: event.ProviderGitea,
+		Project: "demo", Repo: "o/r", Domain: domain, Number: number,
+		Kind: kind, Action: action, Actor: actor, TS: time.Now().UTC().Format(time.RFC3339),
+	}
+	return b
+}
+
+func TestWorkflowDesignRoundsAndLabels(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	g.seedIssue(10, gitea.Issue{Title: "Design me", Body: "Need design", State: "open", User: gitea.User{Login: "alice"}})
+	g.addComment(10, "alice", "@agent 启动设计")
+
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "d1", 10, "alice")); err != nil {
+		t.Fatalf("handle d1: %v", err)
+	}
+	comments := g.commentsFor(10)
+	if len(comments) != 2 || g.commentCreates != 1 || len(g.commentEdits) != 1 {
+		t.Fatalf("after r1: comments=%d creates=%d edits=%v", len(comments), g.commentCreates, g.commentEdits)
+	}
+	if !strings.Contains(comments[1].Body, "assistant reply #1") || !strings.Contains(comments[1].Body, "<!-- forgeagent:v1") {
+		t.Fatalf("r1 comment = %q", comments[1].Body)
+	}
+	issue := g.issue(10)
+	if !hasLabel(issue.Labels, "status/needs-design-review") || hasLabel(issue.Labels, "status/design-in-progress") {
+		t.Fatalf("labels after r1 = %v", issue.Labels)
+	}
+	rec, ok, _ := store.Resource("gitea/demo/issue/10")
+	if !ok || rec.DesignRound != 1 || rec.DesignCommentID != comments[1].ID || rec.LastCommentID != 1 || rec.DesignPhase != "review" {
+		t.Fatalf("resource after r1 = %+v (ok=%v)", rec, ok)
+	}
+	if len(o.prompts("ses_1")) != 1 || !strings.Contains(o.prompts("ses_1")[0], "Follow RongLabel workflow") {
+		t.Fatalf("r1 prompt = %v", o.prompts("ses_1"))
+	}
+
+	// Review comment triggers a new round as a new comment (old r1 preserved).
+	g.addComment(10, "alice", "请补充失败回滚")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "d2", 10, "alice")); err != nil {
+		t.Fatalf("handle d2: %v", err)
+	}
+	comments = g.commentsFor(10)
+	if len(comments) != 4 || g.commentCreates != 2 || len(g.commentEdits) != 2 {
+		t.Fatalf("after r2: comments=%d creates=%d edits=%v", len(comments), g.commentCreates, g.commentEdits)
+	}
+	if !strings.Contains(comments[1].Body, "assistant reply #1") || !strings.Contains(comments[3].Body, "assistant reply #2") {
+		t.Fatalf("round comments not preserved: %#v", comments)
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/10")
+	if rec.DesignRound != 2 || rec.DesignCommentID != comments[3].ID || rec.LastCommentID != 3 {
+		t.Fatalf("resource after r2 = %+v", rec)
+	}
+	issue = g.issue(10)
+	if !hasLabel(issue.Labels, "status/needs-design-review") || hasLabel(issue.Labels, "status/design-in-progress") {
+		t.Fatalf("labels after r2 = %v", issue.Labels)
+	}
+
+	// Human approval label stops design follow-up; no model call or reply.
+	g.setIssueLabels(10, "status/design-approved")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "label", "label_added", "d3", 10, "alice")); err != nil {
+		t.Fatalf("handle d3: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 2 || len(g.commentsFor(10)) != 4 {
+		t.Fatalf("approved label should not call model: prompts=%d comments=%d", len(o.prompts("ses_1")), len(g.commentsFor(10)))
+	}
+
+	// Non-participant mention is ignored by the workflow.
+	g.addComment(10, "mallory", "@agent 也改一下")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "d4", 10, "mallory")); err != nil {
+		t.Fatalf("handle d4: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 2 || len(g.commentsFor(10)) != 5 {
+		t.Fatalf("non-participant should not trigger: prompts=%d comments=%d", len(o.prompts("ses_1")), len(g.commentsFor(10)))
+	}
+}
+
+func TestWorkflowHumanReviewMergeAndCleanup(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	// Linked issue #10 is implementation-locked and should be cleaned up.
+	g.seedIssue(10, gitea.Issue{
+		Title: "Issue 10", State: "open", User: gitea.User{Login: "alice"},
+		Assignees: []gitea.User{{Login: "alice"}},
+		Labels:    []gitea.Label{{ID: 5, Name: "status/in-progress"}},
+	})
+	pr := gitea.PullRequest{
+		Title: "Fix #10", Body: "Closes #10", State: "open", Mergeable: true,
+		User:               gitea.User{Login: "alice"},
+		RequestedReviewers: []gitea.User{{Login: "alice"}},
+	}
+	pr.Head.Ref = "feat/fix-10"
+	pr.Head.SHA = "sha1"
+	pr.Base.Ref = "main"
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(20, pr, gitea.Issue{
+		Title: "Fix #10", State: "open", User: gitea.User{Login: "alice"},
+		Labels: []gitea.Label{{ID: 4, Name: "status/needs-human-review"}},
+	})
+	g.status["sha1"] = "success"
+	g.addReview(20, gitea.Review{State: "APPROVED", User: gitea.User{Login: "alice"}, CommitID: "sha1"})
+
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review", "submitted", "p1", 20, "alice")); err != nil {
+		t.Fatalf("handle p1: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("merge-only event should not call model: %v", o.prompts("ses_1"))
+	}
+	if len(g.merges) != 1 || g.mergedBody["Do"] != "squash" || g.mergedBody["head_commit_id"] != "sha1" {
+		t.Fatalf("merge body = %#v (merges=%d)", g.mergedBody, len(g.merges))
+	}
+	if len(g.deletedBranches) == 0 || g.deletedBranches[0] != "feat/fix-10" {
+		t.Fatalf("deleted branches = %v", g.deletedBranches)
+	}
+	linked := g.issue(10)
+	if linked.State != "closed" || len(linked.Assignees) != 0 || hasLabel(linked.Labels, "status/in-progress") {
+		t.Fatalf("linked issue not cleaned: %+v", linked)
+	}
+	rec, ok, _ := store.Resource("gitea/demo/pr/20")
+	if !ok || rec.HeadSHA != "sha1" || len(rec.Reviewers) != 1 || rec.Reviewers[0] != "alice" {
+		t.Fatalf("resource after merge = %+v (ok=%v)", rec, ok)
+	}
+}
+
+func TestWorkflowHumanReviewWaitsForAllReviewersAndCurrentHead(t *testing.T) {
+	g, o, sup, _ := newWorkflowFixture(t)
+	ctx := context.Background()
+	pr := gitea.PullRequest{Title: "PR", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/x"
+	pr.Head.SHA = "sha2"
+	pr.Base.Ref = "main"
+	pr.RequestedReviewers = []gitea.User{{Login: "alice"}, {Login: "bob"}}
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(21, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.status["sha2"] = "success"
+	g.permissions["bob"] = "write"
+	// Approval from alice bound to an old head doesn't count for sha2.
+	g.addReview(21, gitea.Review{State: "APPROVED", User: gitea.User{Login: "alice"}, CommitID: "sha1"})
+
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review", "submitted", "p1", 21, "alice")); err != nil {
+		t.Fatalf("handle p1: %v", err)
+	}
+	if len(g.merges) != 0 || len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("must not merge on stale approval: merges=%d prompts=%d", len(g.merges), len(o.prompts("ses_1")))
+	}
+	// Bob's approval also bound to wrong head; still no merge.
+	g.addReview(21, gitea.Review{State: "APPROVED", User: gitea.User{Login: "bob"}, CommitID: "sha1"})
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review", "submitted", "p2", 21, "bob")); err != nil {
+		t.Fatalf("handle p2: %v", err)
+	}
+	if len(g.merges) != 0 {
+		t.Fatalf("must not merge on old head approvals")
+	}
+	// Both approve sha2 -> merge.
+	g.addReview(21, gitea.Review{State: "APPROVED", User: gitea.User{Login: "alice"}, CommitID: "sha2"})
+	g.addReview(21, gitea.Review{State: "APPROVED", User: gitea.User{Login: "bob"}, CommitID: "sha2"})
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review", "submitted", "p3", 21, "alice")); err != nil {
+		t.Fatalf("handle p3: %v", err)
+	}
+	if len(g.merges) != 1 {
+		t.Fatalf("expected merge after all reviewers approve current head, merges=%d", len(g.merges))
+	}
+}
+
+func TestWorkflowPRReviewRepair(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	pr := gitea.PullRequest{Title: "PR repair", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/repair"
+	pr.Head.SHA = "head1"
+	pr.Base.Ref = "main"
+	pr.RequestedReviewers = []gitea.User{{Login: "alice"}}
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(22, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.status["head1"] = "success"
+	g.addReview(22, gitea.Review{State: "REQUEST_CHANGES", Body: "please fix the bug", User: gitea.User{Login: "alice"}, CommitID: "head1"})
+	g.addReviewComment(1, gitea.ReviewComment{Body: "inline note", User: gitea.User{Login: "alice"}, CommitID: "head1", Path: "a.go"})
+
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review", "submitted", "r1", 22, "alice")); err != nil {
+		t.Fatalf("handle r1: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 1 {
+		t.Fatalf("expected repair turn, prompts=%d", len(o.prompts("ses_1")))
+	}
+	prompt := o.prompts("ses_1")[0]
+	for _, want := range []string{"please fix the bug", "inline note", "Designated reviewers: alice", "head1"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("repair prompt missing %q\n%s", want, prompt)
+		}
+	}
+	comments := g.commentsFor(22)
+	if len(comments) != 1 || !strings.Contains(comments[0].Body, "assistant reply #1") {
+		t.Fatalf("repair reply = %#v", comments)
+	}
+	if len(g.merges) != 0 {
+		t.Fatalf("repair turn must not merge")
+	}
+	rec, _, _ := store.Resource("gitea/demo/pr/22")
+	if rec.LastReviewID == 0 || rec.LastReviewCommentID == 0 || rec.HeadSHA != "head1" {
+		t.Fatalf("resource after repair = %+v", rec)
+	}
+}
+
+func TestWorkflowAutoMergeAndHighRiskEscalation(t *testing.T) {
+	g, o, sup, _ := newWorkflowFixture(t)
+	ctx := context.Background()
+	mk := func(num int, sha string) {
+		pr := gitea.PullRequest{Title: "auto", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+		pr.Head.Ref = fmt.Sprintf("feat/auto-%d", num)
+		pr.Head.SHA = sha
+		pr.Base.Ref = "main"
+		g.seedPR(num, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}})
+		g.status[sha] = "success"
+	}
+	mk(30, "auto1")
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "state", "opened", "a1", 30, "alice")); err != nil {
+		t.Fatalf("handle a1: %v", err)
+	}
+	if len(g.merges) != 1 || len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("expected auto merge without model: merges=%d prompts=%d", len(g.merges), len(o.prompts("ses_1")))
+	}
+
+	// High-risk diff escalates to human review instead of merging.
+	mk(31, "auto2")
+	g.diffs[31] = "--- a/internal/auth/session.go\n+++ b/internal/auth/session.go\n@@ -1 +1 @@\n-a\n+b\n"
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "state", "opened", "a2", 31, "alice")); err != nil {
+		t.Fatalf("handle a2: %v", err)
+	}
+	if len(g.merges) != 1 {
+		t.Fatalf("high-risk PR must not auto merge, merges=%d", len(g.merges))
+	}
+	if !hasLabel(g.issue(31).Labels, "status/needs-human-review") {
+		t.Fatalf("high-risk PR not escalated: %v", g.issue(31).Labels)
+	}
+}
+
+func TestWorkflowHumanReviewMergeCommandComment(t *testing.T) {
+	g, o, sup, _ := newWorkflowFixture(t)
+	ctx := context.Background()
+	pr := gitea.PullRequest{Title: "PR cmd", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}, CreatedAt: time.Now().UTC().Add(-time.Minute)}
+	pr.Head.Ref = "feat/cmd"
+	pr.Head.SHA = "cmdsha"
+	pr.Base.Ref = "main"
+	pr.RequestedReviewers = []gitea.User{{Login: "alice"}}
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(23, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.status["cmdsha"] = "success"
+	g.addComment(23, "alice", "可合并")
+
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "comment", "created", "c1", 23, "alice")); err != nil {
+		t.Fatalf("handle c1: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("merge command must not invoke model: %d prompts", len(o.prompts("ses_1")))
+	}
+	if len(g.merges) != 1 || g.mergedBody["head_commit_id"] != "cmdsha" {
+		t.Fatalf("expected merge after command: merges=%d body=%#v", len(g.merges), g.mergedBody)
+	}
+}

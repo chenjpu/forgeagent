@@ -283,6 +283,11 @@ func validateProject(p *settings.Project) error {
 		return fmt.Errorf("project %q: %w", p.ID, err)
 	}
 	p.Publish = publish
+	workflow, err := settings.NormalizeWorkflowConfig(p.Workflow)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	p.Workflow = workflow
 	if publish.Enabled && (profile == settings.ToolProfileReadOnly || profile == settings.ToolProfileDenyAll) {
 		return fmt.Errorf("project %q: publish.enabled requires tool_profile read_write or custom (or an inheritable worker policy with edit permission)", p.ID)
 	}

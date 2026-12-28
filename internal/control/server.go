@@ -410,6 +410,7 @@ var defaultHookEvents = []string{
 	"pull_request",
 	"pull_request_comment",
 	"pull_request_review",
+	"pull_request_review_comment",
 	"pull_request_review_request",
 	"pull_request_sync",
 	"issue_label",

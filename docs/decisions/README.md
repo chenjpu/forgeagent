@@ -55,7 +55,7 @@ tests: [path/to/test]
 | [7](007-user-auth-rbac.md) | 控制台多用户会话认证与四级角色（owner/admin/operator/viewer） | active | security |
 | [8](008-project-workspace-clone-and-session-permissions.md) | 项目工作区 clone/fetch 与会话级工具权限 | amended | security |
 | [9](009-tool-permission-profiles-and-default-read-only.md) | 工具权限 Profile 与工作区默认只读策略 | amended | security |
-| [10](010-workspace-publish-workflow-pr.md) | 工作区修改发布闭环：按资源 worktree 分支、提交、推送与创建 PR | active | security |
+| [10](010-workspace-publish-workflow-pr.md) | 工作区修改发布闭环：按资源 worktree 分支、提交、推送与创建 PR | amended | security |
 | [11](011-online-model-selection-and-worker-scope.md) | 在线模型选择与项目 Worker 归属 | active | api |
 | [12](012-agent-registration-token-and-bootstrap.md) | Worker 注册表、一次性 token 与在线 Bootstrap | active | security |
 | [13](013-agent-centric-config-and-capability-roles.md) | Agent 集中配置、能力角色与 Gitea 权限交集 | active | security |
@@ -77,3 +77,4 @@ tests: [path/to/test]
 | [29](029-db-primary-config-projection.md) | DB 为主配置读写与 KV 投影器 | active | storage |
 | [30](030-worker-processing-status.md) | 虚拟员工心跳处理状态与总览展示优化 | active | frontend |
 | [31](031-reconcile-pending-dedupe.md) | Reconcile 与共享 pending outbox 去重 | active | architecture |
+| [32](032-review-workflow-labels-merge-cleanup.md) | 确定性评审闭环：标签驱动 Issue 设计多轮、PR 修复、守卫合并与收尾（workflow 配置） | active | security |

@@ -2,10 +2,10 @@
 id: 10
 title: "工作区修改发布闭环：按资源 worktree 分支、提交、推送与创建 PR"
 area: security
-status: active
+status: amended
 tags: [publish, pull-request, worktree, branch, git, gitea, audit, idempotency]
-related: [8, 9, 6]
-changed_by: []
+related: [8, 9, 6, 32]
+changed_by: [32]
 code: [internal/worker/publish.go, internal/worker/workspace.go, internal/worker/policy.go, internal/worker/config.go, internal/worker/supervisor.go, internal/gitea/client.go, internal/settings/settings.go, internal/control/backend.go, internal/control/connect.go, proto/forgeagent/v1/project.proto, proto/forgeagent/v1/runtime.proto]
 tests: [internal/worker/publish_test.go, internal/worker/workspace_test.go, internal/worker/config_test.go, internal/worker/prompt_test.go, internal/gitea/gitea_test.go, internal/settings/settings_test.go, internal/control/project_workspace_test.go]
 ---
@@ -13,6 +13,8 @@ tests: [internal/worker/publish_test.go, internal/worker/workspace_test.go, inte
 # 10. 工作区修改发布闭环：按资源 worktree 分支、提交、推送与创建 PR
 
 **In short:** 项目显式开启 `publish.enabled` 且工具权限允许 edit 时，每个 Issue/PR 使用独立 git worktree 和确定性分支，worker 在 Agent 回复后自动提交、推送并以机器人身份创建/复用 PR 并把 PR 链接回写评论；默认关闭，永不自动合并或强推。
+
+> **Amended.** 决策 32 新增可选 `workflow` 配置：在确定性守卫（项目参与人、指定评审人确认当前 head、checks success、无 Request changes、高风险路径升级）满足时允许 worker 执行 guarded squash merge 与合并后清理/收尾；`workflow.pr` 开启时 PR 评审修复直接在原 PR head 分支工作并更新原 PR，不再另开子 PR；`publish` 的默认关闭、不 force push、不直接推默认分支等边界不变。
 
 ## Decision
 

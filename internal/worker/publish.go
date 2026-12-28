@@ -45,7 +45,15 @@ func (s *Supervisor) prepareSessionWorkspace(ctx context.Context, gc *gitea.Clie
 		return "", nil, fmt.Errorf("project %q: publish.enabled requires a workspace checkout", project.ID)
 	}
 	baseBranch := strings.TrimSpace(project.Publish.BaseBranch)
-	if baseBranch == "" {
+	workflowPR := workflowEnabled(project) && b.Domain == event.DomainPR && res.pr != nil && strings.TrimSpace(res.pr.Head.Ref) != ""
+	if workflowPR {
+		// Workflow PR repair edits the existing PR head branch in place; the
+		// worktree tracks origin/<head.ref> and publish reuses the current PR.
+		baseBranch = strings.TrimSpace(res.pr.Base.Ref)
+		if baseBranch == "" {
+			baseBranch = strings.TrimSpace(res.pr.Head.Ref)
+		}
+	} else if baseBranch == "" {
 		if b.Domain == event.DomainPR && res.pr != nil && strings.TrimSpace(res.pr.Head.Ref) != "" {
 			baseBranch = strings.TrimSpace(res.pr.Head.Ref)
 		} else {
@@ -64,6 +72,9 @@ func (s *Supervisor) prepareSessionWorkspace(ctx context.Context, gc *gitea.Clie
 		prefix = settings.DefaultBranchPrefix
 	}
 	branch := prefix + b.Domain + "-" + strconv.Itoa(b.Number)
+	if workflowPR {
+		branch = strings.TrimSpace(res.pr.Head.Ref)
+	}
 	dir, err := s.workspace.EnsureWorktree(ctx, project, baseDir, branch, baseBranch)
 	if err != nil {
 		return "", nil, fmt.Errorf("prepare resource worktree: %w", err)
@@ -143,7 +154,20 @@ func (s *Supervisor) ensurePullRequest(ctx context.Context, gc *gitea.Client, pr
 		}
 		return existing, false, nil
 	}
-	pr, err := gc.CreatePullRequest(ctx, publishPRTitle(b, res, s.cfg.WorkerID), publishPRBody(b, res, pc, reply, s.cfg.WorkerID, s.agentRole()), pc.Branch, pc.BaseBranch)
+	opts := gitea.PullRequestOptions{
+		Title: publishPRTitle(b, res, s.cfg.WorkerID),
+		Body:  publishPRBody(b, res, pc, reply, s.cfg.WorkerID, s.agentRole()),
+		Head:  pc.Branch, Base: pc.BaseBranch,
+	}
+	if project.Workflow != nil && project.Workflow.Enabled && project.Workflow.PR != nil {
+		cfg := project.Workflow.PR
+		opts.Assignees = append([]string(nil), cfg.DefaultAssignees...)
+		opts.Reviewers = append([]string(nil), cfg.DefaultReviewers...)
+		if cfg.LabelNewPR && strings.TrimSpace(cfg.ReviewLabel) != "" {
+			opts.Labels = []string{cfg.ReviewLabel}
+		}
+	}
+	pr, err := gc.CreatePullRequestWithOptions(ctx, opts)
 	if err != nil {
 		if again, ferr := gc.FindOpenPullRequest(ctx, pc.Branch, pc.BaseBranch); ferr == nil && again != nil {
 			if again.HTMLURL == "" && again.Number > 0 {
