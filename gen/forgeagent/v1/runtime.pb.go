@@ -297,8 +297,17 @@ type Worker struct {
 	RemoteAddr        string                 `protobuf:"bytes,10,opt,name=remote_addr,json=remoteAddr,proto3" json:"remote_addr,omitempty"`
 	StaleAfterSeconds int32                  `protobuf:"varint,11,opt,name=stale_after_seconds,json=staleAfterSeconds,proto3" json:"stale_after_seconds,omitempty"`
 	Summary           *WorkerSummary         `protobuf:"bytes,12,opt,name=summary,proto3" json:"summary,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// disabled is true when an administrator has manually taken this worker
+	// offline. Disabled workers cannot authenticate heartbeats/Bootstrap and
+	// therefore cannot receive new work.
+	Disabled bool `protobuf:"varint,13,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	// registered is true when the worker id exists in the Agent registry;
+	// unregistered legacy workers can only be forgotten.
+	Registered bool `protobuf:"varint,14,opt,name=registered,proto3" json:"registered,omitempty"`
+	// name is the human-readable Agent name when registered.
+	Name          string `protobuf:"bytes,15,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Worker) Reset() {
@@ -413,6 +422,27 @@ func (x *Worker) GetSummary() *WorkerSummary {
 		return x.Summary
 	}
 	return nil
+}
+
+func (x *Worker) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
+	}
+	return false
+}
+
+func (x *Worker) GetRegistered() bool {
+	if x != nil {
+		return x.Registered
+	}
+	return false
+}
+
+func (x *Worker) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
 }
 
 // Guardrails bounds AI token spend and failure storms for an agent.
@@ -3139,7 +3169,7 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"processing\x18\a \x01(\x05H\x00R\n" +
 	"processing\x88\x01\x01\x12'\n" +
 	"\x0fprocessing_keys\x18\b \x03(\tR\x0eprocessingKeysB\r\n" +
-	"\v_processing\"\x8f\x03\n" +
+	"\v_processing\"\xdf\x03\n" +
 	"\x06Worker\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x18\n" +
@@ -3155,7 +3185,12 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"remoteAddr\x12.\n" +
 	"\x13stale_after_seconds\x18\v \x01(\x05R\x11staleAfterSeconds\x126\n" +
-	"\asummary\x18\f \x01(\v2\x1c.forgeagent.v1.WorkerSummaryR\asummary\"\xc8\x02\n" +
+	"\asummary\x18\f \x01(\v2\x1c.forgeagent.v1.WorkerSummaryR\asummary\x12\x1a\n" +
+	"\bdisabled\x18\r \x01(\bR\bdisabled\x12\x1e\n" +
+	"\n" +
+	"registered\x18\x0e \x01(\bR\n" +
+	"registered\x12\x12\n" +
+	"\x04name\x18\x0f \x01(\tR\x04name\"\xc8\x02\n" +
 	"\n" +
 	"Guardrails\x12\x18\n" +
 	"\adisable\x18\x01 \x01(\bR\adisable\x120\n" +

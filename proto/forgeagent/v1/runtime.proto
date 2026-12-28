@@ -91,6 +91,15 @@ message Worker {
   string remote_addr = 10;
   int32 stale_after_seconds = 11;
   WorkerSummary summary = 12;
+  // disabled is true when an administrator has manually taken this worker
+  // offline. Disabled workers cannot authenticate heartbeats/Bootstrap and
+  // therefore cannot receive new work.
+  bool disabled = 13;
+  // registered is true when the worker id exists in the Agent registry;
+  // unregistered legacy workers can only be forgotten.
+  bool registered = 14;
+  // name is the human-readable Agent name when registered.
+  string name = 15;
 }
 
 // Guardrails bounds AI token spend and failure storms for an agent.

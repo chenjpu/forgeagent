@@ -325,7 +325,7 @@ func (h *connectService) GetOverview(ctx context.Context, _ *v1.GetOverviewReque
 	if err != nil {
 		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
 	}
-	workers, err := s.backend.ListWorkers(s.now())
+	workers, _, err := s.listWorkersWithAgents()
 	if err != nil {
 		return nil, connectErr(connect.CodeUnavailable, "failed to list workers")
 	}
@@ -908,19 +908,20 @@ func (h *connectService) ListWorkers(ctx context.Context, _ *v1.ListWorkersReque
 	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
 		return nil, err
 	}
-	workers, err := h.s.backend.ListWorkers(h.s.now())
+	workers, agents, err := h.s.listWorkersWithAgents()
 	if err != nil {
 		h.s.logf("control: list workers failed: %v", err)
 		return nil, connectErr(connect.CodeUnavailable, "failed to list workers")
 	}
 	resp := &v1.ListWorkersResponse{}
 	for _, w := range workers {
-		resp.Workers = append(resp.Workers, protoWorker(w))
-	}
-	for i := 1; i < len(resp.Workers); i++ {
-		for j := i; j > 0 && resp.Workers[j-1].GetWorkerId() > resp.Workers[j].GetWorkerId(); j-- {
-			resp.Workers[j-1], resp.Workers[j] = resp.Workers[j], resp.Workers[j-1]
+		pw := protoWorker(w)
+		if agent, ok := agents[w.WorkerID]; ok {
+			pw.Registered = true
+			pw.Disabled = agent.Disabled
+			pw.Name = agent.Name
 		}
+		resp.Workers = append(resp.Workers, pw)
 	}
 	doc, _, err := h.s.loadDoc()
 	if err != nil {

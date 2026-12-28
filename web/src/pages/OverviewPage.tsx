@@ -1,4 +1,4 @@
-import { DeleteOutlined } from "@ant-design/icons";
+import { CheckCircleOutlined, DeleteOutlined, StopOutlined } from "@ant-design/icons";
 import {
   App,
   Button,
@@ -18,7 +18,7 @@ import { useTranslation } from "react-i18next";
 import { AsyncView } from "../components/AsyncView";
 import { AutoRefresh } from "../components/AutoRefresh";
 import { overviewQueryKey, useMe, useOverview } from "../features/auth/hooks";
-import { workerClient } from "../lib/clients";
+import { agentClient, workerClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import { formatDateTime } from "../lib/time";
@@ -30,7 +30,8 @@ export function OverviewPage() {
   const queryClient = useQueryClient();
   const me = useMe();
   const role = me.data?.user?.role ?? "viewer";
-  const canOperator = role === "owner" || role === "admin" || role === "operator";
+  const canAdmin = role === "owner" || role === "admin";
+  const canOperator = canAdmin || role === "operator";
   const overview = useOverview();
   const workers = useQuery({
     queryKey: ["workers"],
@@ -47,11 +48,33 @@ export function OverviewPage() {
     onError: (err) => message.error(t(errorMessageKey(err))),
   });
 
+  const setManualOffline = useMutation({
+    mutationFn: (input: { id: string; disabled: boolean }) =>
+      agentClient.setAgentDisabled({ workerId: input.id, disabled: input.disabled }),
+    onSuccess: async (_, input) => {
+      message.success(t(input.disabled ? "overview.offlineDone" : "overview.onlineDone", { id: input.id }));
+      await queryClient.invalidateQueries({ queryKey: ["workers"] });
+      await queryClient.invalidateQueries({ queryKey: overviewQueryKey });
+    },
+    onError: (err) => message.error(t(errorMessageKey(err))),
+  });
+
   const handleForget = (id: string) => {
     modal.confirm({
       title: t("overview.forget"),
       content: t("overview.forgetConfirm"),
       onOk: () => deleteWorker.mutateAsync(id),
+    });
+  };
+
+  const handleManualOffline = (worker: Worker, disabled: boolean) => {
+    modal.confirm({
+      title: t(disabled ? "overview.offlineTitle" : "overview.onlineTitle", { id: worker.workerId }),
+      content: t(disabled ? "overview.offlineConfirm" : "overview.onlineConfirm", { id: worker.workerId }),
+      okText: t(disabled ? "overview.offlineAction" : "overview.enableAction"),
+      okButtonProps: disabled ? { danger: true } : undefined,
+      cancelText: t("common.cancel"),
+      onOk: () => setManualOffline.mutateAsync({ id: worker.workerId, disabled }),
     });
   };
 
@@ -133,7 +156,18 @@ export function OverviewPage() {
                     dataSource={data.workers}
                     scroll={{ x: 1180 }}
                     columns={[
-                      { title: t("overview.workerId"), dataIndex: "workerId" },
+                      {
+                        title: t("overview.workerId"),
+                        dataIndex: "workerId",
+                        render: (_: string, w) => (
+                          <div>
+                            <Typography.Text strong>{w.workerId}</Typography.Text>
+                            {w.name ? (
+                              <div style={{ color: "rgba(0,0,0,.45)", fontSize: 12 }}>{w.name}</div>
+                            ) : null}
+                          </div>
+                        ),
+                      },
                       { title: t("overview.host"), dataIndex: "hostname", render: (v) => v || "-" },
                       { title: t("overview.version"), dataIndex: "version", render: (v) => v || "-" },
                       {
@@ -166,11 +200,14 @@ export function OverviewPage() {
                       {
                         title: t("overview.status"),
                         dataIndex: "online",
-                        render: (online: boolean) => (
-                          <Tag color={online ? "success" : "default"}>
-                            {online ? t("overview.online") : t("overview.offline")}
-                          </Tag>
-                        ),
+                        render: (_: unknown, w) =>
+                          w.disabled ? (
+                            <Tag color="default">{t("overview.manuallyOffline")}</Tag>
+                          ) : (
+                            <Tag color={w.online ? "success" : "default"}>
+                              {w.online ? t("overview.online") : t("overview.offline")}
+                            </Tag>
+                          ),
                       },
                       {
                         title: t("overview.processingStatus"),
@@ -200,16 +237,43 @@ export function OverviewPage() {
                         title: t("common.actions"),
                         render: (_: unknown, w) => (
                           <Space size={[4, 4]} wrap>
-                            <Button
-                              size="small"
-                              danger
-                              icon={<DeleteOutlined />}
-                              disabled={!canOperator}
-                              loading={deleteWorker.isPending}
-                              onClick={() => handleForget(w.workerId)}
-                            >
-                              {t("overview.forget")}
-                            </Button>
+                            {w.registered ? (
+                              w.disabled ? (
+                                <Button
+                                  size="small"
+                                  icon={<CheckCircleOutlined />}
+                                  disabled={!canAdmin}
+                                  title={!canAdmin ? t("overview.offlineAdminOnly") : undefined}
+                                  loading={setManualOffline.isPending}
+                                  onClick={() => handleManualOffline(w, false)}
+                                >
+                                  {t("overview.enableAction")}
+                                </Button>
+                              ) : (
+                                <Button
+                                  size="small"
+                                  danger
+                                  icon={<StopOutlined />}
+                                  disabled={!canAdmin}
+                                  title={!canAdmin ? t("overview.offlineAdminOnly") : undefined}
+                                  loading={setManualOffline.isPending}
+                                  onClick={() => handleManualOffline(w, true)}
+                                >
+                                  {t("overview.offlineAction")}
+                                </Button>
+                              )
+                            ) : (
+                              <Button
+                                size="small"
+                                danger
+                                icon={<DeleteOutlined />}
+                                disabled={!canOperator}
+                                loading={deleteWorker.isPending}
+                                onClick={() => handleForget(w.workerId)}
+                              >
+                                {t("overview.forget")}
+                              </Button>
+                            )}
                           </Space>
                         ),
                       },

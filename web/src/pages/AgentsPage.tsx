@@ -329,10 +329,11 @@ export function AgentsPage() {
       return;
     }
     modal.confirm({
-      title: t("agents.disable"),
+      title: t("agents.actionOffline"),
       content: t("agents.disableConfirm", { id: agent.workerId }),
-      okText: t("agents.disable"),
+      okText: t("agents.actionOffline"),
       cancelText: t("common.cancel"),
+      okButtonProps: { danger: true },
       onOk: run,
     });
   };
@@ -492,7 +493,7 @@ export function AgentsPage() {
                   dataIndex: "disabled",
                   render: (disabled: boolean) => (
                     <Tag color={disabled ? "default" : "success"}>
-                      {disabled ? t("agents.disabledState") : t("agents.enabled")}
+                      {disabled ? t("agents.statusOffline") : t("agents.statusEnabled")}
                     </Tag>
                   ),
                 },
@@ -546,16 +547,17 @@ export function AgentsPage() {
                           loading={setDisabled.isPending}
                           onClick={() => confirmToggle(a, false)}
                         >
-                          {t("agents.enabled")}
+                          {t("agents.actionEnable")}
                         </Button>
                       ) : (
                         <Button
                           size="small"
+                          danger
                           icon={<StopOutlined />}
                           loading={setDisabled.isPending}
                           onClick={() => confirmToggle(a, true)}
                         >
-                          {t("agents.disabledState")}
+                          {t("agents.actionOffline")}
                         </Button>
                       )}
                       <Button

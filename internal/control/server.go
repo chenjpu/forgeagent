@@ -687,18 +687,65 @@ func (s *Server) handleGetBot(w http.ResponseWriter, r *http.Request) {
 
 // ---- workers / state / events / replies ----
 
-func (s *Server) handleWorkers(w http.ResponseWriter, _ *http.Request) {
+// listWorkersWithAgents returns relay heartbeat snapshots merged with the
+// registered Agent identities. Disabled or offline registered agents stay
+// visible (without a heartbeat snapshot) so operators can bring them back
+// online; legacy unregistered workers are returned as well.
+func (s *Server) listWorkersWithAgents() ([]state.WorkerStatus, map[string]state.AgentRecord, error) {
 	workers, err := s.backend.ListWorkers(s.now())
+	if err != nil {
+		return nil, nil, err
+	}
+	agents, err := s.backend.ListAgents()
+	if err != nil {
+		return nil, nil, err
+	}
+	byID := make(map[string]state.AgentRecord, len(agents))
+	for _, a := range agents {
+		byID[a.WorkerID] = a
+	}
+	seen := make(map[string]bool, len(workers))
+	for _, w := range workers {
+		seen[w.WorkerID] = true
+	}
+	for id := range byID {
+		if seen[id] {
+			continue
+		}
+		workers = append(workers, state.WorkerStatus{
+			WorkerHeartbeat: state.WorkerHeartbeat{WorkerID: id},
+			Online:          false,
+		})
+	}
+	sort.Slice(workers, func(i, j int) bool { return workers[i].WorkerID < workers[j].WorkerID })
+	return workers, byID, nil
+}
+
+type workerRESTView struct {
+	state.WorkerStatus
+	Registered bool   `json:"registered"`
+	Disabled   bool   `json:"disabled"`
+	Name       string `json:"name,omitempty"`
+}
+
+func (s *Server) handleWorkers(w http.ResponseWriter, _ *http.Request) {
+	workers, agents, err := s.listWorkersWithAgents()
 	if err != nil {
 		s.logf("control: list workers failed: %v", err)
 		writeError(w, http.StatusServiceUnavailable, "failed to list workers")
 		return
 	}
-	if workers == nil {
-		workers = []state.WorkerStatus{}
+	views := make([]workerRESTView, 0, len(workers))
+	for _, w := range workers {
+		view := workerRESTView{WorkerStatus: w}
+		if agent, ok := agents[w.WorkerID]; ok {
+			view.Registered = true
+			view.Disabled = agent.Disabled
+			view.Name = agent.Name
+		}
+		views = append(views, view)
 	}
-	sort.Slice(workers, func(i, j int) bool { return workers[i].WorkerID < workers[j].WorkerID })
-	writeJSON(w, http.StatusOK, map[string]any{"workers": workers})
+	writeJSON(w, http.StatusOK, map[string]any{"workers": views})
 }
 
 func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
@@ -1168,7 +1215,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "failed to load platform config")
 		return
 	}
-	workers, err := s.backend.ListWorkers(s.now())
+	workers, _, err := s.listWorkersWithAgents()
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "failed to list workers")
 		return
