@@ -84,6 +84,14 @@ func TestProjectWorkspaceProtoRoundTrip(t *testing.T) {
 		},
 		Publish: settings.PublishConfig{Enabled: true, BaseBranch: "main", BranchPrefix: "forgeagent/"},
 		Model:   "agnes/agnes-2.0-flash",
+		Workflow: &settings.WorkflowConfig{
+			Enabled: true, ParticipantsOnly: true,
+			Design: &settings.DesignWorkflowConfig{InProgressLabel: "status/design-in-progress", ReviewLabel: "status/needs-design-review", ApprovedLabel: "status/design-approved", Prompt: "design prompt"},
+			PR: &settings.PRWorkflowConfig{
+				ReviewLabel: "status/needs-human-review", AutoMerge: true, MergeMethod: "squash", Cleanup: true, LabelNewPR: true,
+				DefaultAssignees: []string{"alice"}, DefaultReviewers: []string{"bob"}, HighRiskPaths: []string{"internal/auth/"}, MergeCommands: []string{"可合并"},
+			},
+		},
 	}
 	view := protoProjectView(in)
 	if view.GetWorkdir() != "team/repo" || view.GetToolProfile() != settings.ToolProfileReadWrite || len(view.GetPermissions()) != 2 || view.GetPermissions()[1].GetAction() != "read" {
@@ -104,6 +112,12 @@ func TestProjectWorkspaceProtoRoundTrip(t *testing.T) {
 	}
 	if out.Model != in.Model {
 		t.Fatalf("model round trip = %+v", out)
+	}
+	if out.Workflow == nil || !out.Workflow.Enabled || !out.Workflow.ParticipantsOnly || out.Workflow.Design == nil || out.Workflow.PR == nil {
+		t.Fatalf("workflow round trip = %+v", out.Workflow)
+	}
+	if out.Workflow.Design.ReviewLabel != "status/needs-design-review" || out.Workflow.PR.ReviewLabel != "status/needs-human-review" || !out.Workflow.PR.AutoMerge || len(out.Workflow.PR.DefaultReviewers) != 1 || out.Workflow.PR.DefaultReviewers[0] != "bob" {
+		t.Fatalf("workflow detail round trip = %+v", out.Workflow)
 	}
 	// Secret-bearing fields must stay empty in views.
 	if view.GetToken() != "" || view.GetBotToken() != "" || view.GetWebhookSecret() != "" {

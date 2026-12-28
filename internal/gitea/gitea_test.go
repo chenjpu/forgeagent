@@ -40,6 +40,18 @@ func TestNormalizeIssueComment(t *testing.T) {
 	}
 }
 
+func TestNormalizeReviewCommentEvent(t *testing.T) {
+	payload := `{"action":"created","number":5,"repository":{"id":1,"full_name":"o/r"},"sender":{"login":"bob"},
+	"pull_request":{"number":5}}`
+	b, reason, err := Normalize("demo", "https://git.example", "", "pull_request_review_comment", "d-rc", []byte(payload), time.Now())
+	if err != nil || reason != "" {
+		t.Fatalf("Normalize = %v, %q, %v", b, reason, err)
+	}
+	if b.Domain != event.DomainPR || b.Number != 5 || b.Kind != "review_comment" || b.Action != "created" {
+		t.Fatalf("unexpected: %+v", b)
+	}
+}
+
 func TestNormalizePRCommentUsesPRDomain(t *testing.T) {
 	payload := `{"action":"created","number":5,"repository":{"id":1,"full_name":"o/r"},"sender":{"login":"bob"},
 	"issue":{"number":5,"pull_request":{"merged":false}},"pull_request":{"number":5},"comment":{"body":"hi"}}`

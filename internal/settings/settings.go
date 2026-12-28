@@ -156,6 +156,140 @@ func validateGitBranchName(name string) error {
 	return nil
 }
 
+// WorkflowConfig enables the deterministic review workflow: label-driven Issue
+// design rounds, PR review repair, guarded merge and post-merge cleanup. When
+// nil the worker keeps the legacy mention/label trigger behavior unchanged.
+type WorkflowConfig struct {
+	Enabled          bool                  `json:"enabled,omitempty"`
+	ParticipantsOnly bool                  `json:"participants_only,omitempty"`
+	Design           *DesignWorkflowConfig `json:"design,omitempty"`
+	PR               *PRWorkflowConfig     `json:"pr,omitempty"`
+}
+
+// DesignWorkflowConfig controls the Issue design lifecycle. Empty labels fall
+// back to RongLabel's status/design-* labels during normalization.
+type DesignWorkflowConfig struct {
+	InProgressLabel string `json:"in_progress_label,omitempty"`
+	ReviewLabel     string `json:"review_label,omitempty"`
+	ApprovedLabel   string `json:"approved_label,omitempty"`
+	PlaceholderText string `json:"placeholder_text,omitempty"`
+	Prompt          string `json:"prompt,omitempty"`
+	ReviewPrompt    string `json:"review_prompt,omitempty"`
+}
+
+// PRWorkflowConfig controls PR review repair, guarded merge and cleanup. A PR
+// without ReviewLabel is eligible for auto-merge when AutoMerge is enabled and
+// it does not touch high-risk paths.
+type PRWorkflowConfig struct {
+	ReviewLabel      string   `json:"review_label,omitempty"`
+	AutoMerge        bool     `json:"auto_merge,omitempty"`
+	MergeMethod      string   `json:"merge_method,omitempty"`
+	SkipChecks       bool     `json:"skip_checks,omitempty"`
+	Cleanup          bool     `json:"cleanup,omitempty"`
+	LabelNewPR       bool     `json:"label_new_pr,omitempty"`
+	DefaultAssignees []string `json:"default_assignees,omitempty"`
+	DefaultReviewers []string `json:"default_reviewers,omitempty"`
+	HighRiskPaths    []string `json:"high_risk_paths,omitempty"`
+	MergeCommands    []string `json:"merge_commands,omitempty"`
+	Prompt           string   `json:"prompt,omitempty"`
+	// PostMergePrompt, when non-empty, runs a cleanup turn after a merge to
+	// update repository docs (roadmap/decisions) and open a short cleanup PR.
+	PostMergePrompt string `json:"post_merge_prompt,omitempty"`
+}
+
+const (
+	DefaultDesignInProgressLabel = "status/design-in-progress"
+	DefaultDesignReviewLabel     = "status/needs-design-review"
+	DefaultDesignApprovedLabel   = "status/design-approved"
+	DefaultPRReviewLabel         = "status/needs-human-review"
+	DefaultPRMergeMethod         = "squash"
+)
+
+var defaultHighRiskPRPaths = []string{
+	"internal/auth/", "internal/scope/", "migrations/", "internal/storage/", "internal/export/", "proto/",
+}
+
+var defaultMergeCommands = []string{"lgtm", "可合并", "可以合并", "/merge", "approve"}
+
+// NormalizeWorkflowConfig trims and validates workflow settings and fills the
+// documented defaults. A nil config stays nil.
+func NormalizeWorkflowConfig(c *WorkflowConfig) (*WorkflowConfig, error) {
+	if c == nil {
+		return nil, nil
+	}
+	out := *c
+	if out.Design != nil {
+		d := *out.Design
+		d.InProgressLabel = strings.TrimSpace(d.InProgressLabel)
+		d.ReviewLabel = strings.TrimSpace(d.ReviewLabel)
+		d.ApprovedLabel = strings.TrimSpace(d.ApprovedLabel)
+		if d.InProgressLabel == "" {
+			d.InProgressLabel = DefaultDesignInProgressLabel
+		}
+		if d.ReviewLabel == "" {
+			d.ReviewLabel = DefaultDesignReviewLabel
+		}
+		if d.ApprovedLabel == "" {
+			d.ApprovedLabel = DefaultDesignApprovedLabel
+		}
+		d.PlaceholderText = strings.TrimSpace(d.PlaceholderText)
+		d.Prompt = strings.TrimSpace(d.Prompt)
+		d.ReviewPrompt = strings.TrimSpace(d.ReviewPrompt)
+		if sameLabel(d.InProgressLabel, d.ReviewLabel) || sameLabel(d.InProgressLabel, d.ApprovedLabel) || sameLabel(d.ReviewLabel, d.ApprovedLabel) {
+			return nil, fmt.Errorf("workflow.design labels must be distinct")
+		}
+		out.Design = &d
+	}
+	if out.PR != nil {
+		p := *out.PR
+		p.ReviewLabel = strings.TrimSpace(p.ReviewLabel)
+		if p.ReviewLabel == "" {
+			p.ReviewLabel = DefaultPRReviewLabel
+		}
+		p.MergeMethod = strings.ToLower(strings.TrimSpace(p.MergeMethod))
+		if p.MergeMethod == "" {
+			p.MergeMethod = DefaultPRMergeMethod
+		}
+		switch p.MergeMethod {
+		case "squash", "merge", "rebase":
+		default:
+			return nil, fmt.Errorf("workflow.pr.merge_method %q is invalid (want squash, merge or rebase)", p.MergeMethod)
+		}
+		p.DefaultAssignees = uniqueNonEmpty(p.DefaultAssignees)
+		p.DefaultReviewers = uniqueNonEmpty(p.DefaultReviewers)
+		p.HighRiskPaths = uniqueNonEmpty(p.HighRiskPaths)
+		if len(p.HighRiskPaths) == 0 {
+			p.HighRiskPaths = append([]string(nil), defaultHighRiskPRPaths...)
+		}
+		p.MergeCommands = uniqueNonEmpty(p.MergeCommands)
+		if len(p.MergeCommands) == 0 {
+			p.MergeCommands = append([]string(nil), defaultMergeCommands...)
+		}
+		p.Prompt = strings.TrimSpace(p.Prompt)
+		p.PostMergePrompt = strings.TrimSpace(p.PostMergePrompt)
+		out.PR = &p
+	}
+	return &out, nil
+}
+
+func uniqueNonEmpty(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[strings.ToLower(s)] {
+			continue
+		}
+		seen[strings.ToLower(s)] = true
+		out = append(out, s)
+	}
+	return out
+}
+
+func sameLabel(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+}
+
 // Project binds one project to one repository, its credentials and its trigger
 // rules. Secrets in this struct are stored in the internal KV bucket and must
 // never be returned unmasked by the control API.
@@ -200,6 +334,8 @@ type Project struct {
 	// Publish enables the optional commit/push/PR workflow for workspace edits.
 	Publish  PublishConfig `json:"publish,omitempty"`
 	Triggers Triggers      `json:"triggers"`
+	// Workflow enables deterministic Issue design/PR review lifecycle actions.
+	Workflow *WorkflowConfig `json:"workflow,omitempty"`
 }
 
 // NormalizeProvider validates and normalizes the upstream Git platform type.

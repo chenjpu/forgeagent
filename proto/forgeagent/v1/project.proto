@@ -51,6 +51,37 @@ message PublishConfig {
   string branch_prefix = 3;
 }
 
+message DesignWorkflowConfig {
+  string in_progress_label = 1;
+  string review_label = 2;
+  string approved_label = 3;
+  string placeholder_text = 4;
+  string prompt = 5;
+  string review_prompt = 6;
+}
+
+message PRWorkflowConfig {
+  string review_label = 1;
+  bool auto_merge = 2;
+  string merge_method = 3;
+  bool skip_checks = 4;
+  bool cleanup = 5;
+  bool label_new_pr = 6;
+  repeated string default_reviewers = 7;
+  repeated string high_risk_paths = 8;
+  repeated string merge_commands = 9;
+  string prompt = 10;
+  repeated string default_assignees = 11;
+  string post_merge_prompt = 12;
+}
+
+message WorkflowConfig {
+  bool enabled = 1;
+  bool participants_only = 2;
+  DesignWorkflowConfig design = 3;
+  PRWorkflowConfig pr = 4;
+}
+
 message Project {
   string id = 1;
   string name = 2;
@@ -93,6 +124,8 @@ message Project {
   bool paused = 23;
   // guardrails is the project-level AI risk policy shared by agents/workers.
   Guardrails guardrails = 24;
+  // workflow enables deterministic Issue design / PR review lifecycle actions.
+  WorkflowConfig workflow = 25;
 }
 
 message ListProjectsRequest {}

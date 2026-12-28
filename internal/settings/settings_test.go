@@ -278,3 +278,35 @@ func TestValidateWorkdir(t *testing.T) {
 		t.Errorf("NUL byte check = %v", err)
 	}
 }
+
+func TestNormalizeWorkflowConfigDefaultsAndValidation(t *testing.T) {
+	out, err := NormalizeWorkflowConfig(&WorkflowConfig{
+		Enabled: true, ParticipantsOnly: true,
+		Design: &DesignWorkflowConfig{},
+		PR:     &PRWorkflowConfig{AutoMerge: true, Cleanup: true},
+	})
+	if err != nil {
+		t.Fatalf("NormalizeWorkflowConfig: %v", err)
+	}
+	if !out.Enabled || !out.ParticipantsOnly || out.Design == nil || out.PR == nil {
+		t.Fatalf("workflow = %+v", out)
+	}
+	if out.Design.InProgressLabel != DefaultDesignInProgressLabel || out.Design.ReviewLabel != DefaultDesignReviewLabel || out.Design.ApprovedLabel != DefaultDesignApprovedLabel {
+		t.Fatalf("design defaults = %+v", out.Design)
+	}
+	if out.PR.ReviewLabel != DefaultPRReviewLabel || out.PR.MergeMethod != "squash" {
+		t.Fatalf("pr defaults = %+v", out.PR)
+	}
+	if len(out.PR.HighRiskPaths) == 0 || len(out.PR.MergeCommands) == 0 {
+		t.Fatalf("pr defaults missing paths/commands: %+v", out.PR)
+	}
+	if _, err := NormalizeWorkflowConfig(&WorkflowConfig{Design: &DesignWorkflowConfig{InProgressLabel: "x", ReviewLabel: "X"}}); err == nil {
+		t.Fatal("expected duplicate design label error")
+	}
+	if _, err := NormalizeWorkflowConfig(&WorkflowConfig{PR: &PRWorkflowConfig{MergeMethod: "fast-forward"}}); err == nil {
+		t.Fatal("expected invalid merge method error")
+	}
+	if nilOut, err := NormalizeWorkflowConfig(nil); err != nil || nilOut != nil {
+		t.Fatalf("nil workflow = %+v, %v", nilOut, err)
+	}
+}

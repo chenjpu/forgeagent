@@ -63,6 +63,14 @@ func Normalize(projectID, giteaBaseURL, botUsername, eventType, delivery string,
 			return event.Event{}, "ignored: unsupported review action " + action, nil
 		}
 
+	case "pull_request_review_comment":
+		domain = event.DomainPR
+		kind = "review_comment"
+		action = normalizeAction(action, "created")
+		if !isOneOf(action, "created", "edited", "deleted") {
+			return event.Event{}, "ignored: unsupported review comment action " + action, nil
+		}
+
 	case "pull_request_review_request":
 		domain = event.DomainPR
 		kind = "review_request"
