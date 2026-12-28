@@ -701,6 +701,54 @@ func (c *Client) DeleteBranch(ctx context.Context, branch string, ignoreMissing 
 	return nil
 }
 
+// CommitTime returns the committer/author timestamp of a commit when the Gitea
+// API exposes it. Different Gitea versions wrap the identity fields
+// differently, so the response is parsed defensively and an unknown shape
+// returns a zero time with no error.
+func (c *Client) CommitTime(ctx context.Context, sha string) (time.Time, error) {
+	sha = strings.TrimSpace(sha)
+	if sha == "" {
+		return time.Time{}, errors.New("commit time: commit sha is empty")
+	}
+	var raw map[string]any
+	path := "/git/commits/" + url.PathEscape(sha)
+	if err := c.do(ctx, http.MethodGet, c.apiURL(path, nil), nil, &raw); err != nil {
+		return time.Time{}, err
+	}
+	candidates := []string{
+		"committer.date", "committer.time", "author.date", "author.time",
+		"commit.committer.date", "commit.committer.time", "commit.author.date", "commit.author.time",
+		"created", "date",
+	}
+	for _, key := range candidates {
+		if ts := lookupPathString(raw, key); ts != "" {
+			for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05Z0700", "2006-01-02 15:04:05 -0700 MST"} {
+				if t, err := time.Parse(layout, ts); err == nil {
+					return t.UTC(), nil
+				}
+			}
+		}
+	}
+	return time.Time{}, nil
+}
+
+func lookupPathString(m map[string]any, path string) string {
+	parts := strings.Split(path, ".")
+	var cur any = m
+	for _, p := range parts {
+		obj, ok := cur.(map[string]any)
+		if !ok {
+			return ""
+		}
+		cur, ok = obj[p]
+		if !ok {
+			cur = obj[strings.ToUpper(p[:1])+p[1:]]
+		}
+	}
+	s, _ := cur.(string)
+	return strings.TrimSpace(s)
+}
+
 // CombinedStatus returns the combined commit status state for a commit SHA
 // (for example "success", "pending", "failure", "error").
 func (c *Client) CombinedStatus(ctx context.Context, sha string) (string, error) {

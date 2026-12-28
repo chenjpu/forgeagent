@@ -402,16 +402,27 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 		head = rec.HeadSHA
 	}
 	if head != "" && !strings.EqualFold(head, rec.HeadSHA) {
-		if rec.HeadSHA == "" {
-			// First observation of the head: allow confirmation comments made
-			// after the PR was opened (no local observation boundary yet).
-			if !pr.CreatedAt.IsZero() {
-				rec.HeadObservedAt = pr.CreatedAt.UTC().Format(time.RFC3339)
+		observed := time.Time{}
+		if ct, err := gc.CommitTime(ctx, head); err == nil && !ct.IsZero() {
+			observed = ct
+		}
+		if observed.IsZero() {
+			if rec.HeadSHA == "" {
+				// First observation of the head: allow confirmation comments
+				// made after the PR was opened.
+				if !pr.CreatedAt.IsZero() {
+					observed = pr.CreatedAt.UTC()
+				}
 			} else {
-				rec.HeadObservedAt = ""
+				// Fallback when the commit endpoint is unavailable: use the
+				// event time so older confirmations do not carry over.
+				observed = parseTimeOrZero(eventObservedAt(b, s.now()))
 			}
+		}
+		if !observed.IsZero() {
+			rec.HeadObservedAt = observed.UTC().Format(time.RFC3339)
 		} else {
-			rec.HeadObservedAt = eventObservedAt(b, s.now())
+			rec.HeadObservedAt = ""
 		}
 		rec.HeadSHA = head
 	}

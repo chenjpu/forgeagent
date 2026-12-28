@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClientEditCommentAndLabels(t *testing.T) {
@@ -159,5 +160,25 @@ func TestClientPullReviewMergeAndMetadata(t *testing.T) {
 	}
 	if state, err := c.CombinedStatus(ctx, "sha1"); err != nil || state != "success" {
 		t.Fatalf("CombinedStatus = %q, %v", state, err)
+	}
+}
+
+func TestClientCommitTime(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/repos/o/r/git/commits/sha1" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"commit":{"committer":{"date":"2026-12-28T01:02:03Z"}}}`))
+	}))
+	defer ts.Close()
+	c, err := NewClient(ts.URL, "tok", "o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.CommitTime(context.Background(), "sha1")
+	if err != nil || got.Format(time.RFC3339) != "2026-12-28T01:02:03Z" {
+		t.Fatalf("CommitTime = %v, %v", got, err)
 	}
 }
