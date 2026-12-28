@@ -72,6 +72,7 @@ message PRWorkflowConfig {
   repeated string merge_commands = 9;
   string prompt = 10;
   repeated string default_assignees = 11;
+  string post_merge_prompt = 12;
 }
 
 message WorkflowConfig {

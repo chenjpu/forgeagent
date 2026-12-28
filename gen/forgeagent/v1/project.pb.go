@@ -350,6 +350,7 @@ type PRWorkflowConfig struct {
 	MergeCommands    []string               `protobuf:"bytes,9,rep,name=merge_commands,json=mergeCommands,proto3" json:"merge_commands,omitempty"`
 	Prompt           string                 `protobuf:"bytes,10,opt,name=prompt,proto3" json:"prompt,omitempty"`
 	DefaultAssignees []string               `protobuf:"bytes,11,rep,name=default_assignees,json=defaultAssignees,proto3" json:"default_assignees,omitempty"`
+	PostMergePrompt  string                 `protobuf:"bytes,12,opt,name=post_merge_prompt,json=postMergePrompt,proto3" json:"post_merge_prompt,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -459,6 +460,13 @@ func (x *PRWorkflowConfig) GetDefaultAssignees() []string {
 		return x.DefaultAssignees
 	}
 	return nil
+}
+
+func (x *PRWorkflowConfig) GetPostMergePrompt() string {
+	if x != nil {
+		return x.PostMergePrompt
+	}
+	return ""
 }
 
 type WorkflowConfig struct {
@@ -1709,7 +1717,7 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\x0eapproved_label\x18\x03 \x01(\tR\rapprovedLabel\x12)\n" +
 	"\x10placeholder_text\x18\x04 \x01(\tR\x0fplaceholderText\x12\x16\n" +
 	"\x06prompt\x18\x05 \x01(\tR\x06prompt\x12#\n" +
-	"\rreview_prompt\x18\x06 \x01(\tR\freviewPrompt\"\x95\x03\n" +
+	"\rreview_prompt\x18\x06 \x01(\tR\freviewPrompt\"\xc1\x03\n" +
 	"\x10PRWorkflowConfig\x12!\n" +
 	"\freview_label\x18\x01 \x01(\tR\vreviewLabel\x12\x1d\n" +
 	"\n" +
@@ -1725,7 +1733,8 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\x0emerge_commands\x18\t \x03(\tR\rmergeCommands\x12\x16\n" +
 	"\x06prompt\x18\n" +
 	" \x01(\tR\x06prompt\x12+\n" +
-	"\x11default_assignees\x18\v \x03(\tR\x10defaultAssignees\"\xc5\x01\n" +
+	"\x11default_assignees\x18\v \x03(\tR\x10defaultAssignees\x12*\n" +
+	"\x11post_merge_prompt\x18\f \x01(\tR\x0fpostMergePrompt\"\xc5\x01\n" +
 	"\x0eWorkflowConfig\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12+\n" +
 	"\x11participants_only\x18\x02 \x01(\bR\x10participantsOnly\x12;\n" +

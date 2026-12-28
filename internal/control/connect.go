@@ -129,6 +129,7 @@ func protoWorkflowFromSettings(w *settings.WorkflowConfig) *v1.WorkflowConfig {
 			HighRiskPaths:    append([]string(nil), w.PR.HighRiskPaths...),
 			MergeCommands:    append([]string(nil), w.PR.MergeCommands...),
 			Prompt:           w.PR.Prompt,
+			PostMergePrompt:  w.PR.PostMergePrompt,
 		}
 	}
 	return out
@@ -162,6 +163,7 @@ func settingsWorkflowFromProto(w *v1.WorkflowConfig) *settings.WorkflowConfig {
 			HighRiskPaths:    append([]string(nil), p.GetHighRiskPaths()...),
 			MergeCommands:    append([]string(nil), p.GetMergeCommands()...),
 			Prompt:           p.GetPrompt(),
+			PostMergePrompt:  p.GetPostMergePrompt(),
 		}
 	}
 	return out

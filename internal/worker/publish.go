@@ -18,6 +18,9 @@ type publishContext struct {
 	Worktree   string
 	Branch     string
 	BaseBranch string
+	// Closeout marks a post-merge docs cleanup PR: it is opened without the
+	// human-review label/reviewers so it can follow the auto-merge path.
+	Closeout bool
 }
 
 type publishResult struct {
@@ -33,16 +36,43 @@ type publishResult struct {
 // With publish disabled this is the shared project workspace checkout. With
 // publish enabled each resource gets an isolated git worktree on a
 // deterministic branch, so concurrent issues/PRs never edit the same files.
-func (s *Supervisor) prepareSessionWorkspace(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData) (string, *publishContext, error) {
+func (s *Supervisor) prepareSessionWorkspace(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData, wf *workflowDecision) (string, *publishContext, error) {
 	baseDir, err := s.workspace.Ensure(ctx, project)
 	if err != nil {
 		return "", nil, fmt.Errorf("prepare project workspace: %w", err)
 	}
+	closeout := wf != nil && wf.Action == "pr_post_merge_cleanup"
 	if !project.Publish.Enabled {
+		if closeout {
+			return "", nil, errors.New("post_merge_prompt requires publish.enabled")
+		}
 		return baseDir, nil, nil
 	}
 	if baseDir == "" {
 		return "", nil, fmt.Errorf("project %q: publish.enabled requires a workspace checkout", project.ID)
+	}
+	if closeout {
+		baseBranch := strings.TrimSpace(project.Publish.BaseBranch)
+		if baseBranch == "" {
+			repo, err := gc.GetRepository(ctx)
+			if err != nil {
+				return "", nil, fmt.Errorf("fetch repository info: %w", err)
+			}
+			baseBranch = strings.TrimSpace(repo.DefaultBranch)
+			if baseBranch == "" {
+				return "", nil, errors.New("repository has no default branch")
+			}
+		}
+		prefix := strings.TrimSpace(project.Publish.BranchPrefix)
+		if prefix == "" {
+			prefix = settings.DefaultBranchPrefix
+		}
+		branch := prefix + "closeout-" + strconv.Itoa(b.Number)
+		dir, err := s.workspace.EnsureWorktree(ctx, project, baseDir, branch, baseBranch)
+		if err != nil {
+			return "", nil, fmt.Errorf("prepare cleanup worktree: %w", err)
+		}
+		return dir, &publishContext{Worktree: dir, Branch: branch, BaseBranch: baseBranch, Closeout: true}, nil
 	}
 	baseBranch := strings.TrimSpace(project.Publish.BaseBranch)
 	workflowPR := workflowEnabled(project) && b.Domain == event.DomainPR && res.pr != nil && strings.TrimSpace(res.pr.Head.Ref) != ""
@@ -159,7 +189,7 @@ func (s *Supervisor) ensurePullRequest(ctx context.Context, gc *gitea.Client, pr
 		Body:  publishPRBody(b, res, pc, reply, s.cfg.WorkerID, s.agentRole()),
 		Head:  pc.Branch, Base: pc.BaseBranch,
 	}
-	if project.Workflow != nil && project.Workflow.Enabled && project.Workflow.PR != nil {
+	if !pc.Closeout && project.Workflow != nil && project.Workflow.Enabled && project.Workflow.PR != nil {
 		cfg := project.Workflow.PR
 		opts.Assignees = append([]string(nil), cfg.DefaultAssignees...)
 		opts.Reviewers = append([]string(nil), cfg.DefaultReviewers...)

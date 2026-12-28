@@ -963,7 +963,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}()
 	}
 
-	wsDir, pubCtx, err := s.prepareSessionWorkspace(ctx, gc, project, b, res)
+	wsDir, pubCtx, err := s.prepareSessionWorkspace(ctx, gc, project, b, res, wf)
 	if err != nil {
 		return fmt.Errorf("prepare session workspace: %w", err)
 	}
@@ -1059,7 +1059,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		durationMS = 0
 	}
 	s.reportUsage(b, sessionID, modelRaw, durationMS, turnUsage)
-	if pubCtx != nil && (!workflowTurn || wf.Action == "pr_repair") {
+	if pubCtx != nil && (!workflowTurn || wf.Action == "pr_repair" || wf.Action == "pr_post_merge_cleanup") {
 		pub, err := s.publishChanges(ctx, gc, project, b, res, pubCtx, reply)
 		if err != nil {
 			return fmt.Errorf("publish workspace changes: %w", err)
@@ -1071,7 +1071,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			rec.Branch = pub.Branch
 			rec.PullRequestURL = pub.PullRequestURL
 			if workflowEnabled(project) && project.Workflow.PR != nil && pub.PullRequestNumber > 0 {
-				s.registerPublishedPR(b.Project, pub)
+				s.registerPublishedPR(b.Project, pub, wf != nil && wf.Action == "pr_post_merge_cleanup")
 			}
 		}
 	}
@@ -1159,6 +1159,10 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}
 		if wf.LastReviewCommentID > rec.LastReviewCommentID {
 			rec.LastReviewCommentID = wf.LastReviewCommentID
+		}
+		if wf.Action == "pr_post_merge_cleanup" {
+			rec.PostMergePending = false
+			rec.PostMergeDone = true
 		}
 	}
 	if err := s.store.PutResource(b.Key(), rec); err != nil {
@@ -1369,7 +1373,7 @@ func (s *Supervisor) reconcileOnce(ctx context.Context) {
 		}
 		workflowPR := workflowEnabled(project) && domain == event.DomainPR && project.Workflow.PR != nil
 		if workflowPR {
-			if strings.EqualFold(strings.TrimSpace(issue.State), "closed") {
+			if strings.EqualFold(strings.TrimSpace(issue.State), "closed") && !rec.PostMergePending {
 				continue
 			}
 		} else if !newHuman {

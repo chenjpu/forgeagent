@@ -192,6 +192,9 @@ type PRWorkflowConfig struct {
 	HighRiskPaths    []string `json:"high_risk_paths,omitempty"`
 	MergeCommands    []string `json:"merge_commands,omitempty"`
 	Prompt           string   `json:"prompt,omitempty"`
+	// PostMergePrompt, when non-empty, runs a cleanup turn after a merge to
+	// update repository docs (roadmap/decisions) and open a short cleanup PR.
+	PostMergePrompt string `json:"post_merge_prompt,omitempty"`
 }
 
 const (
@@ -263,6 +266,7 @@ func NormalizeWorkflowConfig(c *WorkflowConfig) (*WorkflowConfig, error) {
 			p.MergeCommands = append([]string(nil), defaultMergeCommands...)
 		}
 		p.Prompt = strings.TrimSpace(p.Prompt)
+		p.PostMergePrompt = strings.TrimSpace(p.PostMergePrompt)
 		out.PR = &p
 	}
 	return &out, nil

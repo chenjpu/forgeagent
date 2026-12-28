@@ -660,3 +660,63 @@ func TestWorkflowHumanReviewMergeCommandComment(t *testing.T) {
 		t.Fatalf("expected merge after command: merges=%d body=%#v", len(g.merges), g.mergedBody)
 	}
 }
+
+func TestWorkflowPostMergeCleanupDecision(t *testing.T) {
+	g, _, sup, _ := newWorkflowFixture(t)
+	ctx := context.Background()
+	project := sup.projects["demo"]
+	project.Workflow.PR.PostMergePrompt = "Update roadmap completion status and run task decisions."
+
+	pr := gitea.PullRequest{Title: "PR cleanup", Body: "Closes #10", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/cleanup"
+	pr.Head.SHA = "clsha"
+	pr.Base.Ref = "main"
+	pr.RequestedReviewers = []gitea.User{{Login: "alice"}}
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(24, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.seedIssue(10, gitea.Issue{Title: "Linked", State: "open", User: gitea.User{Login: "alice"}, Labels: []gitea.Label{{ID: 5, Name: "status/in-progress"}}})
+	g.status["clsha"] = "success"
+	g.addReview(24, gitea.Review{State: "APPROVED", User: gitea.User{Login: "alice"}, CommitID: "clsha"})
+	b := workflowEvent(event.DomainPR, "review", "submitted", "pm1", 24, "alice")
+	gc := sup.gitea["demo"]
+	res, err := sup.fetchResource(ctx, gc, b)
+	if err != nil {
+		t.Fatalf("fetchResource: %v", err)
+	}
+	rec := state.ResourceState{}
+	dec, err := sup.evaluateWorkflow(ctx, gc, project, b, res, &rec)
+	if err != nil {
+		t.Fatalf("evaluateWorkflow merge: %v", err)
+	}
+	if !dec.Triggered || dec.Action != "pr_post_merge_cleanup" {
+		t.Fatalf("expected post-merge cleanup decision, got %+v", dec)
+	}
+	if !rec.PostMergePending || rec.PostMergeDone {
+		t.Fatalf("post merge state = %+v", rec)
+	}
+	joined := strings.Join(dec.Instructions, "\n")
+	if !strings.Contains(joined, "Update roadmap completion status") || !strings.Contains(joined, "#10") {
+		t.Fatalf("cleanup instructions = %s", joined)
+	}
+	// Retry after a failed cleanup turn: PR is merged and pending flag drives
+	// the cleanup decision again without re-merging.
+	g.mu.Lock()
+	for _, r := range g.prs[24].RequestedReviewers {
+		_ = r
+	}
+	g.prs[24].Merged = true
+	g.prs[24].State = "closed"
+	g.mu.Unlock()
+	b2 := workflowEvent(event.DomainPR, "review", "submitted", "pm2", 24, "alice")
+	res2, err := sup.fetchResource(ctx, gc, b2)
+	if err != nil {
+		t.Fatalf("fetchResource retry: %v", err)
+	}
+	dec2, err := sup.evaluateWorkflow(ctx, gc, project, b2, res2, &rec)
+	if err != nil {
+		t.Fatalf("evaluateWorkflow cleanup retry: %v", err)
+	}
+	if !dec2.Triggered || dec2.Action != "pr_post_merge_cleanup" {
+		t.Fatalf("expected cleanup retry decision, got %+v", dec2)
+	}
+}

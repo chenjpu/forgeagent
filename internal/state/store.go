@@ -45,6 +45,9 @@ type ResourceState struct {
 	HeadObservedAt        string   `json:"head_observed_at,omitempty"`
 	HeadBoundaryCommentID int64    `json:"head_boundary_comment_id,omitempty"`
 	Reviewers             []string `json:"reviewers,omitempty"`
+	PostMergePending      bool     `json:"post_merge_pending,omitempty"`
+	PostMergeDone         bool     `json:"post_merge_done,omitempty"`
+	Closeout              bool     `json:"closeout,omitempty"`
 }
 
 // PendingEvent is one received but not yet completed event. Seq is a

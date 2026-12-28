@@ -361,6 +361,13 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 	pr := res.pr
 	pr.Merged = pr.Merged || pr.MergedAt != nil
 	if pr.Merged || strings.EqualFold(pr.State, "closed") {
+		if pr.Merged && !rec.Closeout && rec.PostMergePending && !rec.PostMergeDone &&
+			cfg.Cleanup && strings.TrimSpace(cfg.PostMergePrompt) != "" {
+			dec.Triggered = true
+			dec.Action = "pr_post_merge_cleanup"
+			dec.Instructions = postMergeInstructions(project, cfg, b, res, rec)
+			return dec, nil
+		}
 		return dec, nil
 	}
 	reviews, err := gc.ListPullReviews(ctx, b.Number)
@@ -472,6 +479,12 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 			if err := s.performWorkflowMerge(ctx, gc, project, b, res, rec, cfg); err != nil {
 				return nil, err
 			}
+			if rec.PostMergePending && !rec.PostMergeDone && !rec.Closeout && strings.TrimSpace(cfg.PostMergePrompt) != "" {
+				dec.Triggered = true
+				dec.Action = "pr_post_merge_cleanup"
+				dec.Instructions = postMergeInstructions(project, cfg, b, res, rec)
+				s.persistWorkflowResource(b.Key(), *rec)
+			}
 			return dec, nil
 		}
 		if reason != "" {
@@ -504,6 +517,12 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 	if ok {
 		if err := s.performWorkflowMerge(ctx, gc, project, b, res, rec, cfg); err != nil {
 			return nil, err
+		}
+		if rec.PostMergePending && !rec.PostMergeDone && !rec.Closeout && strings.TrimSpace(cfg.PostMergePrompt) != "" {
+			dec.Triggered = true
+			dec.Action = "pr_post_merge_cleanup"
+			dec.Instructions = postMergeInstructions(project, cfg, b, res, rec)
+			s.persistWorkflowResource(b.Key(), *rec)
 		}
 		return dec, nil
 	}
@@ -871,7 +890,40 @@ func (s *Supervisor) performWorkflowMerge(ctx context.Context, gc *gitea.Client,
 		s.cleanupAfterMerge(ctx, gc, project, b, pr, cfg)
 	}
 	rec.HeadSHA = head
+	if cfg.Cleanup && !rec.Closeout && strings.TrimSpace(cfg.PostMergePrompt) != "" {
+		rec.PostMergePending = true
+		rec.PostMergeDone = false
+	}
 	return nil
+}
+
+func postMergeInstructions(project *ProjectConfig, cfg *settings.PRWorkflowConfig, b event.Event, res *resourceData, rec *stateResource) []string {
+	var linked []string
+	if res != nil && res.pr != nil {
+		for _, n := range linkedIssueNumbers(res.pr.Body) {
+			linked = append(linked, "#"+strconv.Itoa(n))
+		}
+	}
+	branch := ""
+	if project != nil && project.Publish.BaseBranch != "" {
+		branch = project.Publish.BaseBranch
+	}
+	out := []string{
+		fmt.Sprintf("Workflow: post-merge cleanup for merged PR #%d (head %s).", b.Number, rec.HeadSHA),
+		fmt.Sprintf("Linked issues from PR body: %s. Base branch: %s.", strings.Join(linked, ", "), orDefault(branch, "repository default branch")),
+		"Update repository docs only (for example roadmap completion status and pending decision status). Do not rewrite application code. The worker commits/pushes your workspace edits to a cleanup branch and opens a cleanup PR for automatic merge.",
+	}
+	if strings.TrimSpace(cfg.PostMergePrompt) != "" {
+		out = append(out, cfg.PostMergePrompt)
+	}
+	return out
+}
+
+func orDefault(s, def string) string {
+	if strings.TrimSpace(s) == "" {
+		return def
+	}
+	return strings.TrimSpace(s)
 }
 
 func (s *Supervisor) cleanupAfterMerge(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, pr *gitea.PullRequest, cfg *settings.PRWorkflowConfig) {
@@ -918,14 +970,14 @@ func (s *Supervisor) cleanupAfterMerge(ctx context.Context, gc *gitea.Client, pr
 // registerPublishedPR creates a minimal resource entry for a PR opened by
 // publish so worker reconcile can evaluate its workflow merge rules even when
 // webhook events from the bot push are ignored by the relay.
-func (s *Supervisor) registerPublishedPR(projectID string, pub publishResult) {
+func (s *Supervisor) registerPublishedPR(projectID string, pub publishResult, closeout bool) {
 	key := event.ProviderGitea + "/" + projectID + "/pr/" + strconv.Itoa(pub.PullRequestNumber)
 	if _, ok, err := s.store.Resource(key); err != nil || ok {
 		return
 	}
 	now := s.now().UTC().Format(time.RFC3339)
 	rec := state.ResourceState{
-		Branch: pub.Branch, PullRequestURL: pub.PullRequestURL,
+		Branch: pub.Branch, PullRequestURL: pub.PullRequestURL, Closeout: closeout,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.store.PutResource(key, rec); err != nil {
