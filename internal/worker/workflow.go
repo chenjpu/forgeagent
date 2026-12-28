@@ -402,6 +402,9 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 		head = rec.HeadSHA
 	}
 	if head != "" && !strings.EqualFold(head, rec.HeadSHA) {
+		// Comments up to the previous cursor belong to the old head; newer
+		// merge-command comments are considered on the current head.
+		rec.HeadBoundaryCommentID = rec.LastCommentID
 		observed := time.Time{}
 		if ct, err := gc.CommitTime(ctx, head); err == nil && !ct.IsZero() {
 			observed = ct
@@ -655,13 +658,14 @@ func (s *Supervisor) humanMergeReady(ctx context.Context, gc *gitea.Client, proj
 		}
 	}
 	// Explicit merge command comments by designated reviewers after the head
-	// was observed also count as confirmation.
+	// boundary also count as confirmation. The comment-ID boundary is robust
+	// when a machine push happens without a processed PR-sync event.
 	for _, c := range comments {
 		login := strings.ToLower(strings.TrimSpace(c.User.Login))
 		if login == "" || isBotComment(c, project.BotUsername) {
 			continue
 		}
-		if !headObserved.IsZero() && c.CreatedAt.Before(headObserved) {
+		if rec.HeadBoundaryCommentID > 0 && c.ID <= rec.HeadBoundaryCommentID {
 			continue
 		}
 		if hasMergeCommand(c.Body, cfg.MergeCommands) {
