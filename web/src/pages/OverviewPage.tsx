@@ -5,10 +5,8 @@ import {
   Badge,
   Button,
   Card,
-  Col,
   Descriptions,
   Drawer,
-  Row,
   Space,
   Statistic,
   Table,
@@ -91,6 +89,21 @@ export function OverviewPage() {
   const versionWorkers = workers.data?.workers ?? [];
   const incompatWorkers = versionWorkers.filter((w) => w.versionStatus === "unsupported" || !w.compatible);
   const outdatedWorkers = versionWorkers.filter((w) => w.versionStatus === "outdated");
+  const versionDetail = (w: Worker) => {
+    if (w.versionStatus === "outdated") {
+      return t("overview.versionDetailOutdated", {
+        version: w.version || "-",
+        server: w.serverVersion || overview.data?.version || "-",
+      });
+    }
+    if (w.versionStatus === "unsupported" || !w.compatible) {
+      return t("overview.versionDetailIncompatible", {
+        version: w.version || "-",
+        min: w.minWorkerVersion || overview.data?.minWorkerVersion || "-",
+      });
+    }
+    return t("overview.versionDetailUnknown");
+  };
 
   return (
     <div>
@@ -130,49 +143,35 @@ export function OverviewPage() {
                       <span>{t("overview.versionOutdated", { count: outdatedWorkers.length })}</span>
                     ) : null}
                     {[...incompatWorkers, ...outdatedWorkers].slice(0, 5).map((w) => (
-                      <span key={w.workerId} className="mono">
-                        {w.workerId} · {w.version || "-"} · {w.versionWarning || w.versionStatus}
+                      <span key={w.workerId}>
+                        <span className="mono">{w.workerId}</span> · {versionDetail(w)}
                       </span>
                     ))}
                   </Space>
                 }
               />
             ) : null}
-            <Row className="overview-stats" gutter={[16, 16]}>
-              <Col xs={12} sm={12} lg={8} xl={4}>
-                <Card><Statistic title={t("overview.projects")} value={o.projects} /></Card>
-              </Col>
-              <Col xs={12} sm={12} lg={8} xl={4}>
-                <Card>
-                  <Statistic
-                    title={t("overview.workersOnline")}
-                    value={o.workersOnline}
-                    suffix={`/ ${o.workersTotal}`}
-                  />
-                </Card>
-              </Col>
-              <Col xs={12} sm={12} lg={8} xl={4}>
-                <Card>
-                  <Statistic
-                    title={t("overview.workersAvailable")}
-                    value={o.workersAvailable}
-                    suffix={`/ ${o.workersOnline}`}
-                  />
-                </Card>
-              </Col>
-              <Col xs={12} sm={12} lg={8} xl={4}>
-                <Card><Statistic title={t("overview.resources")} value={o.resources} /></Card>
-              </Col>
-              <Col xs={12} sm={12} lg={8} xl={4}>
-                <Card><Statistic title={t("overview.pending")} value={o.pending} /></Card>
-              </Col>
-              <Col xs={12} sm={12} lg={8} xl={4}>
-                <Card><Statistic title={t("overview.dlq")} value={o.dlq} /></Card>
-              </Col>
-              <Col xs={12} sm={12} lg={8} xl={4}>
-                <Card><Statistic title={t("overview.configRevision")} value={Number(o.configRevision)} /></Card>
-              </Col>
-            </Row>
+            <div className="overview-stats">
+              <Card><Statistic title={t("overview.projects")} value={o.projects} /></Card>
+              <Card>
+                <Statistic
+                  title={t("overview.workersOnline")}
+                  value={o.workersOnline}
+                  suffix={`/ ${o.workersTotal}`}
+                />
+              </Card>
+              <Card>
+                <Statistic
+                  title={t("overview.workersAvailable")}
+                  value={o.workersAvailable}
+                  suffix={`/ ${o.workersOnline}`}
+                />
+              </Card>
+              <Card><Statistic title={t("overview.resources")} value={o.resources} /></Card>
+              <Card><Statistic title={t("overview.pending")} value={o.pending} /></Card>
+              <Card><Statistic title={t("overview.dlq")} value={o.dlq} /></Card>
+              <Card><Statistic title={t("overview.configRevision")} value={Number(o.configRevision)} /></Card>
+            </div>
 
             <Card style={{ marginTop: 16 }} title={t("overview.reconcileTitle")}>
               <Descriptions column={{ xs: 1, sm: 2, lg: 4 }} size="small">
@@ -223,16 +222,20 @@ export function OverviewPage() {
                       },
                       { title: t("overview.host"), dataIndex: "hostname", render: (v) => v || "-" },
                       {
-                        title: t("overview.version"),
+                        title: t("overview.workerVersion"),
                         dataIndex: "version",
                         render: (v: string, w) => (
                           <Space size={4} wrap>
                             <span className="mono">{v || "-"}</span>
                             {w.versionStatus === "unsupported" || !w.compatible ? (
-                              <Tag color="error">{t("overview.versionUnsupportedTag")}</Tag>
+                              <Tag color="error" title={versionDetail(w)}>
+                                {t("overview.versionUnsupportedTag")}
+                              </Tag>
                             ) : null}
                             {w.versionStatus === "outdated" ? (
-                              <Tag color="warning">{t("overview.versionOutdatedTag")}</Tag>
+                              <Tag color="warning" title={versionDetail(w)}>
+                                {t("overview.versionOutdatedTag")}
+                              </Tag>
                             ) : null}
                             {w.versionStatus === "unknown" && !v ? (
                               <Tag>{t("overview.versionUnknownTag")}</Tag>
@@ -284,7 +287,7 @@ export function OverviewPage() {
                                 </Tag>
                               )}
                               {unavailable ? (
-                                <Tag color="default" title={w.versionWarning || (incompatible ? t("overview.versionUnsupportedTag") : undefined)}>
+                                <Tag color="default" title={incompatible ? versionDetail(w) : t("agents.dispatchUnavailable")}>
                                   {t("agents.dispatchUnavailable")}
                                 </Tag>
                               ) : null}

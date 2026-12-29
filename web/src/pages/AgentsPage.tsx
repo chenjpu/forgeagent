@@ -117,6 +117,21 @@ export function AgentsPage() {
     () => agentRows.filter((a) => a.versionStatus === "outdated"),
     [agentRows],
   );
+  const agentVersionDetail = (a: Agent) => {
+    if (a.versionStatus === "outdated") {
+      return t("agents.versionDetailOutdated", {
+        version: a.version || "-",
+        server: a.serverVersion || agentRows[0]?.serverVersion || "-",
+      });
+    }
+    if (a.versionStatus === "unsupported" || (a.version && !a.compatible)) {
+      return t("agents.versionDetailIncompatible", {
+        version: a.version || "-",
+        min: a.minWorkerVersion || agentRows[0]?.minWorkerVersion || "-",
+      });
+    }
+    return t("agents.versionDetailUnknown");
+  };
   const filteredAgents = useMemo(
     () =>
       agentRows.filter((a) =>
@@ -416,8 +431,8 @@ export function AgentsPage() {
                 <span>{t("agents.versionOutdatedCount", { count: outdatedAgents.length })}</span>
               ) : null}
               {[...incompatAgents, ...outdatedAgents].slice(0, 5).map((a) => (
-                <span key={a.workerId} className="mono">
-                  {a.workerId} · {a.version || "-"} · {a.versionWarning || a.versionStatus}
+                <span key={a.workerId}>
+                  <span className="mono">{a.workerId}</span> · {agentVersionDetail(a)}
                 </span>
               ))}
             </Space>
@@ -537,18 +552,18 @@ export function AgentsPage() {
                       <Space size={4} wrap>
                         <span className="mono">{v || "-"}</span>
                         {a.versionStatus === "unsupported" || (Boolean(v) && !a.compatible) ? (
-                          <Tag color="error">{t("agents.versionUnsupported")}</Tag>
+                          <Tag color="error" title={agentVersionDetail(a)}>{t("agents.versionUnsupported")}</Tag>
                         ) : null}
                         {a.versionStatus === "outdated" ? (
-                          <Tag color="warning">{t("agents.versionOutdated")}</Tag>
+                          <Tag color="warning" title={agentVersionDetail(a)}>{t("agents.versionOutdated")}</Tag>
                         ) : null}
                         {(!v || a.versionStatus === "unknown") && a.versionStatus !== "unsupported" ? (
                           <Tag>{t("agents.versionUnknown")}</Tag>
                         ) : null}
                       </Space>
-                      {a.versionWarning ? (
+                      {a.versionStatus && a.versionStatus !== "ok" ? (
                         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          {a.versionWarning}
+                          {agentVersionDetail(a)}
                         </Typography.Text>
                       ) : null}
                     </Space>
@@ -568,7 +583,7 @@ export function AgentsPage() {
                     const unavailableReason = a.disabled
                       ? t("agents.statusManualOffline")
                       : incompatible
-                        ? t("agents.versionUnsupported")
+                        ? agentVersionDetail(a)
                         : t("agents.versionOffline");
                     return (
                       <Space size={4} wrap>

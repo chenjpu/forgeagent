@@ -120,6 +120,12 @@ body {
   border-top: 1px solid #f0f0f0;
 }
 
+.overview-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 16px;
+}
+
 .app-content {
   min-width: 0;
   padding: 20px 24px 40px;
