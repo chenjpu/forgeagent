@@ -17,6 +17,8 @@ service DeliveryService {
   rpc ListDeliveries(ListDeliveriesRequest) returns (ListDeliveriesResponse);
   rpc GetDelivery(GetDeliveryRequest) returns (GetDeliveryResponse);
   rpc ReplayDelivery(ReplayDeliveryRequest) returns (ReplayDeliveryResponse);
+  rpc ListIgnoredReceipts(ListIgnoredReceiptsRequest) returns (ListIgnoredReceiptsResponse);
+  rpc RedeliverIgnoredReceipt(RedeliverIgnoredReceiptRequest) returns (RedeliverIgnoredReceiptResponse);
 }
 
 message DeliveryAttempt {
@@ -92,6 +94,47 @@ message ReplayDeliveryRequest {
 }
 
 message ReplayDeliveryResponse {
+  string status = 1;
+  string delivery = 2;
+  string subject = 3;
+  Event event = 4;
+}
+
+// IgnoredReceipt is a replayable relay-ignored webhook (metadata only).
+message IgnoredReceipt {
+  string project = 1;
+  string delivery = 2;
+  string event = 3;
+  string domain = 4;
+  int32 number = 5;
+  string kind = 6;
+  string action = 7;
+  string actor = 8;
+  string url = 9;
+  string reason_code = 10;
+  string received_at = 11;
+  string status = 12;
+  string redelivered_delivery = 13;
+  string redelivered_by = 14;
+  string redelivered_at = 15;
+}
+
+message ListIgnoredReceiptsRequest {
+  int32 limit = 1;
+  string project = 2;
+}
+
+message ListIgnoredReceiptsResponse {
+  repeated IgnoredReceipt receipts = 1;
+  bool available = 2;
+}
+
+message RedeliverIgnoredReceiptRequest {
+  string project = 1;
+  string delivery = 2;
+}
+
+message RedeliverIgnoredReceiptResponse {
   string status = 1;
   string delivery = 2;
   string subject = 3;

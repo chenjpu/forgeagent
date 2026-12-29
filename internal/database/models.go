@@ -242,6 +242,33 @@ func (DeliveryAttempt) Configure(b *ant.ModelBuilder[DeliveryAttempt]) {
 	b.Index(&DeliveryAttempts.ProjectID).And(&DeliveryAttempts.RootDelivery).And(&DeliveryAttempts.AttemptNo).Unique()
 }
 
+// IgnoredReceipt stores a replayable relay-ignored webhook (for example while
+// a project is paused). Only normalized metadata is kept; raw payloads and
+// comment bodies never enter the table. Rows are auto-pruned after a bounded
+// retention window and marked redelivered when an operator re-publishes them.
+type IgnoredReceipt struct {
+	ant.Base
+	ProjectID           string
+	Delivery            string
+	Event               string
+	Domain              string
+	Number              int
+	Kind                string
+	Action              string
+	Actor               string
+	URL                 string
+	ReasonCode          string
+	ReceivedAt          time.Time
+	Status              string
+	RedeliveredDelivery string
+	RedeliveredBy       string
+	RedeliveredAt       *time.Time
+}
+
+func (IgnoredReceipt) Configure(b *ant.ModelBuilder[IgnoredReceipt]) {
+	b.Index(&IgnoredReceipts.ProjectID).And(&IgnoredReceipts.Delivery).Unique()
+}
+
 // PlatformProjectionState tracks the newest DB-authored platform config
 // revision that must be projected into the NATS KV runtime cache. It is a
 // single-row cursor updated in the same transaction as the platform snapshot.
@@ -269,6 +296,7 @@ type AppDB struct {
 	ProjectGuardDeliveries   ant.Table[ProjectGuardDelivery]
 	DeliveryRecords          ant.Table[DeliveryRecord]
 	DeliveryAttempts         ant.Table[DeliveryAttempt]
+	IgnoredReceipts          ant.Table[IgnoredReceipt]
 }
 
 var (
@@ -287,4 +315,5 @@ var (
 	ProjectGuardDeliveries   = ant.Fields[ProjectGuardDelivery]()
 	DeliveryRecords          = ant.Fields[DeliveryRecord]()
 	DeliveryAttempts         = ant.Fields[DeliveryAttempt]()
+	IgnoredReceipts          = ant.Fields[IgnoredReceipt]()
 )

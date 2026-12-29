@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dialect": "postgres",
-  "latest": "0008_cleanup_non_accepted_delivery_history",
+  "latest": "0009_ignored_receipts",
   "tables": [
     {
       "name": "agent_configs",
@@ -406,6 +406,105 @@
       "indexes": [
         {
           "name": "delivery_records_project_id_delivery_idx",
+          "parts": [
+            {
+              "column": "project_id"
+            },
+            {
+              "column": "delivery"
+            }
+          ],
+          "unique": true
+        }
+      ]
+    },
+    {
+      "name": "ignored_receipts",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "project_id",
+          "type": "text"
+        },
+        {
+          "name": "delivery",
+          "type": "text"
+        },
+        {
+          "name": "event",
+          "type": "text"
+        },
+        {
+          "name": "domain",
+          "type": "text"
+        },
+        {
+          "name": "number",
+          "type": "bigint"
+        },
+        {
+          "name": "kind",
+          "type": "text"
+        },
+        {
+          "name": "action",
+          "type": "text"
+        },
+        {
+          "name": "actor",
+          "type": "text"
+        },
+        {
+          "name": "url",
+          "type": "text"
+        },
+        {
+          "name": "reason_code",
+          "type": "text"
+        },
+        {
+          "name": "received_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        },
+        {
+          "name": "redelivered_delivery",
+          "type": "text"
+        },
+        {
+          "name": "redelivered_by",
+          "type": "text"
+        },
+        {
+          "name": "redelivered_at",
+          "type": "timestamptz",
+          "nullable": true
+        }
+      ],
+      "primaryKey": {
+        "name": "ignored_receipts_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "indexes": [
+        {
+          "name": "ignored_receipts_project_id_delivery_idx",
           "parts": [
             {
               "column": "project_id"

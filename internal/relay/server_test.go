@@ -125,6 +125,16 @@ func TestHookPausedProjectIgnored(t *testing.T) {
 	if !bytes.Contains(rr.Body.Bytes(), []byte("project paused")) {
 		t.Fatalf("paused hook body = %s", rr.Body.String())
 	}
+	events, err := s.coord.ListEvents(10)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("paused audit events = %+v err=%v", events, err)
+	}
+	ev := events[0]
+	if ev.Status != "ignored" || ev.Reason != "project paused" || ev.Domain != "issue" ||
+		ev.Number != 12 || ev.Actor != "alice" || ev.Kind != "comment" || ev.Action != "created" ||
+		ev.URL != "https://git.example/chenjpu/demo/issues/12#issuecomment-5" {
+		t.Fatalf("paused audit metadata incomplete: %+v", ev)
+	}
 }
 
 func TestHookAcceptedPublishesEventAndDedupes(t *testing.T) {

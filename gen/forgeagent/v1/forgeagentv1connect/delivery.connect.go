@@ -41,6 +41,12 @@ const (
 	// DeliveryServiceReplayDeliveryProcedure is the procedure name of the DeliveryService's
 	// ReplayDelivery RPC.
 	DeliveryServiceReplayDeliveryProcedure = "/forgeagent.v1.DeliveryService/ReplayDelivery"
+	// DeliveryServiceListIgnoredReceiptsProcedure is the procedure name of the DeliveryService's
+	// ListIgnoredReceipts RPC.
+	DeliveryServiceListIgnoredReceiptsProcedure = "/forgeagent.v1.DeliveryService/ListIgnoredReceipts"
+	// DeliveryServiceRedeliverIgnoredReceiptProcedure is the procedure name of the DeliveryService's
+	// RedeliverIgnoredReceipt RPC.
+	DeliveryServiceRedeliverIgnoredReceiptProcedure = "/forgeagent.v1.DeliveryService/RedeliverIgnoredReceipt"
 	// DLQServiceListDLQProcedure is the procedure name of the DLQService's ListDLQ RPC.
 	DLQServiceListDLQProcedure = "/forgeagent.v1.DLQService/ListDLQ"
 	// DLQServiceGetDLQProcedure is the procedure name of the DLQService's GetDLQ RPC.
@@ -175,6 +181,20 @@ var (
 			Procedure:  DeliveryServiceReplayDeliveryProcedure,
 		}
 	})
+	deliveryServiceListIgnoredReceiptsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_delivery_proto.Services().ByName("DeliveryService").Methods().ByName("ListIgnoredReceipts"),
+			Procedure:  DeliveryServiceListIgnoredReceiptsProcedure,
+		}
+	})
+	deliveryServiceRedeliverIgnoredReceiptSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_delivery_proto.Services().ByName("DeliveryService").Methods().ByName("RedeliverIgnoredReceipt"),
+			Procedure:  DeliveryServiceRedeliverIgnoredReceiptProcedure,
+		}
+	})
 )
 
 // DeliveryServiceClient is a client for the forgeagent.v1.DeliveryService service.
@@ -182,6 +202,8 @@ type DeliveryServiceClient interface {
 	ListDeliveries(context.Context, *v1.ListDeliveriesRequest) (*v1.ListDeliveriesResponse, error)
 	GetDelivery(context.Context, *v1.GetDeliveryRequest) (*v1.GetDeliveryResponse, error)
 	ReplayDelivery(context.Context, *v1.ReplayDeliveryRequest) (*v1.ReplayDeliveryResponse, error)
+	ListIgnoredReceipts(context.Context, *v1.ListIgnoredReceiptsRequest) (*v1.ListIgnoredReceiptsResponse, error)
+	RedeliverIgnoredReceipt(context.Context, *v1.RedeliverIgnoredReceiptRequest) (*v1.RedeliverIgnoredReceiptResponse, error)
 }
 
 // NewDeliveryServiceClient constructs a client for the forgeagent.v1.DeliveryService service.
@@ -195,6 +217,8 @@ type DeliveryServiceHandler interface {
 	ListDeliveries(context.Context, *v1.ListDeliveriesRequest) (*v1.ListDeliveriesResponse, error)
 	GetDelivery(context.Context, *v1.GetDeliveryRequest) (*v1.GetDeliveryResponse, error)
 	ReplayDelivery(context.Context, *v1.ReplayDeliveryRequest) (*v1.ReplayDeliveryResponse, error)
+	ListIgnoredReceipts(context.Context, *v1.ListIgnoredReceiptsRequest) (*v1.ListIgnoredReceiptsResponse, error)
+	RedeliverIgnoredReceipt(context.Context, *v1.RedeliverIgnoredReceiptRequest) (*v1.RedeliverIgnoredReceiptResponse, error)
 }
 
 // RegisterDeliveryServiceHandler registers svc as the forgeagent.v1.DeliveryService implementation
@@ -205,6 +229,8 @@ func RegisterDeliveryServiceHandler(server *connect.Server, svc DeliveryServiceH
 		connect.Method{Spec: deliveryServiceListDeliveriesSpec(), Handler: adapter.listDeliveries},
 		connect.Method{Spec: deliveryServiceGetDeliverySpec(), Handler: adapter.getDelivery},
 		connect.Method{Spec: deliveryServiceReplayDeliverySpec(), Handler: adapter.replayDelivery},
+		connect.Method{Spec: deliveryServiceListIgnoredReceiptsSpec(), Handler: adapter.listIgnoredReceipts},
+		connect.Method{Spec: deliveryServiceRedeliverIgnoredReceiptSpec(), Handler: adapter.redeliverIgnoredReceipt},
 	)
 }
 
@@ -221,6 +247,14 @@ func (UnimplementedDeliveryServiceHandler) GetDelivery(context.Context, *v1.GetD
 
 func (UnimplementedDeliveryServiceHandler) ReplayDelivery(context.Context, *v1.ReplayDeliveryRequest) (*v1.ReplayDeliveryResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.DeliveryService.ReplayDelivery is not implemented")
+}
+
+func (UnimplementedDeliveryServiceHandler) ListIgnoredReceipts(context.Context, *v1.ListIgnoredReceiptsRequest) (*v1.ListIgnoredReceiptsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.DeliveryService.ListIgnoredReceipts is not implemented")
+}
+
+func (UnimplementedDeliveryServiceHandler) RedeliverIgnoredReceipt(context.Context, *v1.RedeliverIgnoredReceiptRequest) (*v1.RedeliverIgnoredReceiptResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.DeliveryService.RedeliverIgnoredReceipt is not implemented")
 }
 
 type deliveryServiceClient struct {
@@ -246,6 +280,22 @@ func (c *deliveryServiceClient) GetDelivery(ctx context.Context, req *v1.GetDeli
 func (c *deliveryServiceClient) ReplayDelivery(ctx context.Context, req *v1.ReplayDeliveryRequest) (*v1.ReplayDeliveryResponse, error) {
 	var res v1.ReplayDeliveryResponse
 	if err := c.client.CallUnary(ctx, deliveryServiceReplayDeliverySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *deliveryServiceClient) ListIgnoredReceipts(ctx context.Context, req *v1.ListIgnoredReceiptsRequest) (*v1.ListIgnoredReceiptsResponse, error) {
+	var res v1.ListIgnoredReceiptsResponse
+	if err := c.client.CallUnary(ctx, deliveryServiceListIgnoredReceiptsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *deliveryServiceClient) RedeliverIgnoredReceipt(ctx context.Context, req *v1.RedeliverIgnoredReceiptRequest) (*v1.RedeliverIgnoredReceiptResponse, error) {
+	var res v1.RedeliverIgnoredReceiptResponse
+	if err := c.client.CallUnary(ctx, deliveryServiceRedeliverIgnoredReceiptSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -283,6 +333,30 @@ func (h deliveryServiceHandler) replayDelivery(ctx context.Context, _ connect.Sp
 		return err
 	}
 	res, err := h.svc.ReplayDelivery(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h deliveryServiceHandler) listIgnoredReceipts(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListIgnoredReceiptsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListIgnoredReceipts(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h deliveryServiceHandler) redeliverIgnoredReceipt(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RedeliverIgnoredReceiptRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RedeliverIgnoredReceipt(ctx, &req)
 	if err != nil {
 		return err
 	}

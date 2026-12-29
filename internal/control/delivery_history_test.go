@@ -170,6 +170,87 @@ func TestDeliveryHistoryProjectionAndReplayService(t *testing.T) {
 
 }
 
+func TestIgnoredReceiptsProjectionAndRedelivery(t *testing.T) {
+	dsn := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "receipts.db")) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
+	dbStore, err := database.Open(context.Background(), database.Config{Driver: "sqlite", DSN: dsn})
+	if err != nil {
+		t.Fatalf("database.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = dbStore.Close() })
+
+	kv := newMemBackend()
+	kv.hasDoc = true
+	kv.doc = settings.Document{Revision: 1, Projects: []settings.Project{{
+		ID: "demo", Name: "Demo", GiteaURL: "https://git.example", Repo: "o/r",
+		BotUsername: "bot", Token: "t", WebhookSecret: "s",
+	}}}
+	backend, err := NewDBBackend(kv, dbStore, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.MigrateFromKV(); err != nil {
+		t.Fatalf("MigrateFromKV: %v", err)
+	}
+	srv, err := NewServer(&Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}, backend, &fakePublisher{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	ownerAuth := "Bearer " + loginTestUser(t, ts.URL, "admin", "test-password")
+
+	_ = kv.AddEvent(state.HookEvent{
+		Time: "2026-12-29T11:00:00Z", Project: "demo", Delivery: "paused-1",
+		Event: "issue_comment", Status: "ignored", Reason: "project paused",
+		Actor: "alice", Kind: "comment", Action: "created", Domain: "issue", Number: 12,
+		URL: "https://git.example/o/r/issues/12#issuecomment-5",
+	})
+	// Non-replayable ignored event must not create an ignored receipt.
+	_ = kv.AddEvent(state.HookEvent{
+		Time: "2026-12-29T11:00:01Z", Project: "demo", Delivery: "bot-1",
+		Event: "issue_comment", Status: "ignored", Reason: "ignored: event sent by bot account",
+		Actor: "bot", Kind: "comment", Action: "created", Domain: "issue", Number: 12,
+	})
+
+	resp, body := rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/ListIgnoredReceipts", ownerAuth, map[string]any{"limit": 20})
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"delivery":"paused-1"`) ||
+		!strings.Contains(string(body), `"reasonCode":"project_paused"`) || strings.Contains(string(body), `"bot-1"`) {
+		t.Fatalf("list ignored receipts = %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/RedeliverIgnoredReceipt", ownerAuth, map[string]any{"project": "demo", "delivery": "paused-1"})
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"status":"published"`) {
+		t.Fatalf("redeliver ignored receipt = %d %s", resp.StatusCode, body)
+	}
+	var out struct {
+		Delivery string `json:"delivery"`
+		Event    struct {
+			Project  string `json:"project"`
+			Domain   string `json:"domain"`
+			Number   int    `json:"number"`
+			Actor    string `json:"actor"`
+			Replay   bool   `json:"replay"`
+			ReplayOf string `json:"replayOf"`
+		} `json:"event"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out.Delivery, "redeliver-") || out.Event.Project != "demo" ||
+		out.Event.Domain != "issue" || out.Event.Number != 12 || out.Event.Actor != "alice" ||
+		out.Event.Replay || out.Event.ReplayOf != "" {
+		t.Fatalf("redelivery event = %+v body=%s", out, body)
+	}
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/ListIgnoredReceipts", ownerAuth, map[string]any{"limit": 20})
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"status":"redelivered"`) ||
+		!strings.Contains(string(body), `"redeliveredDelivery":"`+out.Delivery+`"`) ||
+		!strings.Contains(string(body), `"redeliveredBy":"admin"`) {
+		t.Fatalf("receipt after redelivery = %d %s", resp.StatusCode, body)
+	}
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/RedeliverIgnoredReceipt", ownerAuth, map[string]any{"project": "demo", "delivery": "paused-1"})
+	expectConnectCode(t, resp, body, "failed_precondition")
+}
+
 func TestDeliveryHistoryUnavailableWithoutDB(t *testing.T) {
 	mem := newMemBackend()
 	srv, err := NewServer(&Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}, mem, &fakePublisher{}, nil)

@@ -14,6 +14,7 @@ import { matchesQuery, uniqueSorted } from "../lib/filter";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import { formatDateTime } from "../lib/time";
 import { DeliveryHistoryTab } from "./DeliveryHistoryTab";
+import { IgnoredReceiptsPanel } from "./IgnoredReceiptsPanel";
 import type { HookEvent } from "../gen/forgeagent/v1/delivery_pb";
 
 function statusColor(status: string): string {
@@ -398,6 +399,7 @@ export function DeliveriesPage() {
                 >
                   {() => (
                     <>
+                      <IgnoredReceiptsPanel canOperator={canOperator} />
                       <Alert
                         type="info"
                         showIcon

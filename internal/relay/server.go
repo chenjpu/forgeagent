@@ -226,13 +226,6 @@ func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid signature"})
 		return
 	}
-	if project.Paused {
-		s.logf("relay: project=%s delivery=%s ignored: project paused", project.ID, delivery)
-		audit.Status, audit.Reason = "ignored", "project paused"
-		s.record(audit)
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored", "reason": "project paused"})
-		return
-	}
 	now := s.now()
 	if s.dedupe.seen(delivery, now) {
 		s.logf("relay: project=%s delivery=%s duplicate ignored", project.ID, delivery)
@@ -265,6 +258,14 @@ func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	audit.URL = gitea.MessageURL(eventType, b.URL, body)
+	audit.Actor, audit.Kind, audit.Action, audit.Domain, audit.Number = b.Actor, b.Kind, b.Action, b.Domain, b.Number
+	if project.Paused {
+		s.logf("relay: project=%s delivery=%s ignored: project paused", project.ID, delivery)
+		audit.Status, audit.Reason = "ignored", "project paused"
+		s.record(audit)
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored", "reason": "project paused"})
+		return
+	}
 
 	raw, err := json.Marshal(b)
 	if err != nil {
@@ -290,7 +291,6 @@ func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
 	s.dedupe.mark(delivery, now)
 	s.logf("relay: project=%s delivery=%s subject=%s accepted", project.ID, delivery, subject)
 	audit.Status, audit.Subject = "accepted", subject
-	audit.Actor, audit.Kind, audit.Action, audit.Domain, audit.Number = b.Actor, b.Kind, b.Action, b.Domain, b.Number
 	s.record(audit)
 	writeJSON(w, http.StatusOK, map[string]string{
 		"status":   "accepted",

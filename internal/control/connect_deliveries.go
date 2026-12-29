@@ -40,6 +40,17 @@ func protoDeliveryAttempt(a DeliveryAttemptRecord) *v1.DeliveryAttempt {
 	}
 }
 
+func protoIgnoredReceipt(rec IgnoredReceiptRecord) *v1.IgnoredReceipt {
+	return &v1.IgnoredReceipt{
+		Project: rec.ProjectID, Delivery: rec.Delivery, Event: rec.Event,
+		Domain: rec.Domain, Number: int32(rec.Number), Kind: rec.Kind, Action: rec.Action,
+		Actor: rec.Actor, Url: rec.URL, ReasonCode: rec.ReasonCode,
+		ReceivedAt: formatHistoryTimeValue(rec.ReceivedAt), Status: rec.Status,
+		RedeliveredDelivery: rec.RedeliveredDelivery, RedeliveredBy: rec.RedeliveredBy,
+		RedeliveredAt: formatHistoryTime(rec.RedeliveredAt),
+	}
+}
+
 func protoDeliveryRecord(rec DeliveryHistoryRecord, attempts []DeliveryAttemptRecord) *v1.DeliveryRecord {
 	out := &v1.DeliveryRecord{
 		Project: rec.Project, Delivery: rec.Delivery, Repo: rec.Repo, Domain: rec.Domain,
@@ -212,6 +223,126 @@ func (h *connectService) ReplayDelivery(ctx context.Context, req *v1.ReplayDeliv
 		return nil, connectErr(connect.CodeUnavailable, "failed to publish replay event")
 	}
 	return &v1.ReplayDeliveryResponse{
+		Status: "published", Delivery: b.Delivery, Subject: subject, Event: protoEventFromState(b),
+	}, nil
+}
+
+// ListIgnoredReceipts returns replayable relay-ignored webhooks (currently
+// project-paused project metadata) with their redelivery state.
+func (h *connectService) ListIgnoredReceipts(ctx context.Context, req *v1.ListIgnoredReceiptsRequest) (*v1.ListIgnoredReceiptsResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
+		return nil, err
+	}
+	receipts, ok := h.s.ignoredReceipts()
+	if !ok {
+		return &v1.ListIgnoredReceiptsResponse{Available: false}, nil
+	}
+	if err := h.s.SyncDeliveryHistory(ctx); err != nil {
+		h.s.logf("control: sync ignored receipts before list failed: %v", err)
+	}
+	rows, err := receipts.ListIgnoredReceipts(strings.TrimSpace(req.GetProject()), clampLimit(req.GetLimit(), 100, 500))
+	if err != nil {
+		h.s.logf("control: list ignored receipts failed: %v", err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to list ignored receipts")
+	}
+	resp := &v1.ListIgnoredReceiptsResponse{Available: true}
+	for _, rec := range rows {
+		resp.Receipts = append(resp.Receipts, protoIgnoredReceipt(rec))
+	}
+	return resp, nil
+}
+
+// RedeliverIgnoredReceipt publishes a new accepted delivery for a replayable
+// ignored receipt after the ignore condition (for example project pause) has
+// been resolved, then marks the receipt as redelivered.
+func (h *connectService) RedeliverIgnoredReceipt(ctx context.Context, req *v1.RedeliverIgnoredReceiptRequest) (*v1.RedeliverIgnoredReceiptResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleOperator); err != nil {
+		return nil, err
+	}
+	s := h.s
+	receipts, ok := s.ignoredReceipts()
+	if !ok {
+		return nil, connectErr(connect.CodeUnimplemented, "ignored receipts are not available on this backend")
+	}
+	projectID := strings.TrimSpace(req.GetProject())
+	delivery := strings.TrimSpace(req.GetDelivery())
+	if projectID == "" || delivery == "" {
+		return nil, connectErr(connect.CodeInvalidArgument, "project and delivery are required")
+	}
+	if err := s.SyncDeliveryHistory(ctx); err != nil {
+		s.logf("control: sync ignored receipts before redeliver failed: %v", err)
+	}
+	rec, found, err := receipts.GetIgnoredReceipt(projectID, delivery)
+	if err != nil {
+		s.logf("control: get ignored receipt %s/%s failed: %v", projectID, delivery, err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to load ignored receipt")
+	}
+	if !found {
+		return nil, connectErr(connect.CodeNotFound, "ignored receipt not found")
+	}
+	if rec.ReasonCode != "project_paused" {
+		return nil, connectErr(connect.CodeFailedPrecondition, "this ignored receipt cannot be redelivered")
+	}
+	if rec.Status != "" && rec.Status != "pending" {
+		return nil, connectErr(connect.CodeFailedPrecondition, "ignored receipt has already been handled")
+	}
+	if rec.Number <= 0 || strings.TrimSpace(rec.Domain) == "" {
+		return nil, connectErr(connect.CodeFailedPrecondition, "ignored receipt has no replayable resource")
+	}
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	idx := findProject(&doc, projectID)
+	if idx < 0 {
+		return nil, connectErr(connect.CodeInvalidArgument, "project is not configured")
+	}
+	p := doc.Projects[idx]
+	if p.Paused {
+		return nil, connectErr(connect.CodeFailedPrecondition, "project is still paused")
+	}
+	domain := strings.TrimSpace(rec.Domain)
+	if domain == "" {
+		domain = event.DomainIssue
+	}
+	kind := strings.TrimSpace(rec.Kind)
+	if kind == "" {
+		kind = "comment"
+	}
+	action := strings.TrimSpace(rec.Action)
+	if action == "" {
+		action = "created"
+	}
+	url := strings.TrimSpace(rec.URL)
+	if url == "" {
+		url = resourceURL(p, domain, rec.Number)
+	}
+	now := s.now()
+	redelivery := fmt.Sprintf("redeliver-%d-%d", now.UnixNano(), s.replay.Add(1))
+	b := event.Event{
+		Schema: event.SchemaV1, Delivery: redelivery, Provider: event.ProviderGitea,
+		Project: p.ID, Repo: p.Repo, Domain: domain, Number: rec.Number,
+		Kind: kind, Action: action, Actor: rec.Actor, URL: url,
+		TS: now.Format(time.RFC3339),
+	}
+	if err := b.Validate(); err != nil {
+		return nil, connectErr(connect.CodeInvalidArgument, "invalid redelivery event: "+err.Error())
+	}
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return nil, connectErr(connect.CodeInternal, "failed to encode redelivery event")
+	}
+	subject, err := s.publishReplay(ctx, b, raw, "redeliver", "manual redeliver from ignored receipt")
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, connectErr(connect.CodeDeadlineExceeded, "failed to publish redelivery event")
+		}
+		return nil, connectErr(connect.CodeUnavailable, "failed to publish redelivery event")
+	}
+	if _, err := receipts.MarkIgnoredReceiptRedelivered(projectID, delivery, b.Delivery, requestedByFromContext(ctx), now); err != nil {
+		s.logf("control: mark ignored receipt redelivered %s/%s failed: %v", projectID, delivery, err)
+	}
+	return &v1.RedeliverIgnoredReceiptResponse{
 		Status: "published", Delivery: b.Delivery, Subject: subject, Event: protoEventFromState(b),
 	}, nil
 }

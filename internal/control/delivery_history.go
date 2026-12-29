@@ -295,8 +295,30 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 		// Only deliveries that entered the event stream (accepted) belong in
 		// long-term history. Ignored/duplicate/rejected/invalid webhooks stay
 		// in the short-TTL KV audit feed and logs: they are not replayable
-		// deliveries and would only add noise to the ledger.
+		// deliveries and would only add noise to the ledger. The narrow
+		// exception is project-paused ignored webhooks, which are stored as a
+		// separate bounded ignored_receipts record so an operator can redeliver
+		// after unpausing the project.
 		if status != "accepted" {
+			if status == "ignored" && ev.Number > 0 && strings.TrimSpace(ev.Domain) != "" {
+				if code := replayableIgnoreReasonCode(ev.Reason); code != "" {
+					if receipts, ok := s.ignoredReceipts(); ok {
+						receivedAt := s.now()
+						if ts := parseHistoryTime(ev.Time); ts != nil {
+							receivedAt = *ts
+						}
+						rec := IgnoredReceiptRecord{
+							ProjectID: project, Delivery: delivery, Event: ev.Event,
+							Domain: ev.Domain, Number: ev.Number, Kind: ev.Kind, Action: ev.Action,
+							Actor: ev.Actor, URL: strings.TrimSpace(ev.URL), ReasonCode: code,
+							ReceivedAt: receivedAt, Status: "pending",
+						}
+						if err := receipts.UpsertIgnoredReceipt(rec); err != nil {
+							s.logf("control: upsert ignored receipt project=%s delivery=%s failed: %v", project, delivery, err)
+						}
+					}
+				}
+			}
 			continue
 		}
 		reply, hasReply := replyByDelivery[delivery]
@@ -412,6 +434,13 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 			rootReplyCache[project+":"+rootDelivery] = replyCommentID
 		} else if replyCommentID > 0 {
 			rootReplyCache[project+":"+rootDelivery] = replyCommentID
+		}
+	}
+	if receipts, ok := s.ignoredReceipts(); ok {
+		if n, err := receipts.PruneIgnoredReceipts(s.now().Add(-ignoredReceiptRetention)); err != nil {
+			s.logf("control: prune ignored receipts failed: %v", err)
+		} else if n > 0 {
+			s.logf("control: pruned %d expired ignored receipt(s)", n)
 		}
 	}
 	return nil

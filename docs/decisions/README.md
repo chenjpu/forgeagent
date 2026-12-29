@@ -86,3 +86,4 @@ tests: [path/to/test]
 | [38](038-replay-edit-original-reply.md) | 手动重放覆盖原回复评论并保留投递关联 | active | architecture |
 | [39](039-worker-version-compatibility.md) | Worker 版本兼容检查、警告与自动不可用 | active | architecture |
 | [40](040-delivery-history-and-attempt-snapshots.md) | 投递历史台账：根投递记录 + 只追加的处理/重放尝试快照 | active | storage |
+| [41](041-ignored-receipts-and-manual-redeliver.md) | 可恢复忽略记录：项目暂停等可重放忽略单独落库、自动过期与手工重新投递 | active | storage |
