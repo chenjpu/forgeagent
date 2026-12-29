@@ -126,7 +126,7 @@ export function OverviewPage() {
           <>
             {incompatWorkers.length > 0 || outdatedWorkers.length > 0 ? (
               <Alert
-                type={incompatWorkers.length > 0 ? "error" : "warning"}
+                type={incompatWorkers.length > 0 ? "error" : "info"}
                 showIcon
                 style={{ marginBottom: 16 }}
                 message={t("overview.versionWarningTitle", {
@@ -225,7 +225,7 @@ export function OverviewPage() {
                               </Tag>
                             ) : null}
                             {w.versionStatus === "outdated" ? (
-                              <Tag color="warning" title={versionDetail(w)}>
+                              <Tag color="default" title={versionDetail(w)}>
                                 {t("overview.versionOutdatedTag")}
                               </Tag>
                             ) : null}

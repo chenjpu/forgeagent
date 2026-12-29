@@ -94,7 +94,7 @@ func RunObserveOnly(ctx context.Context, cfg *Config, logf func(string, ...any))
 			_ = json.Unmarshal(respBody, &ack)
 			if ack.VersionWarning != "" && ack.VersionWarning != lastWarning {
 				lastWarning = ack.VersionWarning
-				logf("worker: WARNING %s", ack.VersionWarning)
+				logf("worker: NOTICE %s", ack.VersionWarning)
 			}
 			if !accepted {
 				accepted = true

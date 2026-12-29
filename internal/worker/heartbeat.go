@@ -196,7 +196,7 @@ func (s *Supervisor) heartbeatLoop(ctx context.Context, cancel context.CancelFun
 			(ack.VersionStatus == version.StatusOutdated || ack.VersionStatus == version.StatusUnsupported) &&
 			ack.VersionWarning != "" && ack.VersionWarning != lastVersionWarning {
 			lastVersionWarning = ack.VersionWarning
-			s.logf("worker: WARNING version compatibility: %s", ack.VersionWarning)
+			s.logf("worker: NOTICE version compatibility: %s", ack.VersionWarning)
 		}
 		if !registered || lastFailKey != "" {
 			registered = true

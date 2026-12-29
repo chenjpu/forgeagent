@@ -89,7 +89,7 @@ func run(configPath string) error {
 		}
 		observeOnly := info.VersionStatus == version.StatusUnsupported
 		if (info.VersionStatus == version.StatusOutdated || observeOnly) && strings.TrimSpace(info.VersionWarning) != "" {
-			logger.Printf("worker: WARNING %s", info.VersionWarning)
+			logger.Printf("worker: NOTICE %s", info.VersionWarning)
 		}
 		if err := cfg.ApplyBootstrap(info); err != nil {
 			return fmt.Errorf("apply bootstrap settings: %w", err)

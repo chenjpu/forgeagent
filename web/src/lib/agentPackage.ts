@@ -71,7 +71,7 @@ tasks:
     desc: 停止虚拟员工 ${input.workerId}
     cmds:
       - >-
-        {{if eq .OS "Windows_NT"}}pwsh -NoProfile -Command "if (Test-Path '{{.PID}}') { Stop-Process -Id (Get-Content '{{.PID}}') -Force -ErrorAction SilentlyContinue; Remove-Item '{{.PID}}' -Force }; & forgeagent-worker -config '{{.CFG}}' -offline *> $null; exit 0"{{else}}if [ -f {{.PID}} ]; then kill "$(cat {{.PID}})" 2>/dev/null || true; rm -f {{.PID}}; fi; forgeagent-worker -config {{.CFG}} -offline >/dev/null 2>&1 || true{{end}}
+        {{if eq .OS "Windows_NT"}}pwsh -NoProfile -Command "if (Test-Path '{{.PID}}') { Stop-Process -Id (Get-Content '{{.PID}}') -Force -ErrorAction SilentlyContinue; Remove-Item '{{.PID}}' -Force }; & forgeagent-worker -config '{{.CFG}}' -offline | Out-Null; exit 0"{{else}}if [ -f {{.PID}} ]; then kill "$(cat {{.PID}})" 2>/dev/null || true; rm -f {{.PID}}; fi; forgeagent-worker -config {{.CFG}} -offline >/dev/null 2>&1 || true{{end}}
 
   restart:
     desc: 重启虚拟员工 ${input.workerId}

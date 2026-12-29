@@ -414,7 +414,7 @@ export function AgentsPage() {
 
       {incompatAgents.length > 0 || outdatedAgents.length > 0 ? (
         <Alert
-          type={incompatAgents.length > 0 ? "error" : "warning"}
+          type={incompatAgents.length > 0 ? "error" : "info"}
           showIcon
           style={{ marginBottom: 16 }}
           message={t("agents.versionWarningTitle", {
@@ -548,7 +548,7 @@ export function AgentsPage() {
                           <Tag color="error" title={agentVersionDetail(a)}>{t("agents.versionUnsupported")}</Tag>
                         ) : null}
                         {a.versionStatus === "outdated" ? (
-                          <Tag color="warning" title={agentVersionDetail(a)}>{t("agents.versionOutdated")}</Tag>
+                          <Tag color="default" title={agentVersionDetail(a)}>{t("agents.versionOutdated")}</Tag>
                         ) : null}
                         {(!v || a.versionStatus === "unknown") && a.versionStatus !== "unsupported" ? (
                           <Tag>{t("agents.versionUnknown")}</Tag>

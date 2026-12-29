@@ -258,7 +258,7 @@ func Check(serverVersion, minVersion, workerVersion string) Compatibility {
 	}
 	if Compare(wv, sv) < 0 {
 		res.Status = StatusOutdated
-		res.Warning = fmt.Sprintf("worker version %s is older than server %s; upgrade recommended (minimum %s)", worker, server, res.MinWorkerVersion)
+		res.Warning = fmt.Sprintf("worker version %s is older than server %s on the same compatible line; upgrade recommended", worker, server)
 		return res
 	}
 	res.Status = StatusOK
