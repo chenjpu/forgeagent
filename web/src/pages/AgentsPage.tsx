@@ -422,21 +422,16 @@ export function AgentsPage() {
             server: agentRows[0]?.serverVersion || "-",
             min: agentRows[0]?.minWorkerVersion || "-",
           })}
-          description={
-            <Space direction="vertical" size={2}>
-              {incompatAgents.length > 0 ? (
-                <span>{t("agents.versionIncompatibleCount", { count: incompatAgents.length })}</span>
-              ) : null}
-              {outdatedAgents.length > 0 ? (
-                <span>{t("agents.versionOutdatedCount", { count: outdatedAgents.length })}</span>
-              ) : null}
-              {[...incompatAgents, ...outdatedAgents].slice(0, 5).map((a) => (
-                <span key={a.workerId}>
-                  <span className="mono">{a.workerId}</span> · {agentVersionDetail(a)}
-                </span>
-              ))}
-            </Space>
-          }
+          description={[
+            incompatAgents.length > 0
+              ? t("agents.versionIncompatibleCount", { count: incompatAgents.length })
+              : "",
+            outdatedAgents.length > 0
+              ? t("agents.versionOutdatedCount", { count: outdatedAgents.length })
+              : "",
+          ]
+            .filter(Boolean)
+            .join("；")}
         />
       ) : null}
 

@@ -134,21 +134,16 @@ export function OverviewPage() {
                   server: o.version || "-",
                   min: o.minWorkerVersion || "-",
                 })}
-                description={
-                  <Space direction="vertical" size={2}>
-                    {incompatWorkers.length > 0 ? (
-                      <span>{t("overview.versionIncompatible", { count: incompatWorkers.length })}</span>
-                    ) : null}
-                    {outdatedWorkers.length > 0 ? (
-                      <span>{t("overview.versionOutdated", { count: outdatedWorkers.length })}</span>
-                    ) : null}
-                    {[...incompatWorkers, ...outdatedWorkers].slice(0, 5).map((w) => (
-                      <span key={w.workerId}>
-                        <span className="mono">{w.workerId}</span> · {versionDetail(w)}
-                      </span>
-                    ))}
-                  </Space>
-                }
+                description={[
+                  incompatWorkers.length > 0
+                    ? t("overview.versionIncompatible", { count: incompatWorkers.length })
+                    : "",
+                  outdatedWorkers.length > 0
+                    ? t("overview.versionOutdated", { count: outdatedWorkers.length })
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join("；")}
               />
             ) : null}
             <div className="overview-stats">
