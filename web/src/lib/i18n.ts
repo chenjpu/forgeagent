@@ -378,8 +378,6 @@ const resources = {
         reason: "原因",
         resource: "资源",
         openMessage: "打开原始消息位置",
-        openMessageShort: "打开 Gitea 消息",
-        giteaEntry: "Gitea 入口",
         actor: "操作者",
         worker: "处理员工",
         replay: "重放",

@@ -340,17 +340,6 @@ export function DeliveryHistoryTab() {
         extra={
           detailRecord ? (
             <Space size={6} wrap>
-              {detailRecord.url ? (
-                <Button
-                  size="small"
-                  icon={<ExportOutlined />}
-                  href={detailRecord.url}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {t("deliveries.openMessageShort")}
-                </Button>
-              ) : null}
               <Button
                 size="small"
                 icon={<PlayCircleOutlined />}

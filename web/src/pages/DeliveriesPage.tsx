@@ -8,7 +8,7 @@ import { useLocation, useNavigate } from "react-router";
 import { AsyncView } from "../components/AsyncView";
 import { AutoRefresh } from "../components/AutoRefresh";
 import { overviewQueryKey, useMe } from "../features/auth/hooks";
-import { eventClient, projectClient } from "../lib/clients";
+import { eventClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import { matchesQuery, uniqueSorted } from "../lib/filter";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
@@ -51,23 +51,6 @@ export function DeliveriesPage() {
     queryFn: () => eventClient.listEvents({ limit: 200 }),
     ...pollQuery(POLL_FAST_MS),
   });
-  const projects = useQuery({
-    queryKey: ["projects"],
-    queryFn: () => projectClient.listProjects({}),
-    staleTime: 60_000,
-  });
-  const projectById = useMemo(
-    () => new Map((projects.data?.projects ?? []).map((p) => [p.id, p])),
-    [projects.data],
-  );
-  const giteaMessageURL = (ev: HookEvent) => {
-    if (ev.url) return ev.url;
-    const project = projectById.get(ev.project);
-    if (!project?.giteaUrl || !project.repo || !ev.number) return "";
-    const base = `${project.giteaUrl.replace(/\/+$/, "")}/${project.repo}`;
-    const path = ev.domain === "pr" ? `/pulls/${ev.number}` : `/issues/${ev.number}`;
-    return `${base}${path}`;
-  };
 
   const replay = useMutation({
     mutationFn: (ev: HookEvent) =>
@@ -498,17 +481,6 @@ export function DeliveriesPage() {
         extra={
           detail ? (
             <Space size={6} wrap>
-              {giteaMessageURL(detail) ? (
-                <Button
-                  size="small"
-                  icon={<ExportOutlined />}
-                  href={giteaMessageURL(detail)}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {t("deliveries.openMessageShort")}
-                </Button>
-              ) : null}
               <Button
                 size="small"
                 icon={<PlayCircleOutlined />}
@@ -583,15 +555,6 @@ export function DeliveriesPage() {
               </Typography.Text>
             </Descriptions.Item>
             <Descriptions.Item label={t("deliveries.actor")}>{detail.actor || "-"}</Descriptions.Item>
-            <Descriptions.Item label={t("deliveries.giteaEntry")}>
-              {giteaMessageURL(detail) ? (
-                <a href={giteaMessageURL(detail)} target="_blank" rel="noreferrer">
-                  {t("deliveries.openMessageShort")}
-                </a>
-              ) : (
-                "-"
-              )}
-            </Descriptions.Item>
           </Descriptions>
         ) : null}
       </Drawer>
