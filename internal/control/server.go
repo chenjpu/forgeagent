@@ -1376,6 +1376,7 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 		Kind: req.Kind, Action: req.Action, Actor: strings.TrimSpace(req.Actor),
 		URL: req.URL, TS: now.Format(time.RFC3339), Replay: true,
 		ReplayOf: replayOf, ReplyCommentID: replyCommentID,
+		TriggerCommentID: triggerCommentIDFromURL(req.URL),
 	}
 	if err := b.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid replay event: "+err.Error())
@@ -1624,12 +1625,17 @@ func (s *Server) handleReplayDLQ(w http.ResponseWriter, r *http.Request) {
 		originalDelivery = strings.TrimSpace(rec.Delivery)
 	}
 	replayOf, replyCommentID := s.replayReplyTarget(originalDelivery)
+	triggerCommentID := stored.TriggerCommentID
+	if triggerCommentID <= 0 {
+		triggerCommentID = triggerCommentIDFromURL(stored.URL)
+	}
 	nb := event.Event{
 		Schema: event.SchemaV1, Delivery: delivery, Provider: event.ProviderGitea,
 		Project: p.ID, Repo: p.Repo, Domain: domain, Number: number,
 		Kind: kind, Action: action, Actor: stored.Actor, URL: stored.URL,
 		TS: now.Format(time.RFC3339), Replay: true,
 		ReplayOf: replayOf, ReplyCommentID: replyCommentID,
+		TriggerCommentID: triggerCommentID,
 	}
 	if strings.TrimSpace(nb.URL) == "" {
 		nb.URL = resourceURL(p, domain, number)

@@ -152,7 +152,7 @@ func TestHookAcceptedPublishesEventAndDedupes(t *testing.T) {
 	if err := json.Unmarshal(pub.payloads[0], &b); err != nil {
 		t.Fatal(err)
 	}
-	if b.Key() != "gitea/demo/issue/12" || b.Delivery != "d-1" || b.Actor != "alice" {
+	if b.Key() != "gitea/demo/issue/12" || b.Delivery != "d-1" || b.Actor != "alice" || b.TriggerCommentID != 5 {
 		t.Fatalf("unexpected event: %+v", b)
 	}
 	// Same delivery again: accepted but not republished.

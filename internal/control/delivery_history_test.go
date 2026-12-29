@@ -87,7 +87,8 @@ func TestDeliveryHistoryProjectionAndReplayService(t *testing.T) {
 	// Replay from history creates only one new attempt snapshot (queued) on the
 	// same root delivery and publishes a replay event with replay_of + comment.
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/ReplayDelivery", ownerAuth, map[string]any{"project": "demo", "delivery": "del-1"})
-	if resp.StatusCode != 200 || !strings.Contains(string(body), `"status":"published"`) {
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"status":"published"`) ||
+		!strings.Contains(string(body), `"triggerCommentId":"55"`) {
 		t.Fatalf("replay delivery = %d %s", resp.StatusCode, body)
 	}
 	var replayResp struct {

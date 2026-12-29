@@ -370,6 +370,7 @@ export function DeliveriesPage() {
                         <Button
                           size="small"
                           icon={<PlayCircleOutlined />}
+                          title={t("deliveries.replayCurrentStateHint")}
                           disabled={!canOperator || !ev.project || !ev.domain || !ev.number}
                           loading={replay.isPending}
                           onClick={() => replay.mutate(ev)}

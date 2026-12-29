@@ -57,6 +57,11 @@ type Event struct {
 	// ReplayOf (resolved by the control plane from reply records when known).
 	// Workers verify that the comment is a bot reply before editing it.
 	ReplyCommentID int64 `json:"reply_comment_id,omitempty"`
+	// TriggerCommentID is the Gitea comment ID that triggered this event when
+	// the webhook is comment-related (metadata only). Replays carry it so the
+	// worker can verify whether that comment still exists in the current Gitea
+	// state; content itself is always fetched from Gitea.
+	TriggerCommentID int64 `json:"trigger_comment_id,omitempty"`
 }
 
 // Key is the logical resource identity used for per-resource serialization
@@ -127,6 +132,9 @@ func (b Event) Validate() error {
 	}
 	if b.ReplyCommentID < 0 {
 		return fmt.Errorf("invalid reply_comment_id %d", b.ReplyCommentID)
+	}
+	if b.TriggerCommentID < 0 {
+		return fmt.Errorf("invalid trigger_comment_id %d", b.TriggerCommentID)
 	}
 	return nil
 }

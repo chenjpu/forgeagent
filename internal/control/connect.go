@@ -246,6 +246,7 @@ func protoEventFromState(b event.Event) *v1.Event {
 		RepoId: b.RepoID, Repo: b.Repo, Domain: b.Domain, Number: int32(b.Number),
 		Kind: b.Kind, Action: b.Action, Actor: b.Actor, Url: b.URL, Ts: b.TS, Replay: b.Replay,
 		ReplayOf: b.ReplayOf, ReplyCommentId: b.ReplyCommentID,
+		TriggerCommentId: b.TriggerCommentID,
 	}
 }
 
@@ -830,6 +831,7 @@ func (h *connectService) ReplayEvent(ctx context.Context, req *v1.ReplayEventReq
 		Kind: kind, Action: action, Actor: actor, URL: url,
 		TS: now.Format(time.RFC3339), Replay: true,
 		ReplayOf: replayOf, ReplyCommentID: replyCommentID,
+		TriggerCommentID: triggerCommentIDFromURL(url),
 	}
 	if err := b.Validate(); err != nil {
 		return nil, connectErr(connect.CodeInvalidArgument, "invalid replay event: "+err.Error())
@@ -986,12 +988,17 @@ func (h *connectService) ReplayDLQ(ctx context.Context, req *v1.ReplayDLQRequest
 		originalDelivery = strings.TrimSpace(rec.Delivery)
 	}
 	replayOf, replyCommentID := s.replayReplyTarget(originalDelivery)
+	triggerCommentID := stored.TriggerCommentID
+	if triggerCommentID <= 0 {
+		triggerCommentID = triggerCommentIDFromURL(stored.URL)
+	}
 	nb := event.Event{
 		Schema: event.SchemaV1, Delivery: delivery, Provider: event.ProviderGitea,
 		Project: p.ID, Repo: p.Repo, Domain: domain, Number: number,
 		Kind: kind, Action: action, Actor: stored.Actor, URL: stored.URL,
 		TS: now.Format(time.RFC3339), Replay: true,
 		ReplayOf: replayOf, ReplyCommentID: replyCommentID,
+		TriggerCommentID: triggerCommentID,
 	}
 	if strings.TrimSpace(nb.URL) == "" {
 		nb.URL = resourceURL(p, domain, number)

@@ -201,12 +201,17 @@ func (h *connectService) ReplayDelivery(ctx context.Context, req *v1.ReplayDeliv
 	if replyCommentID <= 0 {
 		_, replyCommentID = s.replayReplyTarget(delivery)
 	}
+	triggerCommentID := rec.TriggerCommentID
+	if triggerCommentID <= 0 {
+		triggerCommentID = triggerCommentIDFromURL(url)
+	}
 	b := event.Event{
 		Schema: event.SchemaV1, Delivery: replayDelivery, Provider: event.ProviderGitea,
 		Project: p.ID, Repo: p.Repo, Domain: domain, Number: number,
 		Kind: kind, Action: action, Actor: rec.Actor, URL: url,
 		TS: now.Format(time.RFC3339), Replay: true,
 		ReplayOf: rec.Delivery, ReplyCommentID: replyCommentID,
+		TriggerCommentID: triggerCommentID,
 	}
 	if err := b.Validate(); err != nil {
 		return nil, connectErr(connect.CodeInvalidArgument, "invalid replay event: "+err.Error())
@@ -323,7 +328,7 @@ func (h *connectService) RedeliverIgnoredReceipt(ctx context.Context, req *v1.Re
 		Schema: event.SchemaV1, Delivery: redelivery, Provider: event.ProviderGitea,
 		Project: p.ID, Repo: p.Repo, Domain: domain, Number: rec.Number,
 		Kind: kind, Action: action, Actor: rec.Actor, URL: url,
-		TS: now.Format(time.RFC3339),
+		TS: now.Format(time.RFC3339), TriggerCommentID: triggerCommentIDFromURL(url),
 	}
 	if err := b.Validate(); err != nil {
 		return nil, connectErr(connect.CodeInvalidArgument, "invalid redelivery event: "+err.Error())

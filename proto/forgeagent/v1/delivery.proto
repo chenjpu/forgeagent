@@ -170,6 +170,9 @@ message Event {
   // reply_comment_id is the original bot reply comment resolved by the control
   // plane from reply records (optional; workers verify bot ownership).
   int64 reply_comment_id = 16;
+  // trigger_comment_id is the triggering Gitea comment ID for comment events
+  // (metadata only; replay carries it so workers can verify current context).
+  int64 trigger_comment_id = 17;
 }
 
 message HookEvent {

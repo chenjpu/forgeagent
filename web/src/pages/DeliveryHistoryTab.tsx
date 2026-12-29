@@ -314,6 +314,7 @@ export function DeliveryHistoryTab() {
                         <Button
                           size="small"
                           icon={<PlayCircleOutlined />}
+                          title={t("deliveries.replayCurrentStateHint")}
                           disabled={!canOperator || rec.replayInProgress}
                           loading={replay.isPending && replay.variables?.delivery === rec.delivery}
                           onClick={() => replay.mutate(rec)}
@@ -340,6 +341,7 @@ export function DeliveryHistoryTab() {
             <Button
               size="small"
               icon={<PlayCircleOutlined />}
+              title={t("deliveries.replayCurrentStateHint")}
               disabled={!canOperator || detailReplayInProgress}
               loading={replay.isPending}
               onClick={() => replay.mutate(detailRecord)}
@@ -351,6 +353,12 @@ export function DeliveryHistoryTab() {
       >
         {detailRecord ? (
           <>
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message={t("deliveries.replayCurrentStateHint")}
+            />
             <Descriptions size="small" column={1} bordered style={{ marginBottom: 16 }}>
               <Descriptions.Item label={t("deliveries.delivery")}>
                 <Typography.Text className="mono" copyable>
@@ -382,6 +390,19 @@ export function DeliveryHistoryTab() {
                 </Space>
               </Descriptions.Item>
               <Descriptions.Item label={t("deliveries.actor")}>{detailRecord.actor || "-"}</Descriptions.Item>
+              <Descriptions.Item label={t("deliveries.triggerComment")}>
+                {detailRecord.triggerCommentId ? (
+                  detailRecord.url ? (
+                    <a href={detailRecord.url} target="_blank" rel="noreferrer" title={detailRecord.url}>
+                      #{detailRecord.triggerCommentId.toString()}
+                    </a>
+                  ) : (
+                    `#${detailRecord.triggerCommentId.toString()}`
+                  )
+                ) : (
+                  "-"
+                )}
+              </Descriptions.Item>
               <Descriptions.Item label={t("deliveries.worker")}>
                 {detailRecord.workerId ? <span className="mono">{detailRecord.workerId}</span> : "-"}
               </Descriptions.Item>

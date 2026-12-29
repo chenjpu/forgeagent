@@ -139,20 +139,22 @@ func Normalize(projectID, giteaBaseURL, botUsername, eventType, delivery string,
 	}
 
 	url := resourceURL(giteaBaseURL, repoObj, issueObj, prObj, repo, domain, number)
+	triggerCommentID := asInt64(asMap(root["comment"])["id"])
 	b := event.Event{
-		Schema:   event.SchemaV1,
-		Delivery: delivery,
-		Provider: event.ProviderGitea,
-		Project:  projectID,
-		RepoID:   asInt64(repoObj["id"]),
-		Repo:     repo,
-		Domain:   domain,
-		Number:   number,
-		Kind:     kind,
-		Action:   action,
-		Actor:    sender,
-		URL:      url,
-		TS:       now.UTC().Format(time.RFC3339),
+		Schema:           event.SchemaV1,
+		Delivery:         delivery,
+		Provider:         event.ProviderGitea,
+		Project:          projectID,
+		RepoID:           asInt64(repoObj["id"]),
+		Repo:             repo,
+		Domain:           domain,
+		Number:           number,
+		Kind:             kind,
+		Action:           action,
+		Actor:            sender,
+		URL:              url,
+		TriggerCommentID: triggerCommentID,
+		TS:               now.UTC().Format(time.RFC3339),
 	}
 	if err := b.Validate(); err != nil {
 		return event.Event{}, "", fmt.Errorf("normalized event invalid: %w", err)

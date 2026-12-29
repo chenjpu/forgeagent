@@ -82,6 +82,10 @@ func buildPrompt(in promptInput) string {
 	}
 	fmt.Fprintf(&sb, "Trigger: %s. Event: kind=%s action=%s. Actor: %s. Delivery: %s. Time: %s.\n",
 		trigger, in.Event.Kind, in.Event.Action, actorOrUnknown(in.Event.Actor), in.Event.Delivery, in.Event.TS)
+	if in.Event.TriggerCommentID > 0 {
+		fmt.Fprintf(&sb, "Trigger comment ID: #%d (content/state below comes from current Gitea; verify if it still exists).\n",
+			in.Event.TriggerCommentID)
+	}
 
 	writeAuthoritativeSnapshot(&sb, in)
 

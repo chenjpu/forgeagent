@@ -1338,6 +1338,22 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}
 		return fmt.Errorf("fetch gitea resource: %w", err)
 	}
+	if b.TriggerCommentID > 0 {
+		located := false
+		for _, c := range res.comments {
+			if c.ID == b.TriggerCommentID {
+				located = true
+				break
+			}
+		}
+		if located {
+			s.logf("worker: trigger comment located in current Gitea state key=%s delivery=%s comment=%d",
+				b.Key(), b.Delivery, b.TriggerCommentID)
+		} else {
+			s.logf("worker: WARNING trigger comment=%d missing from current Gitea state key=%s delivery=%s; continuing with current state",
+				b.TriggerCommentID, b.Key(), b.Delivery)
+		}
+	}
 
 	rec, hasRec, err := s.store.Resource(b.Key())
 	if err != nil {

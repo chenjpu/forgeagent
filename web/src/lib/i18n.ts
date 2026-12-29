@@ -452,6 +452,8 @@ const resources = {
         replyAction: "回复动作",
         requestedBy: "发起人",
         requestedAt: "发起时间",
+        triggerComment: "触发评论",
+        replayCurrentStateHint: "重放将基于 Gitea 当前状态重新评估，可能与原始 webhook 时刻的上下文不同；历史元数据与评论定位 ID 会保留。",
         errorCode: "错误码",
         errorSummary: "错误摘要",
         attemptsTitle: "处理与重放快照",

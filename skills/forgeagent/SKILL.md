@@ -24,6 +24,7 @@ description: Work in the ForgeAgent repository (Gitea/Forgejo AI agent gateway w
 - 会话上下文 v2：`ResourceState.Checkpoint` 持久化有界结构化工作记忆（确定性更新、隐藏 marker 去除与 token/secret 脱敏），prompt 注入 `Persisted working checkpoint`；State API/REST 暴露 context 生命周期字段与 checkpoint；ResetSession 保留 checkpoint 并记录 `manual_reset`。
 - 设计批准（决策 36）：review 阶段参与人人类明确评论确认设计时，worker 确定性同步 `status/design-approved` 并记录批准元数据/确认回复（无模型调用、不认领）；否定/疑问/修改请求仍走 design_review；手动标签仍有效。
 - 项目接入套件 Phase 1（决策 37）：`ProjectService.GetWorkflowKit` 导出 AGENTS.md/SKILL.md/labels.json（按项目自定义标签、无密钥泄漏），控制台项目页「接入模板」可复制/下载；一键初始化缺失标签留待 Phase 2。
+- 当前状态重放与定位元数据（决策 42）：event/proto 增加 `trigger_comment_id`；重放/重投递携带它，worker 回查 Gitea 当前状态并定位/告警缺失，prompt 注明内容来自 Gitea；不存 webhook body，历史详情明确提示重放基于当前状态。
 - 可恢复忽略记录（决策 41）：`ignored_receipts` 只记录 `project_paused` 等白名单可恢复忽略，7 天自动清理；控制台接收审计页可在项目取消暂停后重新投递生成 `redeliver-...` accepted 事件（非 replay、不编辑旧回复）；其余忽略只保留 24h KV 审计与日志。
 - 投递历史与尝试快照（决策 40）：仅 accepted 的已完成投递长期落 DB `delivery_records` + 只追加 `delivery_attempts`；重放只追加尝试快照并递增 `replay_count`，不新增根投递行，终态快照不可覆盖；控制台投递页拆在途/历史，`DeliveryService.ListDeliveries`/`GetDelivery`/`ReplayDelivery`；KV 事件/回复仍为短 TTL 缓存，投影器幂等同步，NATS-only 历史 `available=false`。
 - 重放覆盖原回复（决策 38）：手动重放事件携带 `replay_of`/`reply_comment_id`，worker 校验目标为 bot marker 评论后 `EditComment` 原地覆盖（原评论缺失/404 回退新建、绝不编辑人类评论）；同 delivery 重试与 webhook 重投递仍跳过；设计轮次/设计确认重放不新增轮次并保留批准字段。
