@@ -128,6 +128,9 @@ message Worker {
   string min_worker_version = 20;
   bool compatible = 21;
   bool available = 22;
+  // observe_only is true when an incompatible worker stays alive only to
+  // report heartbeats; it never consumes events or holds project leases.
+  bool observe_only = 23;
 }
 
 // ProjectLease is the project-level active-worker ownership record used by
@@ -340,6 +343,7 @@ message Agent {
   bool compatible = 17;
   bool available = 18;
   string last_seen = 19;
+  bool observe_only = 20;
 }
 
 message ListAgentsRequest {}

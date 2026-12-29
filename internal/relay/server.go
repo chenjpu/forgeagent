@@ -352,11 +352,10 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	hb.VersionWarning = compat.Warning
 	hb.ServerVersion = compat.ServerVersion
 	hb.MinWorkerVersion = compat.MinWorkerVersion
-	if compat.Status == version.StatusUnsupported {
-		// Persist an incompatible snapshot so the console can show which
-		// worker needs an upgrade, but never mark it online/available. 403
-		// makes older workers stop their heartbeat loop instead of retrying
-		// and continuing to consume events.
+	if compat.Status == version.StatusUnsupported && !hb.ObserveOnly {
+		// Legacy incompatible workers do not support observe-only mode: persist
+		// an offline snapshot and return 403 so they stop heartbeat instead of
+		// continuing to consume events/leases.
 		if err := s.coord.UpsertWorker(hb, remoteHost(r), ttl, now); err != nil {
 			s.logf("relay: persist incompatible heartbeat worker_id=%s failed: %v", hb.WorkerID, err)
 		}
@@ -384,6 +383,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		"version_warning":       compat.Warning,
 		"server_version":        compat.ServerVersion,
 		"min_worker_version":    compat.MinWorkerVersion,
+		"observe_only":          hb.ObserveOnly,
 	})
 }
 

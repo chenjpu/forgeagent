@@ -595,6 +595,11 @@ export function AgentsPage() {
                         ) : (
                           <Tag title={unavailableReason}>{t("agents.dispatchUnavailable")}</Tag>
                         )}
+                        {a.observeOnly ? (
+                          <Tag color="blue" title={unavailableReason}>
+                            {t("agents.observeOnlyTag")}
+                          </Tag>
+                        ) : null}
                       </Space>
                     );
                   },

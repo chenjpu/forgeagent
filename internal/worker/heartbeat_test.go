@@ -212,11 +212,25 @@ func TestHeartbeatLoopStopsOnAuthRejection(t *testing.T) {
 	}
 }
 
-func TestHeartbeatLoopStopsOnUnsupportedVersion(t *testing.T) {
+func TestHeartbeatLoopEntersObserveOnlyOnUnsupportedVersion(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		payloads []map[string]any
+	)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		mu.Lock()
+		payloads = append(payloads, payload)
+		first := len(payloads) == 1
+		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"code":"unsupported_version","error":"worker version 0.2.0 is below minimum supported version 0.3.0","server_version":"0.3.0","min_worker_version":"0.3.0","worker_version":"0.2.0"}`))
+		if first {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"code":"unsupported_version","error":"worker version 0.2.0 is below minimum supported version 0.3.0","server_version":"0.3.0","min_worker_version":"0.3.0","worker_version":"0.2.0"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"version_status":"unsupported","version_warning":"version incompatible, observe only"}`))
 	}))
 	defer ts.Close()
 	logs := &logBuffer{}
@@ -227,17 +241,121 @@ func TestHeartbeatLoopStopsOnUnsupportedVersion(t *testing.T) {
 		defer close(done)
 		sup.heartbeatLoop(ctx, cancel)
 	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		mu.Lock()
+		n := len(payloads)
+		mu.Unlock()
+		if n >= 2 && sup.observeOnly.Load() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("heartbeat loop did not enter observe-only mode; payloads=%d observe=%v logs=%s", n, sup.observeOnly.Load(), logs.String())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("unsupported_version must not cancel the worker context in observe-only mode")
+	}
+	mu.Lock()
+	first, second := payloads[0], payloads[1]
+	mu.Unlock()
+	if observe, _ := first["observe_only"].(bool); observe {
+		t.Fatalf("first heartbeat must be normal before upgrade detection: %+v", first)
+	}
+	if observe, _ := second["observe_only"].(bool); !observe {
+		t.Fatalf("observe-only heartbeat missing observe_only=true: %+v", second)
+	}
+	if _, hasProjects := second["projects"]; hasProjects {
+		t.Fatalf("observe-only heartbeat must not report/claim projects: %+v", second)
+	}
+	if _, hasSummary := second["summary"]; hasSummary {
+		t.Fatalf("observe-only heartbeat must not claim task processing: %+v", second)
+	}
+	cancel()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
-		t.Fatal("heartbeat loop did not stop on unsupported_version rejection")
-	}
-	if ctx.Err() == nil {
-		t.Fatal("unsupported_version heartbeat rejection must cancel the worker context")
+		t.Fatal("heartbeat loop did not stop after cancel")
 	}
 	got := logs.String()
-	if !strings.Contains(got, "upgrade required") || !strings.Contains(got, "stopping worker") || strings.Contains(got, "secret-token") {
-		t.Fatalf("unexpected unsupported version logs: %s", got)
+	if !strings.Contains(got, "entering observe-only mode") || !strings.Contains(got, "observe-only heartbeat accepted") ||
+		strings.Contains(got, "secret-token") {
+		t.Fatalf("unexpected observe-only logs: %s", got)
+	}
+}
+
+func TestRunObserveOnlySendsHeartbeatWithoutTasks(t *testing.T) {
+	const token = "observe-secret-token"
+	var (
+		mu       sync.Mutex
+		payloads []map[string]any
+		auths    []string
+	)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/workers/heartbeat" {
+			http.NotFound(w, r)
+			return
+		}
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		mu.Lock()
+		payloads = append(payloads, payload)
+		auths = append(auths, r.Header.Get("Authorization"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"version_status":"unsupported","version_warning":"upgrade required"}`))
+	}))
+	defer ts.Close()
+	cfg := &Config{WorkerID: "worker-observe", RelayURL: ts.URL, workerToken: token, heartbeatInterval: 5 * time.Millisecond}
+	logs := &logBuffer{}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	var runErr error
+	go func() {
+		defer close(done)
+		runErr = RunObserveOnly(ctx, cfg, logs.logf)
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		mu.Lock()
+		n := len(payloads)
+		mu.Unlock()
+		if n >= 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("observe-only heartbeat did not reach test server")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("RunObserveOnly did not stop after cancel")
+	}
+	if runErr != nil {
+		t.Fatalf("RunObserveOnly: %v", runErr)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for i, payload := range payloads {
+		if payload["observe_only"] != true || payload["worker_id"] != "worker-observe" {
+			t.Fatalf("observe payload %d = %+v", i, payload)
+		}
+		if _, ok := payload["projects"]; ok {
+			t.Fatalf("observe-only payload must not include projects: %+v", payload)
+		}
+		if _, ok := payload["summary"]; ok {
+			t.Fatalf("observe-only payload must not include summary: %+v", payload)
+		}
+		if auths[i] != "Bearer "+token {
+			t.Fatalf("observe heartbeat %d auth = %q", i, auths[i])
+		}
+	}
+	if got := logs.String(); strings.Contains(got, token) || !strings.Contains(got, "observe-only heartbeat accepted") {
+		t.Fatalf("unexpected observe-only logs: %s", got)
 	}
 }
 

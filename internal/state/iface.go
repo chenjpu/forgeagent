@@ -60,6 +60,10 @@ type WorkerHeartbeat struct {
 	VersionWarning   string `json:"version_warning,omitempty"`
 	ServerVersion    string `json:"server_version,omitempty"`
 	MinWorkerVersion string `json:"min_worker_version,omitempty"`
+	// ObserveOnly is set by a version-incompatible worker that stays alive in
+	// degraded mode: it keeps sending heartbeats but does not connect NATS,
+	// subscribe events, hold project leases or process tasks.
+	ObserveOnly bool `json:"observe_only,omitempty"`
 }
 
 // SessionSummary is a compact view of a per-resource OpenCode session.

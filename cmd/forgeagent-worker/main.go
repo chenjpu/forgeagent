@@ -41,6 +41,9 @@ func run(configPath string) error {
 	}
 	logger.Printf("worker: config=%s worker_id=%s identity_source=%s", configPath, cfg.WorkerID, identitySource)
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	var (
 		store       state.Store
 		kv          *state.KVStore
@@ -54,14 +57,16 @@ func run(configPath string) error {
 		if err != nil {
 			return fmt.Errorf("worker bootstrap: %w", err)
 		}
-		if info.VersionStatus == version.StatusOutdated && strings.TrimSpace(info.VersionWarning) != "" {
+		observeOnly := info.VersionStatus == version.StatusUnsupported
+		if (info.VersionStatus == version.StatusOutdated || observeOnly) && strings.TrimSpace(info.VersionWarning) != "" {
 			logger.Printf("worker: WARNING %s", info.VersionWarning)
-		}
-		if err := info.CompatibilityError(); err != nil {
-			return fmt.Errorf("worker version rejected: %w", err)
 		}
 		if err := cfg.ApplyBootstrap(info); err != nil {
 			return fmt.Errorf("apply bootstrap settings: %w", err)
+		}
+		if observeOnly {
+			logger.Printf("worker: entering observe-only mode: version incompatible; heartbeat only, no NATS connection, subscriptions, project leases or task processing")
+			return worker.RunObserveOnly(ctx, cfg, logger.Printf)
 		}
 		guardRemote = info.GuardrailsBackend == worker.GuardrailsBackendDatabase
 		logger.Printf("worker: bootstrap control=%s nats_url=%s kv_prefix=%s relay_url=%s guardrails_backend=%s",
@@ -69,9 +74,6 @@ func run(configPath string) error {
 	} else if warning := cfg.LegacyCompatWarning(); warning != "" {
 		logger.Printf("worker: WARNING %s", warning)
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	if cfg.StateStoreKind() == "file" {
 		fs, err := state.Load(cfg.StateFile)

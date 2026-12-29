@@ -504,14 +504,17 @@ func (s *KVStore) ListWorkers(now time.Time) ([]WorkerStatus, error) {
 		last, err := time.Parse(time.RFC3339, rec.LastSeen)
 		online := err == nil && now.Sub(last) <= ttl
 		compatible := rec.Heartbeat.VersionStatus != version.StatusUnsupported
-		if !compatible {
+		// A legacy unsupported heartbeat is rejected and not online; an
+		// observe-only incompatible worker keeps heartbeating and is online but
+		// never available for routing.
+		if !compatible && !rec.Heartbeat.ObserveOnly {
 			online = false
 		}
 		out = append(out, WorkerStatus{
 			WorkerHeartbeat: rec.Heartbeat,
 			Online:          online,
 			Compatible:      compatible,
-			Available:       online && compatible,
+			Available:       online && compatible && !rec.Heartbeat.ObserveOnly,
 			LastSeen:        rec.LastSeen,
 			RemoteAddr:      rec.RemoteAddr,
 			StaleAfterSecs:  int(ttl.Seconds()),

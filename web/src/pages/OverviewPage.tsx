@@ -291,6 +291,11 @@ export function OverviewPage() {
                                   {t("agents.dispatchUnavailable")}
                                 </Tag>
                               ) : null}
+                              {w.observeOnly ? (
+                                <Tag color="blue" title={versionDetail(w)}>
+                                  {t("overview.observeOnlyTag")}
+                                </Tag>
+                              ) : null}
                               {errorCount > 0 ? (
                                 <Button
                                   size="small"

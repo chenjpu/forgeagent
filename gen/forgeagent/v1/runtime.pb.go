@@ -412,8 +412,11 @@ type Worker struct {
 	MinWorkerVersion string `protobuf:"bytes,20,opt,name=min_worker_version,json=minWorkerVersion,proto3" json:"min_worker_version,omitempty"`
 	Compatible       bool   `protobuf:"varint,21,opt,name=compatible,proto3" json:"compatible,omitempty"`
 	Available        bool   `protobuf:"varint,22,opt,name=available,proto3" json:"available,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// observe_only is true when an incompatible worker stays alive only to
+	// report heartbeats; it never consumes events or holds project leases.
+	ObserveOnly   bool `protobuf:"varint,23,opt,name=observe_only,json=observeOnly,proto3" json:"observe_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Worker) Reset() {
@@ -596,6 +599,13 @@ func (x *Worker) GetCompatible() bool {
 func (x *Worker) GetAvailable() bool {
 	if x != nil {
 		return x.Available
+	}
+	return false
+}
+
+func (x *Worker) GetObserveOnly() bool {
+	if x != nil {
+		return x.ObserveOnly
 	}
 	return false
 }
@@ -2206,6 +2216,7 @@ type Agent struct {
 	Compatible       bool   `protobuf:"varint,17,opt,name=compatible,proto3" json:"compatible,omitempty"`
 	Available        bool   `protobuf:"varint,18,opt,name=available,proto3" json:"available,omitempty"`
 	LastSeen         string `protobuf:"bytes,19,opt,name=last_seen,json=lastSeen,proto3" json:"last_seen,omitempty"`
+	ObserveOnly      bool   `protobuf:"varint,20,opt,name=observe_only,json=observeOnly,proto3" json:"observe_only,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -2371,6 +2382,13 @@ func (x *Agent) GetLastSeen() string {
 		return x.LastSeen
 	}
 	return ""
+}
+
+func (x *Agent) GetObserveOnly() bool {
+	if x != nil {
+		return x.ObserveOnly
+	}
+	return false
 }
 
 type ListAgentsRequest struct {
@@ -3938,7 +3956,7 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x16\n" +
 	"\x06action\x18\x04 \x01(\tR\x06action\x12\x14\n" +
 	"\x05error\x18\x05 \x01(\tR\x05error\x12\x0e\n" +
-	"\x02at\x18\x06 \x01(\tR\x02at\"\xeb\x05\n" +
+	"\x02at\x18\x06 \x01(\tR\x02at\"\x8e\x06\n" +
 	"\x06Worker\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x18\n" +
@@ -3968,7 +3986,8 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\n" +
 	"compatible\x18\x15 \x01(\bR\n" +
 	"compatible\x12\x1c\n" +
-	"\tavailable\x18\x16 \x01(\bR\tavailable\"\xf8\x01\n" +
+	"\tavailable\x18\x16 \x01(\bR\tavailable\x12!\n" +
+	"\fobserve_only\x18\x17 \x01(\bR\vobserveOnly\"\xf8\x01\n" +
 	"\fProjectLease\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1b\n" +
@@ -4097,7 +4116,7 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"cooldownMs\"[\n" +
 	"!RecordProjectGuardFailureResponse\x12\x1c\n" +
 	"\tavailable\x18\x01 \x01(\bR\tavailable\x12\x18\n" +
-	"\atripped\x18\x02 \x01(\bR\atripped\"\xf6\x04\n" +
+	"\atripped\x18\x02 \x01(\bR\atripped\"\x99\x05\n" +
 	"\x05Agent\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -4124,7 +4143,8 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"compatible\x18\x11 \x01(\bR\n" +
 	"compatible\x12\x1c\n" +
 	"\tavailable\x18\x12 \x01(\bR\tavailable\x12\x1b\n" +
-	"\tlast_seen\x18\x13 \x01(\tR\blastSeen\"\x13\n" +
+	"\tlast_seen\x18\x13 \x01(\tR\blastSeen\x12!\n" +
+	"\fobserve_only\x18\x14 \x01(\bR\vobserveOnly\"\x13\n" +
 	"\x11ListAgentsRequest\"B\n" +
 	"\x12ListAgentsResponse\x12,\n" +
 	"\x06agents\x18\x01 \x03(\v2\x14.forgeagent.v1.AgentR\x06agents\"\x7f\n" +

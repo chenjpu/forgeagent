@@ -327,6 +327,7 @@ func protoWorker(w state.WorkerStatus) *v1.Worker {
 		MinWorkerVersion: w.MinWorkerVersion,
 		Compatible:       w.Compatible,
 		Available:        w.Available,
+		ObserveOnly:      w.ObserveOnly,
 	}
 }
 

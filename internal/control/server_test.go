@@ -101,13 +101,13 @@ func (m *memBackend) UpsertWorker(hb state.WorkerHeartbeat, remote string, ttl t
 	defer m.mu.Unlock()
 	status := state.WorkerStatus{
 		WorkerHeartbeat: hb,
-		Online:          hb.VersionStatus != version.StatusUnsupported,
+		Online:          hb.VersionStatus != version.StatusUnsupported || hb.ObserveOnly,
 		LastSeen:        now.UTC().Format(time.RFC3339),
 		RemoteAddr:      remote,
 		StaleAfterSecs:  int(ttl.Seconds()),
 	}
 	status.Compatible = hb.VersionStatus != version.StatusUnsupported
-	status.Available = status.Online && status.Compatible
+	status.Available = status.Online && status.Compatible && !hb.ObserveOnly
 	for i := range m.workers {
 		if m.workers[i].WorkerID == hb.WorkerID {
 			m.workers[i] = status

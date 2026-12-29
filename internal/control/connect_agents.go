@@ -115,6 +115,7 @@ func protoAgentView(a state.AgentRecord, ws settings.AgentSettings, w *state.Wor
 		out.MinWorkerVersion = w.MinWorkerVersion
 		out.Compatible = w.Compatible
 		out.Available = w.Available
+		out.ObserveOnly = w.ObserveOnly
 		out.LastSeen = w.LastSeen
 	}
 	return out

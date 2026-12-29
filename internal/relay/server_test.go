@@ -236,12 +236,22 @@ func TestWorkerHeartbeatVersionCompatibility(t *testing.T) {
 	coord := s.coord.(*memoryCoord)
 	coord.putAgent(state.AgentRecord{WorkerID: "worker-old", TokenHash: auth.HashSessionToken("token-old")})
 	coord.putAgent(state.AgentRecord{WorkerID: "worker-bad", TokenHash: auth.HashSessionToken("token-bad")})
+	coord.putAgent(state.AgentRecord{WorkerID: "worker-observe", TokenHash: auth.HashSessionToken("token-observe")})
 	fixed := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return fixed }
 
 	post := func(workerID, token, workerVersion string) *httptest.ResponseRecorder {
 		t.Helper()
 		body := `{"worker_id":"` + workerID + `","hostname":"host","version":"` + workerVersion + `","interval_seconds":5}`
+		req := httptest.NewRequest(http.MethodPost, "/api/workers/heartbeat", bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rr := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rr, req)
+		return rr
+	}
+	postObserve := func(workerID, token, workerVersion string) *httptest.ResponseRecorder {
+		t.Helper()
+		body := `{"worker_id":"` + workerID + `","hostname":"host","version":"` + workerVersion + `","observe_only":true,"interval_seconds":5}`
 		req := httptest.NewRequest(http.MethodPost, "/api/workers/heartbeat", bytes.NewBufferString(body))
 		req.Header.Set("Authorization", "Bearer "+token)
 		rr := httptest.NewRecorder()
@@ -279,6 +289,20 @@ func TestWorkerHeartbeatVersionCompatibility(t *testing.T) {
 		t.Fatalf("unsupported heartbeat body = %+v", errBody)
 	}
 
+	// An observe-only incompatible worker is accepted so it can stay online
+	// and show unavailable in the console without claiming any work.
+	rr = postObserve("worker-observe", "token-observe", "0.5.0")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("observe-only heartbeat status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	var observeAck map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &observeAck); err != nil {
+		t.Fatal(err)
+	}
+	if observeAck["version_status"] != version.StatusUnsupported || observeAck["observe_only"] != true {
+		t.Fatalf("observe-only heartbeat response = %+v", observeAck)
+	}
+
 	list, err := s.coord.ListWorkers(fixed)
 	if err != nil {
 		t.Fatal(err)
@@ -295,6 +319,11 @@ func TestWorkerHeartbeatVersionCompatibility(t *testing.T) {
 	if bad.VersionStatus != version.StatusUnsupported || bad.Online || bad.Compatible || bad.Available ||
 		bad.VersionWarning == "" || bad.ServerVersion != version.Version {
 		t.Fatalf("unsupported worker status = %+v", bad)
+	}
+	observe := byID["worker-observe"]
+	if observe.VersionStatus != version.StatusUnsupported || !observe.Online || observe.Compatible || observe.Available ||
+		!observe.ObserveOnly || observe.VersionWarning == "" {
+		t.Fatalf("observe-only worker status = %+v", observe)
 	}
 }
 

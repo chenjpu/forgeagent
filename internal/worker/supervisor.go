@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -90,6 +91,12 @@ type Supervisor struct {
 	errMu        sync.Mutex
 	recentErrors map[string]state.WorkerError
 	errorOrder   []string
+
+	// Version-incompatible degraded mode: stop task work/leases but keep the
+	// heartbeat goroutine alive so the control plane can observe the worker.
+	workCancelMu sync.Mutex
+	workCancel   context.CancelFunc
+	observeOnly  atomic.Bool
 }
 
 const maxRecentWorkerErrors = 5
@@ -436,6 +443,25 @@ func (s *Supervisor) syncProjectLeases(ctx context.Context) {
 	for _, id := range newlyAcquired {
 		s.recoverPendingForProject(id)
 	}
+}
+
+// enterObserveOnly degrades a running worker when the server rejects its
+// version: cancel task work/scheduler, stop subscriptions and release project
+// leases immediately, while the heartbeat goroutine stays alive and switches to
+// observe_only=true. Idempotent.
+func (s *Supervisor) enterObserveOnly() {
+	if !s.observeOnly.CompareAndSwap(false, true) {
+		return
+	}
+	s.logf("worker: version incompatible; entering observe-only mode: stopping task processing/subscriptions and releasing project leases while keeping heartbeat")
+	s.workCancelMu.Lock()
+	cancel := s.workCancel
+	s.workCancelMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	s.unsubscribeAll()
+	s.releaseProjectLeases()
 }
 
 func (s *Supervisor) releaseProjectLeases() {
@@ -828,9 +854,19 @@ func (s *Supervisor) projectIDs() []string {
 func (s *Supervisor) Run(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	workCtx, stopWork := context.WithCancel(runCtx)
+	defer stopWork()
+	s.workCancelMu.Lock()
+	s.workCancel = stopWork
+	s.workCancelMu.Unlock()
+	defer func() {
+		s.workCancelMu.Lock()
+		s.workCancel = nil
+		s.workCancelMu.Unlock()
+	}()
 	defer s.releaseProjectLeases()
 
-	s.sched = scheduler.NewScheduler(runCtx, s.handleTracked, s.logf, s.cfg.Retry.MaxAttempts, s.cfg.retryBackoff)
+	s.sched = scheduler.NewScheduler(workCtx, s.handleTracked, s.logf, s.cfg.Retry.MaxAttempts, s.cfg.retryBackoff)
 
 	nc := s.nc
 	if nc == nil {
@@ -871,12 +907,12 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	}
 	s.subMu.Lock()
 	s.js = js
-	s.runCtx = runCtx
+	s.runCtx = workCtx
 	s.subs = make(map[string]*jsSubscription)
 	s.subStarted = true
 	s.subMu.Unlock()
 	if s.projectLeaseEnabled() {
-		s.syncProjectLeases(runCtx)
+		s.syncProjectLeases(workCtx)
 	}
 	if err := s.syncSubscriptions(); err != nil {
 		return err
@@ -887,7 +923,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			s.projectLeaseLoop(runCtx)
+			s.projectLeaseLoop(workCtx)
 		}()
 	}
 	if s.cfg.RelayURL != "" {
@@ -900,14 +936,14 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		s.reconcileLoop(runCtx)
+		s.reconcileLoop(workCtx)
 	}()
 	if s.workspace != nil && s.workspace.root != "" {
 		projects := s.snapshotProjects()
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			s.prepareWorkspaces(runCtx, projects)
+			s.prepareWorkspaces(workCtx, projects)
 		}()
 	}
 

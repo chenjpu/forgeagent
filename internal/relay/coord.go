@@ -88,14 +88,14 @@ func (m *memoryCoord) ListWorkers(now time.Time) ([]state.WorkerStatus, error) {
 	for _, rec := range m.workers {
 		online := now.Sub(rec.lastSeen) <= rec.ttl
 		compatible := rec.hb.VersionStatus != version.StatusUnsupported
-		if !compatible {
+		if !compatible && !rec.hb.ObserveOnly {
 			online = false
 		}
 		out = append(out, state.WorkerStatus{
 			WorkerHeartbeat: rec.hb,
 			Online:          online,
 			Compatible:      compatible,
-			Available:       online && compatible,
+			Available:       online && compatible && !rec.hb.ObserveOnly,
 			LastSeen:        rec.lastSeen.UTC().Format(time.RFC3339),
 			RemoteAddr:      rec.remote,
 			StaleAfterSecs:  int(rec.ttl.Seconds()),

@@ -127,10 +127,16 @@ func (s *Supervisor) heartbeatLoop(ctx context.Context, cancel context.CancelFun
 
 	send := func() {
 		payload := base
-		payload.Projects = s.projectIDs()
-		payload.ActiveProjects = s.activeProjectIDs()
 		payload.TS = s.now().UTC().Format(time.RFC3339)
-		payload.Summary = s.snapshotSummary()
+		if s.observeOnly.Load() {
+			// Observe-only workers report heartbeat/version only and never claim
+			// projects or task processing.
+			payload.ObserveOnly = true
+		} else {
+			payload.Projects = s.projectIDs()
+			payload.ActiveProjects = s.activeProjectIDs()
+			payload.Summary = s.snapshotSummary()
+		}
 		body, err := json.Marshal(payload)
 		if err != nil {
 			return
@@ -161,11 +167,19 @@ func (s *Supervisor) heartbeatLoop(ctx context.Context, cancel context.CancelFun
 				}
 				_ = json.Unmarshal(respBody, &info)
 				if info.Code == "unsupported_version" {
-					s.logf("worker: heartbeat rejected by %s: worker version %s is not supported by server %s (minimum %s); upgrade required; stopping worker",
-						endpoint, version.Version, info.ServerVersion, info.MinWorkerVersion)
-				} else {
-					s.logf("worker: heartbeat rejected by %s: HTTP %d (credentials invalid/disabled); stopping worker", endpoint, resp.StatusCode)
+					if !s.observeOnly.Load() {
+						s.logf("worker: heartbeat rejected by %s: worker version %s is not supported by server %s (minimum %s); upgrade required; entering observe-only mode",
+							endpoint, version.Version, info.ServerVersion, info.MinWorkerVersion)
+						s.enterObserveOnly()
+						registered = false
+						return
+					}
+					// Observe-only already active but relay is older and still rejects
+					// it; keep heartbeating without processing tasks.
+					logFailure("unsupported_version", "worker: observe-only heartbeat rejected by %s (relay does not accept observe-only heartbeats yet); keeping heartbeat, not processing tasks", endpoint)
+					return
 				}
+				s.logf("worker: heartbeat rejected by %s: HTTP %d (credentials invalid/disabled); stopping worker", endpoint, resp.StatusCode)
 				if cancel != nil {
 					cancel()
 				}
@@ -179,14 +193,20 @@ func (s *Supervisor) heartbeatLoop(ctx context.Context, cancel context.CancelFun
 			VersionWarning string `json:"version_warning"`
 		}
 		if len(respBody) > 0 && json.Unmarshal(respBody, &ack) == nil &&
-			ack.VersionStatus == version.StatusOutdated && ack.VersionWarning != "" && ack.VersionWarning != lastVersionWarning {
+			(ack.VersionStatus == version.StatusOutdated || ack.VersionStatus == version.StatusUnsupported) &&
+			ack.VersionWarning != "" && ack.VersionWarning != lastVersionWarning {
 			lastVersionWarning = ack.VersionWarning
 			s.logf("worker: WARNING version compatibility: %s", ack.VersionWarning)
 		}
 		if !registered || lastFailKey != "" {
 			registered = true
 			lastFailKey = ""
-			s.logf("worker: heartbeat accepted relay=%s worker_id=%s interval=%s", s.cfg.RelayURL, s.cfg.WorkerID, interval)
+			if s.observeOnly.Load() {
+				s.logf("worker: observe-only heartbeat accepted relay=%s worker_id=%s interval=%s; no task processing",
+					s.cfg.RelayURL, s.cfg.WorkerID, interval)
+			} else {
+				s.logf("worker: heartbeat accepted relay=%s worker_id=%s interval=%s", s.cfg.RelayURL, s.cfg.WorkerID, interval)
+			}
 		}
 	}
 

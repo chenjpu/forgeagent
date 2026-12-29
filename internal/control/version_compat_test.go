@@ -104,6 +104,7 @@ func TestControlBootstrapVersionCompatibilityAndSnapshots(t *testing.T) {
 	// an incompatible worker line is shown as unavailable.
 	mem.UpsertWorker(state.WorkerHeartbeat{WorkerID: "worker-old", Version: "0.4.0-rc.1"}, "", 60*time.Second, srv.now())
 	mem.UpsertWorker(state.WorkerHeartbeat{WorkerID: "worker-bad", Version: "0.5.0"}, "", 60*time.Second, srv.now())
+	mem.UpsertWorker(state.WorkerHeartbeat{WorkerID: "worker-observe", Version: "0.5.0", VersionStatus: version.StatusUnsupported, ObserveOnly: true}, "", 60*time.Second, srv.now())
 
 	// Use a config with a prerelease minimum so 0.4.0-rc.1 is outdated rather
 	// than below the minimum.
@@ -145,6 +146,11 @@ func TestControlBootstrapVersionCompatibilityAndSnapshots(t *testing.T) {
 		mapBool(w, "compatible") || mapBool(w, "available") || mapBool(w, "online") {
 		t.Fatalf("unsupported bootstrap snapshot view = %+v", w)
 	}
+	if w := byID["worker-observe"]; w == nil || w["versionStatus"] != version.StatusUnsupported ||
+		mapBool(w, "compatible") || mapBool(w, "available") || !mapBool(w, "online") ||
+		!mapBool(w, "observeOnly") {
+		t.Fatalf("observe-only worker view = %+v", w)
+	}
 
 	// Overview reports real online and routable/available counts separately,
 	// plus version issue counts and the server minimum version.
@@ -156,8 +162,8 @@ func TestControlBootstrapVersionCompatibilityAndSnapshots(t *testing.T) {
 	if err := json.Unmarshal(body, &overview); err != nil {
 		t.Fatal(err)
 	}
-	if overview["workersOnline"] != float64(2) {
-		t.Fatalf("workersOnline = %v, want 2 (real online)", overview["workersOnline"])
+	if overview["workersOnline"] != float64(3) {
+		t.Fatalf("workersOnline = %v, want 3 (real online)", overview["workersOnline"])
 	}
 	if overview["workersAvailable"] != float64(1) {
 		t.Fatalf("workersAvailable = %v, want 1", overview["workersAvailable"])
@@ -165,8 +171,8 @@ func TestControlBootstrapVersionCompatibilityAndSnapshots(t *testing.T) {
 	if overview["workersOutdated"] != "1" && overview["workersOutdated"] != float64(1) {
 		t.Fatalf("workersOutdated = %v, want 1", overview["workersOutdated"])
 	}
-	if overview["workersIncompatible"] != "2" && overview["workersIncompatible"] != float64(2) {
-		t.Fatalf("workersIncompatible = %v, want 2", overview["workersIncompatible"])
+	if overview["workersIncompatible"] != "3" && overview["workersIncompatible"] != float64(3) {
+		t.Fatalf("workersIncompatible = %v, want 3", overview["workersIncompatible"])
 	}
 	if overview["minWorkerVersion"] != "0.4.0-rc.0" {
 		t.Fatalf("minWorkerVersion = %v", overview["minWorkerVersion"])

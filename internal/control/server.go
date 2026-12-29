@@ -750,7 +750,7 @@ func (s *Server) applyWorkerCompatibility(w *state.WorkerStatus, disabled bool) 
 		w.ServerVersion = serverVersion
 		w.MinWorkerVersion = minVersion
 		w.Compatible = true
-		w.Available = w.Online && !disabled
+		w.Available = w.Online && !disabled && !w.ObserveOnly
 		return
 	}
 	compat := version.Check(serverVersion, minVersion, w.Version)
@@ -761,7 +761,7 @@ func (s *Server) applyWorkerCompatibility(w *state.WorkerStatus, disabled bool) 
 	w.Compatible = compat.Compatible
 	// Online reflects real heartbeat connectivity; version compatibility only
 	// controls routing availability and must not overwrite online state.
-	w.Available = w.Online && !disabled && w.Compatible
+	w.Available = w.Online && !disabled && w.Compatible && !w.ObserveOnly
 }
 
 type workerRESTView struct {
