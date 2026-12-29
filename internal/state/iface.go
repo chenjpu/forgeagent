@@ -154,6 +154,9 @@ type HookEvent struct {
 	WorkerErrorAt     string `json:"worker_error_at,omitempty"`
 	WorkerErrorSource string `json:"worker_error_source,omitempty"`
 	ProcessingState   string `json:"processing_state,omitempty"`
+	// WorkerID is computed when listing events: the virtual employee that
+	// processed (or is currently handling) this delivery.
+	WorkerID string `json:"worker_id,omitempty"`
 }
 
 // FileAdapter makes the file-backed FileStore satisfy Store. KV is the
@@ -202,6 +205,15 @@ func (a FileAdapter) IsProcessed(delivery string) (bool, error) {
 
 func (a FileAdapter) MarkProcessed(delivery string) error {
 	return a.F.MarkProcessed(delivery)
+}
+
+func (a FileAdapter) MarkProcessedBy(delivery, workerID string) error {
+	return a.F.MarkProcessedBy(delivery, workerID)
+}
+
+func (a FileAdapter) GetProcessedDelivery(delivery string) (ProcessedDelivery, bool, error) {
+	rec, ok := a.F.GetProcessedDelivery(delivery)
+	return rec, ok, nil
 }
 
 func (a FileAdapter) Resources() (map[string]ResourceState, error) {

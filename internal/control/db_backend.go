@@ -295,6 +295,14 @@ func (b *DBBackend) IsProcessed(delivery string) (bool, error) {
 func (b *DBBackend) ListWorkers(now time.Time) ([]state.WorkerStatus, error) {
 	return b.kv.ListWorkers(now)
 }
+
+// GetProcessedDelivery delegates processed-marker worker attribution to KV.
+func (b *DBBackend) GetProcessedDelivery(delivery string) (state.ProcessedDelivery, bool, error) {
+	if lookup, ok := b.kv.(ProcessedWorkerBackend); ok {
+		return lookup.GetProcessedDelivery(delivery)
+	}
+	return state.ProcessedDelivery{}, false, nil
+}
 func (b *DBBackend) DeleteWorker(workerID string) error { return b.kv.DeleteWorker(workerID) }
 func (b *DBBackend) ListReplies(limit int) ([]state.ReplyRecord, error) {
 	return b.kv.ListReplies(limit)

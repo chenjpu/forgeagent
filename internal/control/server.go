@@ -1058,6 +1058,58 @@ func resourceURL(p settings.Project, domain string, number int) string {
 	return fmt.Sprintf("%s/%s/issues/%d", base, repo, number)
 }
 
+// attachEventWorkers fills the handling worker ID for accepted deliveries.
+// Priority: processed marker with worker attribution (new workers) > active
+// pending/recent-error summary or reply record fallback (legacy/history).
+func (s *Server) attachEventWorkers(events []state.HookEvent) []state.HookEvent {
+	byDelivery := map[string]string{}
+	if workers, _, err := s.listWorkersWithAgents(); err == nil {
+		for _, w := range workers {
+			if w.Summary == nil {
+				continue
+			}
+			for _, p := range w.Summary.Pending {
+				for _, delivery := range p.Deliveries {
+					if delivery != "" && byDelivery[delivery] == "" {
+						byDelivery[delivery] = w.WorkerID
+					}
+				}
+			}
+			for _, re := range w.Summary.RecentErrors {
+				if re.Delivery != "" && byDelivery[re.Delivery] == "" {
+					byDelivery[re.Delivery] = w.WorkerID
+				}
+			}
+		}
+	}
+	if replies, err := s.backend.ListReplies(500); err == nil {
+		for _, rep := range replies {
+			if rep.Delivery != "" && rep.WorkerID != "" && byDelivery[rep.Delivery] == "" {
+				byDelivery[rep.Delivery] = rep.WorkerID
+			}
+		}
+	}
+	lookup, hasLookup := s.backend.(ProcessedWorkerBackend)
+	out := make([]state.HookEvent, len(events))
+	for i, ev := range events {
+		ev.WorkerID = ""
+		if ev.Status == "accepted" && ev.Delivery != "" {
+			workerID := ""
+			if hasLookup {
+				if rec, found, err := lookup.GetProcessedDelivery(ev.Project + ":" + ev.Delivery); err == nil && found {
+					workerID = strings.TrimSpace(rec.WorkerID)
+				}
+			}
+			if workerID == "" {
+				workerID = byDelivery[ev.Delivery]
+			}
+			ev.WorkerID = workerID
+		}
+		out[i] = ev
+	}
+	return out
+}
+
 // attachEventURLs fills the resource URL for audit events recorded before the
 // URL was persisted. Existing URLs are kept unchanged.
 func (s *Server) attachEventURLs(events []state.HookEvent) []state.HookEvent {
@@ -1224,6 +1276,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	events = s.attachWorkerStates(events)
 	events = s.attachEventErrors(events)
 	events = s.attachProcessingStates(events)
+	events = s.attachEventWorkers(events)
 	events = s.attachEventURLs(events)
 	if events == nil {
 		events = []state.HookEvent{}

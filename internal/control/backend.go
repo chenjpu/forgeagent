@@ -56,6 +56,12 @@ type WorkerSnapshotBackend interface {
 	UpsertWorker(hb state.WorkerHeartbeat, remote string, ttl time.Duration, now time.Time) error
 }
 
+// ProcessedWorkerBackend resolves the worker attribution stored with a
+// processed delivery marker.
+type ProcessedWorkerBackend interface {
+	GetProcessedDelivery(delivery string) (state.ProcessedDelivery, bool, error)
+}
+
 // ReplyLookupBackend resolves the reply record produced by an original
 // delivery so manual replay events can edit the same bot comment in place.
 type ReplyLookupBackend interface {

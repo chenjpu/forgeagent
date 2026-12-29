@@ -112,6 +112,7 @@ type PendingEvent struct {
 type ProcessedDelivery struct {
 	Delivery   string `json:"delivery"`
 	FinishedAt string `json:"finished_at"`
+	WorkerID   string `json:"worker_id,omitempty"`
 }
 
 type diskState struct {
@@ -315,21 +316,46 @@ func (s *FileStore) IsProcessed(delivery string) bool {
 // MarkProcessed records a delivery id as finished/dropped, keeping the most
 // recent maxProcessedDeliveries entries.
 func (s *FileStore) MarkProcessed(delivery string) error {
+	return s.MarkProcessedBy(delivery, "")
+}
+
+// MarkProcessedBy records a delivery as finished/dropped together with the
+// worker that handled it. Existing records without attribution are upgraded.
+func (s *FileStore) MarkProcessedBy(delivery, workerID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, p := range s.state.Processed {
+	for i := range s.state.Processed {
+		p := &s.state.Processed[i]
 		if p.Delivery == delivery {
+			if p.WorkerID == "" && workerID != "" {
+				p.WorkerID = workerID
+				return s.saveLocked()
+			}
 			return nil
 		}
 	}
 	s.state.Processed = append(s.state.Processed, ProcessedDelivery{
 		Delivery:   delivery,
 		FinishedAt: s.now().Format(time.RFC3339Nano),
+		WorkerID:   workerID,
 	})
 	if n := len(s.state.Processed); n > maxProcessedDeliveries {
 		s.state.Processed = append([]ProcessedDelivery(nil), s.state.Processed[n-maxProcessedDeliveries:]...)
 	}
 	return s.saveLocked()
+}
+
+// GetProcessedDelivery returns the stored processed marker (including worker
+// attribution when available).
+func (s *FileStore) GetProcessedDelivery(delivery string) (ProcessedDelivery, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.state.Processed {
+		if p.Delivery == delivery {
+			return p, true
+		}
+	}
+	return ProcessedDelivery{}, false
 }
 
 func (s *FileStore) saveLocked() error {

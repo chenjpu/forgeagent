@@ -1098,6 +1098,29 @@ func TestSupervisorManualReplayEditsOriginalReplyComment(t *testing.T) {
 	}
 }
 
+func TestSupervisorRecordsWorkerAttributionOnProcessedDelivery(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.g.seedIssue(16, gitea.Issue{Title: "Attribution", Body: "Body", State: "open"})
+	f.g.addHumanComment(16, "alice", "@agent explain")
+	if err := f.sup.handle(ctx, issueCommentEvent("d-attr-1", 16)); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	lookup, ok := f.store.(interface {
+		GetProcessedDelivery(string) (state.ProcessedDelivery, bool, error)
+	})
+	if !ok {
+		t.Fatal("store does not expose processed delivery attribution")
+	}
+	rec, found, err := lookup.GetProcessedDelivery("demo:d-attr-1")
+	if err != nil || !found {
+		t.Fatalf("GetProcessedDelivery = %+v found=%v err=%v", rec, found, err)
+	}
+	if rec.WorkerID != "worker-1" {
+		t.Fatalf("processed worker attribution = %q, want worker-1", rec.WorkerID)
+	}
+}
+
 func TestSupervisorRetryAfterPostFailure(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

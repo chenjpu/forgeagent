@@ -217,7 +217,10 @@ type HookEvent struct {
 	// "success", "error", "queued", "offline" or "unassigned".
 	ProcessingState string `protobuf:"bytes,17,opt,name=processing_state,json=processingState,proto3" json:"processing_state,omitempty"`
 	// url is the Gitea resource (issue/PR) URL for this delivery event.
-	Url           string `protobuf:"bytes,18,opt,name=url,proto3" json:"url,omitempty"`
+	Url string `protobuf:"bytes,18,opt,name=url,proto3" json:"url,omitempty"`
+	// worker_id is computed on read for accepted events: the worker that
+	// processed or is currently handling this delivery (empty if unknown).
+	WorkerId      string `protobuf:"bytes,19,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -374,6 +377,13 @@ func (x *HookEvent) GetProcessingState() string {
 func (x *HookEvent) GetUrl() string {
 	if x != nil {
 		return x.Url
+	}
+	return ""
+}
+
+func (x *HookEvent) GetWorkerId() string {
+	if x != nil {
+		return x.WorkerId
 	}
 	return ""
 }
@@ -1220,7 +1230,7 @@ const file_forgeagent_v1_delivery_proto_rawDesc = "" +
 	"\x02ts\x18\r \x01(\tR\x02ts\x12\x16\n" +
 	"\x06replay\x18\x0e \x01(\bR\x06replay\x12\x1b\n" +
 	"\treplay_of\x18\x0f \x01(\tR\breplayOf\x12(\n" +
-	"\x10reply_comment_id\x18\x10 \x01(\x03R\x0ereplyCommentId\"\x82\x04\n" +
+	"\x10reply_comment_id\x18\x10 \x01(\x03R\x0ereplyCommentId\"\x9f\x04\n" +
 	"\tHookEvent\x12\x12\n" +
 	"\x04time\x18\x01 \x01(\tR\x04time\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x1a\n" +
@@ -1240,7 +1250,8 @@ const file_forgeagent_v1_delivery_proto_rawDesc = "" +
 	"\x0fworker_error_at\x18\x0f \x01(\tR\rworkerErrorAt\x12.\n" +
 	"\x13worker_error_source\x18\x10 \x01(\tR\x11workerErrorSource\x12)\n" +
 	"\x10processing_state\x18\x11 \x01(\tR\x0fprocessingState\x12\x10\n" +
-	"\x03url\x18\x12 \x01(\tR\x03url\")\n" +
+	"\x03url\x18\x12 \x01(\tR\x03url\x12\x1b\n" +
+	"\tworker_id\x18\x13 \x01(\tR\bworkerId\")\n" +
 	"\x11ListEventsRequest\x12\x14\n" +
 	"\x05limit\x18\x01 \x01(\x05R\x05limit\"F\n" +
 	"\x12ListEventsResponse\x120\n" +

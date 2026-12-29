@@ -70,6 +70,9 @@ message HookEvent {
   string processing_state = 17;
   // url is the Gitea resource (issue/PR) URL for this delivery event.
   string url = 18;
+  // worker_id is computed on read for accepted events: the worker that
+  // processed or is currently handling this delivery (empty if unknown).
+  string worker_id = 19;
 }
 
 message ListEventsRequest {

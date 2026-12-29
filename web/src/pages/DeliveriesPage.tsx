@@ -80,8 +80,13 @@ export function DeliveriesPage() {
   );
   const rows = events.data?.events ?? [];
   const scopedRows = useMemo(
-    () => (scopedProjects.length ? rows.filter((ev) => scopedProjects.includes(ev.project)) : rows),
-    [rows, scopedProjects],
+    () =>
+      rows.filter((ev) => {
+        if (scopedProjects.length && !scopedProjects.includes(ev.project)) return false;
+        if (scopedWorker && ev.workerId !== scopedWorker) return false;
+        return true;
+      }),
+    [rows, scopedProjects, scopedWorker],
   );
   const projectOptions = useMemo(
     () => uniqueSorted(scopedRows.map((ev) => ev.project)).map((value) => ({ value, label: value })),
@@ -131,6 +136,7 @@ export function DeliveriesPage() {
             ev.event,
             ev.delivery,
             ev.actor,
+            ev.workerId,
             ev.domain,
             ev.number,
             ev.kind,
@@ -240,7 +246,7 @@ export function DeliveriesPage() {
                 }}
                 locale={{ emptyText: hasFilters ? t("deliveries.emptyFiltered") : t("common.empty") }}
                 dataSource={filtered}
-                scroll={{ x: 1450 }}
+                scroll={{ x: 1570 }}
                 columns={[
                   { title: t("deliveries.time"), dataIndex: "time", width: 190, render: (v) => formatDateTime(v) },
                   { title: t("deliveries.project"), dataIndex: "project", width: 110 },
@@ -263,6 +269,12 @@ export function DeliveriesPage() {
                       if (!v) return "-";
                       return <Tag color={processingStateColor(v)}>{processingStateLabel(v)}</Tag>;
                     },
+                  },
+                  {
+                    title: t("deliveries.worker"),
+                    dataIndex: "workerId",
+                    width: 110,
+                    render: (v: string) => (v ? <span className="mono">{v}</span> : "-"),
                   },
                   {
                     title: t("deliveries.resource"),
@@ -332,6 +344,9 @@ export function DeliveriesPage() {
           <Descriptions size="small" column={1} bordered>
             <Descriptions.Item label={t("deliveries.time")}>{formatDateTime(detail.time)}</Descriptions.Item>
             <Descriptions.Item label={t("deliveries.project")}>{detail.project || "-"}</Descriptions.Item>
+            <Descriptions.Item label={t("deliveries.worker")}>
+              {detail.workerId ? <span className="mono">{detail.workerId}</span> : "-"}
+            </Descriptions.Item>
             <Descriptions.Item label={t("deliveries.event")}>{detail.event || "-"}</Descriptions.Item>
             <Descriptions.Item label={t("deliveries.resource")}>
               {detail.domain && detail.number ? (

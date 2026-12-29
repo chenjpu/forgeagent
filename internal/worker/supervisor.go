@@ -1126,8 +1126,16 @@ func (s *Supervisor) processedID(b event.Event) string {
 // finish marks a delivery as fully handled (or intentionally dropped) and
 // clears its pending outbox entry (plus any older coalesced ones).
 func (s *Supervisor) finish(b event.Event, recID string) error {
-	if err := s.store.MarkProcessed(recID); err != nil {
-		return fmt.Errorf("mark processed: %w", err)
+	var markErr error
+	if attributed, ok := s.store.(interface {
+		MarkProcessedBy(delivery, workerID string) error
+	}); ok {
+		markErr = attributed.MarkProcessedBy(recID, s.cfg.WorkerID)
+	} else {
+		markErr = s.store.MarkProcessed(recID)
+	}
+	if markErr != nil {
+		return fmt.Errorf("mark processed: %w", markErr)
 	}
 	if err := s.store.ClearPendingUpTo(b.Key(), b.Delivery); err != nil {
 		return fmt.Errorf("clear pending event: %w", err)

@@ -255,7 +255,7 @@ func protoHookEvent(ev state.HookEvent) *v1.HookEvent {
 		Kind: ev.Kind, Action: ev.Action, Domain: ev.Domain, Number: int32(ev.Number),
 		WorkerState: ev.WorkerState, WorkerError: ev.WorkerError,
 		WorkerErrorAt: ev.WorkerErrorAt, WorkerErrorSource: ev.WorkerErrorSource,
-		ProcessingState: ev.ProcessingState, Url: ev.URL,
+		ProcessingState: ev.ProcessingState, Url: ev.URL, WorkerId: ev.WorkerID,
 	}
 }
 
@@ -758,6 +758,7 @@ func (h *connectService) ListEvents(ctx context.Context, req *v1.ListEventsReque
 	events = h.s.attachWorkerStates(events)
 	events = h.s.attachEventErrors(events)
 	events = h.s.attachProcessingStates(events)
+	events = h.s.attachEventWorkers(events)
 	events = h.s.attachEventURLs(events)
 	resp := &v1.ListEventsResponse{}
 	for _, ev := range events {

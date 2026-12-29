@@ -399,12 +399,41 @@ func (s *KVStore) IsProcessed(delivery string) (bool, error) {
 }
 
 func (s *KVStore) MarkProcessed(delivery string) error {
-	data, _ := json.Marshal(map[string]string{"finished_at": s.now().Format(time.RFC3339Nano)})
+	return s.MarkProcessedBy(delivery, "")
+}
+
+// MarkProcessedBy stores the processed marker with the handling worker ID.
+func (s *KVStore) MarkProcessedBy(delivery, workerID string) error {
+	payload := map[string]string{"finished_at": s.now().Format(time.RFC3339Nano)}
+	if workerID = strings.TrimSpace(workerID); workerID != "" {
+		payload["worker_id"] = workerID
+	}
+	data, _ := json.Marshal(payload)
 	_, err := s.deliveries.Create(processedKVKey(delivery), data)
 	if err == nil || errors.Is(err, nats.ErrKeyExists) {
 		return nil
 	}
 	return fmt.Errorf("kv mark processed %s: %w", delivery, err)
+}
+
+// GetProcessedDelivery returns a processed marker including worker attribution
+// when the marker was written after attribution support was added.
+func (s *KVStore) GetProcessedDelivery(delivery string) (ProcessedDelivery, bool, error) {
+	entry, err := s.deliveries.Get(processedKVKey(delivery))
+	if errors.Is(err, nats.ErrKeyNotFound) || errors.Is(err, nats.ErrKeyDeleted) {
+		return ProcessedDelivery{}, false, nil
+	}
+	if err != nil {
+		return ProcessedDelivery{}, false, fmt.Errorf("kv get processed %s: %w", delivery, err)
+	}
+	var rec ProcessedDelivery
+	if err := json.Unmarshal(entry.Value(), &rec); err != nil {
+		return ProcessedDelivery{}, false, fmt.Errorf("decode processed %s: %w", delivery, err)
+	}
+	if rec.Delivery == "" {
+		rec.Delivery = delivery
+	}
+	return rec, true, nil
 }
 
 func (s *KVStore) ResetSession(key string) error {

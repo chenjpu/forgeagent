@@ -32,6 +32,7 @@ type memBackend struct {
 	workers   []state.WorkerStatus
 	events    []state.HookEvent
 	replies   []state.ReplyRecord
+	processed map[string]state.ProcessedDelivery
 	resources map[string]state.ResourceState
 	pending   map[string][]state.PendingEvent
 	dlq       map[string]state.DLQRecord
@@ -44,8 +45,9 @@ func newMemBackend() *memBackend {
 	return &memBackend{
 		resources: map[string]state.ResourceState{}, pending: map[string][]state.PendingEvent{},
 		dlq: map[string]state.DLQRecord{}, users: map[string]state.UserAccount{},
-		sessions: map[string]state.SessionRecord{},
-		agents:   map[string]state.AgentRecord{},
+		sessions:  map[string]state.SessionRecord{},
+		agents:    map[string]state.AgentRecord{},
+		processed: map[string]state.ProcessedDelivery{},
 	}
 }
 
@@ -88,6 +90,13 @@ func (m *memBackend) ListEvents(limit int) ([]state.HookEvent, error) {
 		out = append(out, m.events[i])
 	}
 	return out, nil
+}
+
+func (m *memBackend) GetProcessedDelivery(delivery string) (state.ProcessedDelivery, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.processed[delivery]
+	return rec, ok, nil
 }
 
 func (m *memBackend) ListWorkers(time.Time) ([]state.WorkerStatus, error) {
