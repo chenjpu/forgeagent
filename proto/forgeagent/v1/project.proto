@@ -15,6 +15,9 @@ service ProjectService {
   rpc PutProject(PutProjectRequest) returns (PutProjectResponse);
   rpc DeleteProject(DeleteProjectRequest) returns (DeleteProjectResponse);
   rpc CheckBot(CheckBotRequest) returns (CheckBotResponse);
+  // GetWorkflowKit exports project-specific workflow templates (AGENTS.md/SKILL.md)
+  // and the default label manifest without modifying the target repository.
+  rpc GetWorkflowKit(GetWorkflowKitRequest) returns (GetWorkflowKitResponse);
 }
 
 // WebhookService checks and registers the per-project Gitea webhook.
@@ -140,6 +143,30 @@ message ListProjectsResponse {
   int64 revision = 1;
   string updated_at = 2;
   repeated Project projects = 3;
+}
+
+message WorkflowKitLabel {
+  string name = 1;
+  string color = 2;
+  string description = 3;
+}
+
+message WorkflowKitFile {
+  string path = 1;
+  string content = 2;
+  string description = 3;
+}
+
+message GetWorkflowKitRequest {
+  string project_id = 1;
+}
+
+message GetWorkflowKitResponse {
+  string project_id = 1;
+  string template_version = 2;
+  string generated_at = 3;
+  repeated WorkflowKitLabel labels = 4;
+  repeated WorkflowKitFile files = 5;
 }
 
 message GetProjectRequest {

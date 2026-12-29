@@ -38,6 +38,9 @@ const (
 	ProjectServiceDeleteProjectProcedure = "/forgeagent.v1.ProjectService/DeleteProject"
 	// ProjectServiceCheckBotProcedure is the procedure name of the ProjectService's CheckBot RPC.
 	ProjectServiceCheckBotProcedure = "/forgeagent.v1.ProjectService/CheckBot"
+	// ProjectServiceGetWorkflowKitProcedure is the procedure name of the ProjectService's
+	// GetWorkflowKit RPC.
+	ProjectServiceGetWorkflowKitProcedure = "/forgeagent.v1.ProjectService/GetWorkflowKit"
 	// WebhookServiceGetWebhookProcedure is the procedure name of the WebhookService's GetWebhook RPC.
 	WebhookServiceGetWebhookProcedure = "/forgeagent.v1.WebhookService/GetWebhook"
 	// WebhookServiceRegisterWebhookProcedure is the procedure name of the WebhookService's
@@ -81,6 +84,13 @@ var (
 			Procedure:  ProjectServiceCheckBotProcedure,
 		}
 	})
+	projectServiceGetWorkflowKitSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_project_proto.Services().ByName("ProjectService").Methods().ByName("GetWorkflowKit"),
+			Procedure:  ProjectServiceGetWorkflowKitProcedure,
+		}
+	})
 )
 
 // ProjectServiceClient is a client for the forgeagent.v1.ProjectService service.
@@ -90,6 +100,9 @@ type ProjectServiceClient interface {
 	PutProject(context.Context, *v1.PutProjectRequest) (*v1.PutProjectResponse, error)
 	DeleteProject(context.Context, *v1.DeleteProjectRequest) (*v1.DeleteProjectResponse, error)
 	CheckBot(context.Context, *v1.CheckBotRequest) (*v1.CheckBotResponse, error)
+	// GetWorkflowKit exports project-specific workflow templates (AGENTS.md/SKILL.md)
+	// and the default label manifest without modifying the target repository.
+	GetWorkflowKit(context.Context, *v1.GetWorkflowKitRequest) (*v1.GetWorkflowKitResponse, error)
 }
 
 // NewProjectServiceClient constructs a client for the forgeagent.v1.ProjectService service.
@@ -105,6 +118,9 @@ type ProjectServiceHandler interface {
 	PutProject(context.Context, *v1.PutProjectRequest) (*v1.PutProjectResponse, error)
 	DeleteProject(context.Context, *v1.DeleteProjectRequest) (*v1.DeleteProjectResponse, error)
 	CheckBot(context.Context, *v1.CheckBotRequest) (*v1.CheckBotResponse, error)
+	// GetWorkflowKit exports project-specific workflow templates (AGENTS.md/SKILL.md)
+	// and the default label manifest without modifying the target repository.
+	GetWorkflowKit(context.Context, *v1.GetWorkflowKitRequest) (*v1.GetWorkflowKitResponse, error)
 }
 
 // RegisterProjectServiceHandler registers svc as the forgeagent.v1.ProjectService implementation on
@@ -117,6 +133,7 @@ func RegisterProjectServiceHandler(server *connect.Server, svc ProjectServiceHan
 		connect.Method{Spec: projectServicePutProjectSpec(), Handler: adapter.putProject},
 		connect.Method{Spec: projectServiceDeleteProjectSpec(), Handler: adapter.deleteProject},
 		connect.Method{Spec: projectServiceCheckBotSpec(), Handler: adapter.checkBot},
+		connect.Method{Spec: projectServiceGetWorkflowKitSpec(), Handler: adapter.getWorkflowKit},
 	)
 }
 
@@ -141,6 +158,10 @@ func (UnimplementedProjectServiceHandler) DeleteProject(context.Context, *v1.Del
 
 func (UnimplementedProjectServiceHandler) CheckBot(context.Context, *v1.CheckBotRequest) (*v1.CheckBotResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.ProjectService.CheckBot is not implemented")
+}
+
+func (UnimplementedProjectServiceHandler) GetWorkflowKit(context.Context, *v1.GetWorkflowKitRequest) (*v1.GetWorkflowKitResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.ProjectService.GetWorkflowKit is not implemented")
 }
 
 type projectServiceClient struct {
@@ -182,6 +203,14 @@ func (c *projectServiceClient) DeleteProject(ctx context.Context, req *v1.Delete
 func (c *projectServiceClient) CheckBot(ctx context.Context, req *v1.CheckBotRequest) (*v1.CheckBotResponse, error) {
 	var res v1.CheckBotResponse
 	if err := c.client.CallUnary(ctx, projectServiceCheckBotSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) GetWorkflowKit(ctx context.Context, req *v1.GetWorkflowKitRequest) (*v1.GetWorkflowKitResponse, error) {
+	var res v1.GetWorkflowKitResponse
+	if err := c.client.CallUnary(ctx, projectServiceGetWorkflowKitSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -243,6 +272,18 @@ func (h projectServiceHandler) checkBot(ctx context.Context, _ connect.Spec, str
 		return err
 	}
 	res, err := h.svc.CheckBot(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) getWorkflowKit(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetWorkflowKitRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetWorkflowKit(ctx, &req)
 	if err != nil {
 		return err
 	}

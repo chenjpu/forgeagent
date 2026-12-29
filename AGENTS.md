@@ -34,6 +34,8 @@
 
 ## 硬规则（违反即缺陷）
 
+- **项目接入套件（决策 37）**：`ProjectService.GetWorkflowKit`（viewer+）按项目配置只读导出 `AGENTS.md` 规范片段、`.opencode/skills/forgeagent-workflow/SKILL.md` 与 `labels.json` 标签清单（含自定义 workflow/PR/trigger 标签，禁止输出 token/secret）；控制台项目页「接入模板」弹窗支持查看/复制/下载，不直接修改目标仓库；一键初始化缺失标签属于后续 Phase 2。
+
 - **设计批准（决策 36）**：`status/needs-design-review` 阶段项目参与人人类明确评论确认设计（非否定/疑问/修改请求）时，worker 确定性同步 `status/design-approved`、移除 review/in-progress、记录 `approved_by/at/round/comment_id/design_comment_id` 并发布确认回复；不调用模型、不自动认领/assignee/in-progress；人类手动添加标签继续有效，AI 不得自行推断批准。
 
 - **会话上下文 v2**：`ResourceState.Checkpoint` 为有界结构化工作记忆（目标/阶段/最近回复/发布状态/预留列表），每轮与 workflow 里程碑确定性更新并脱敏、限长；fresh/复用 prompt 注入 `Persisted working checkpoint`；`StateService.GetState` 与 `/api/state` 暴露 context 字段与 checkpoint，冲突时以 Gitea 当前状态为准。

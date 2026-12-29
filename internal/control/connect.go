@@ -536,6 +536,38 @@ func (h *connectService) DeleteProject(ctx context.Context, req *v1.DeleteProjec
 	return resp, nil
 }
 
+func (h *connectService) GetWorkflowKit(ctx context.Context, req *v1.GetWorkflowKitRequest) (*v1.GetWorkflowKitResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
+		return nil, err
+	}
+	projectID := strings.TrimSpace(req.GetProjectId())
+	if projectID == "" {
+		return nil, connectErr(connect.CodeInvalidArgument, "project id is required")
+	}
+	doc, _, err := h.s.loadDoc()
+	if err != nil {
+		h.s.logf("control: load platform config for workflow kit failed: %v", err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	idx := findProject(&doc, projectID)
+	if idx < 0 {
+		return nil, connectErr(connect.CodeNotFound, "project not found")
+	}
+	kit := buildWorkflowKit(doc.Projects[idx], h.s.now())
+	resp := &v1.GetWorkflowKitResponse{
+		ProjectId:       kit.ProjectID,
+		TemplateVersion: kit.TemplateVersion,
+		GeneratedAt:     kit.GeneratedAt,
+	}
+	for _, l := range kit.Labels {
+		resp.Labels = append(resp.Labels, &v1.WorkflowKitLabel{Name: l.Name, Color: l.Color, Description: l.Description})
+	}
+	for _, f := range kit.Files {
+		resp.Files = append(resp.Files, &v1.WorkflowKitFile{Path: f.Path, Content: f.Content, Description: f.Description})
+	}
+	return resp, nil
+}
+
 func (h *connectService) CheckBot(ctx context.Context, req *v1.CheckBotRequest) (*v1.CheckBotResponse, error) {
 	if _, err := requireRole(ctx, auth.RoleOperator); err != nil {
 		return nil, err

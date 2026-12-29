@@ -1,4 +1,4 @@
-import { CheckCircleOutlined, DeleteOutlined, EditOutlined, LinkOutlined, PlusOutlined, SearchOutlined } from "@ant-design/icons";
+import { CheckCircleOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, FileTextOutlined, LinkOutlined, PlusOutlined, SearchOutlined } from "@ant-design/icons";
 import { Alert, App, AutoComplete, Button, Card, Checkbox, Collapse, Form, Grid, Input, InputNumber, Modal, Select, Space, Table, Tabs, Tag, Tooltip, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "@bufbuild/protobuf";
@@ -12,6 +12,7 @@ import { projectClient, webhookClient, workerClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import { matchesQuery } from "../lib/filter";
 import { POLL_MEDIUM_MS, POLL_SLOW_MS, pollQuery } from "../lib/polling";
+import { formatDateTime } from "../lib/time";
 import {
   DesignWorkflowConfigSchema,
   PermissionRuleSchema,
@@ -176,6 +177,8 @@ export function ProjectsPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [formTab, setFormTab] = useState("basic");
   const [query, setQuery] = useState("");
+  const [kitProjectId, setKitProjectId] = useState<string | null>(null);
+  const [kitTab, setKitTab] = useState("labels");
   const formSteps = ["basic", "credentials", "tools", "guardrails", "triggers", "workflow"];
   const formStepIndex = Math.max(0, formSteps.indexOf(formTab));
   const workflowEnabled = Form.useWatch("workflow_enabled", form);
@@ -199,6 +202,13 @@ export function ProjectsPage() {
     queryKey: ["workers"],
     queryFn: () => workerClient.listWorkers({}),
     ...pollQuery(POLL_MEDIUM_MS),
+  });
+  const workflowKit = useQuery({
+    queryKey: ["workflow-kit", kitProjectId],
+    queryFn: () => projectClient.getWorkflowKit({ projectId: kitProjectId ?? "" }),
+    enabled: Boolean(kitProjectId),
+    staleTime: 0,
+    retry: false,
   });
   const workerData = workersQuery.data;
   const workerRows = useMemo(() => workerData?.workers ?? [], [workerData]);
@@ -558,6 +568,30 @@ export function ProjectsPage() {
     });
   };
 
+  const openWorkflowKit = (id: string) => {
+    setKitProjectId(id);
+    setKitTab("labels");
+  };
+  const copyKitContent = async (content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      message.success(t("projects.workflowKitCopied"));
+    } catch {
+      message.error(t("projects.workflowKitCopyFailed"));
+    }
+  };
+  const downloadKitFile = (path: string, content: string) => {
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = path.split("/").pop() || "forgeagent-workflow.txt";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div>
       <div className="page-header">
@@ -744,11 +778,14 @@ export function ProjectsPage() {
                 {
                   title: t("common.actions"),
                   fixed: "right",
-                  width: 330,
+                  width: 430,
                   render: (_: unknown, p) => (
                     <Space size={[4, 4]} wrap>
                       <Button size="small" icon={<EditOutlined />} disabled={!canAdmin} onClick={() => openEdit(p.id)}>
                         {t("common.edit")}
+                      </Button>
+                      <Button size="small" icon={<FileTextOutlined />} onClick={() => openWorkflowKit(p.id)}>
+                        {t("projects.workflowKit")}
                       </Button>
                       <Button
                         size="small"
@@ -1230,6 +1267,105 @@ export function ProjectsPage() {
             ]}
           />
         </Form>
+      </Modal>
+
+      <Modal
+        open={kitProjectId !== null}
+        title={t("projects.workflowKitTitle", { id: kitProjectId ?? "" })}
+        width={920}
+        onCancel={() => setKitProjectId(null)}
+        footer={[
+          <Button key="close" onClick={() => setKitProjectId(null)}>
+            {t("common.close")}
+          </Button>,
+        ]}
+      >
+        {workflowKit.isLoading ? (
+          <Typography.Text type="secondary">{t("common.loading")}</Typography.Text>
+        ) : workflowKit.isError ? (
+          <Alert type="error" message={t(errorMessageKey(workflowKit.error))} />
+        ) : workflowKit.data ? (
+          <>
+            <Typography.Paragraph type="secondary">
+              {t("projects.workflowKitHint", {
+                version: workflowKit.data.templateVersion,
+                time: formatDateTime(workflowKit.data.generatedAt),
+              })}
+            </Typography.Paragraph>
+            <Tabs
+              activeKey={kitTab}
+              onChange={setKitTab}
+              items={[
+                {
+                  key: "labels",
+                  label: t("projects.workflowKitLabels", { count: workflowKit.data.labels.length }),
+                  children: (
+                    <Table
+                      size="small"
+                      rowKey="name"
+                      pagination={false}
+                      dataSource={workflowKit.data.labels}
+                      scroll={{ y: 420 }}
+                      columns={[
+                        {
+                          title: t("projects.workflowKitLabelName"),
+                          dataIndex: "name",
+                          width: 260,
+                          render: (v: string, row) => (
+                            <Tag style={{ borderColor: row.color, color: row.color }}>{v}</Tag>
+                          ),
+                        },
+                        {
+                          title: t("projects.workflowKitLabelColor"),
+                          dataIndex: "color",
+                          width: 120,
+                          render: (v: string) => <span className="mono">{v}</span>,
+                        },
+                        {
+                          title: t("projects.workflowKitLabelDesc"),
+                          dataIndex: "description",
+                          render: (v: string) => v || "-",
+                        },
+                      ]}
+                    />
+                  ),
+                },
+                ...(workflowKit.data.files ?? []).map((file) => ({
+                  key: file.path,
+                  label: file.path.split("/").pop() || file.path,
+                  children: (
+                    <div>
+                      <Space style={{ marginBottom: 8 }} wrap>
+                        <Typography.Text className="mono">{file.path}</Typography.Text>
+                        <Typography.Text type="secondary">{file.description}</Typography.Text>
+                        <Button
+                          size="small"
+                          icon={<CopyOutlined />}
+                          onClick={() => void copyKitContent(file.content)}
+                        >
+                          {t("projects.workflowKitCopy")}
+                        </Button>
+                        <Button
+                          size="small"
+                          icon={<DownloadOutlined />}
+                          onClick={() => downloadKitFile(file.path, file.content)}
+                        >
+                          {t("projects.workflowKitDownload")}
+                        </Button>
+                      </Space>
+                      <Input.TextArea
+                        readOnly
+                        value={file.content}
+                        autoSize={{ minRows: 16, maxRows: 26 }}
+                        style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12 }}
+                      />
+                    </div>
+                  ),
+                })),
+              ]}
+            />
+          </>
+        ) : null}
       </Modal>
     </div>
   );
