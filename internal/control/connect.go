@@ -117,6 +117,13 @@ func protoWorkflowFromSettings(w *settings.WorkflowConfig) *v1.WorkflowConfig {
 			ReviewPrompt:    w.Design.ReviewPrompt,
 		}
 	}
+	if w.Implementation != nil {
+		out.Implementation = &v1.ImplementationWorkflowConfig{
+			Enabled:    w.Implementation.Enabled,
+			ClaimLabel: w.Implementation.ClaimLabel,
+			Prompt:     w.Implementation.Prompt,
+		}
+	}
 	if w.PR != nil {
 		out.Pr = &v1.PRWorkflowConfig{
 			ReviewLabel:      w.PR.ReviewLabel,
@@ -149,6 +156,13 @@ func settingsWorkflowFromProto(w *v1.WorkflowConfig) *settings.WorkflowConfig {
 			PlaceholderText: d.GetPlaceholderText(),
 			Prompt:          d.GetPrompt(),
 			ReviewPrompt:    d.GetReviewPrompt(),
+		}
+	}
+	if impl := w.GetImplementation(); impl != nil {
+		out.Implementation = &settings.ImplementationWorkflowConfig{
+			Enabled:    impl.GetEnabled(),
+			ClaimLabel: impl.GetClaimLabel(),
+			Prompt:     impl.GetPrompt(),
 		}
 	}
 	if p := w.GetPr(); p != nil {

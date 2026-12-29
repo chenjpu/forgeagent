@@ -21,11 +21,16 @@ const implementationInProgressLabel = "status/in-progress"
 type workflowDecision struct {
 	Handled      bool
 	Triggered    bool
-	Action       string // design_start / design_review / design_approve / pr_repair
+	Action       string // design_start / design_review / design_approve / issue_implement / pr_repair
 	Round        int
 	Instructions []string
 	NewComments  []gitea.Comment
 	MaxCommentID int64
+	// ImplementationOwner/ClaimLabel/DesignCommentID describe the approved
+	// design and deterministic claim lock for issue_implement.
+	ImplementationOwner string
+	ClaimLabel          string
+	DesignCommentID     int64
 	// ApprovalCommentID/Actor identify the human confirmation comment that
 	// deterministically approves the current design round. ReplayApproval is
 	// set when a manual replay updates the existing approval reply in place
@@ -48,6 +53,31 @@ type workflowDecision struct {
 
 func workflowEnabled(p *ProjectConfig) bool {
 	return p != nil && p.Workflow != nil && p.Workflow.Enabled
+}
+
+func implementationEnabled(p *ProjectConfig) bool {
+	return workflowEnabled(p) && p.Workflow.Implementation != nil &&
+		p.Workflow.Implementation.Enabled && p.Publish.Enabled
+}
+
+func implementationClaimLabel(p *ProjectConfig) string {
+	if p != nil && p.Workflow != nil && p.Workflow.Implementation != nil {
+		if label := strings.TrimSpace(p.Workflow.Implementation.ClaimLabel); label != "" {
+			return label
+		}
+	}
+	return settings.DefaultImplementationClaimLabel
+}
+
+func singleAssignee(issue *gitea.Issue) (string, bool) {
+	if issue == nil || len(issue.Assignees) != 1 {
+		return "", false
+	}
+	login := strings.TrimSpace(issue.Assignees[0].Login)
+	if login == "" {
+		return "", false
+	}
+	return login, true
 }
 
 func mergedLabels(issue *gitea.Issue, pr *gitea.PullRequest) []gitea.Label {
@@ -257,6 +287,11 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 			dec.PreLabelsRemove = []string{cfg.ReviewLabel, cfg.InProgressLabel}
 			return dec, nil
 		}
+		if approved {
+			if impl := s.issueImplementationDecision(project, b, res, rec); impl != nil {
+				return impl, nil
+			}
+		}
 		return dec, nil
 	}
 	if inProgress && !review {
@@ -321,6 +356,28 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 		return dec, nil
 	}
 
+	// Replaying a human confirmation event must re-run deterministic approval
+	// even when the workflow cursor has already advanced past that comment.
+	if review && b.Replay && b.TriggerCommentID > 0 {
+		for i := range res.comments {
+			c := res.comments[i]
+			if c.ID != b.TriggerCommentID || isBotComment(c, project.BotUsername) {
+				continue
+			}
+			if isDesignConfirmation(c.Body) {
+				dec.Action = "design_approve"
+				dec.NewComments = []gitea.Comment{c}
+				dec.ApprovalCommentID = c.ID
+				dec.ApprovalActor = strings.TrimSpace(c.User.Login)
+				if dec.ApprovalActor == "" {
+					dec.ApprovalActor = strings.TrimSpace(b.Actor)
+				}
+				dec.PreLabelsAdd = []string{cfg.ApprovedLabel}
+				dec.PreLabelsRemove = []string{cfg.ReviewLabel, cfg.InProgressLabel}
+				return dec, nil
+			}
+		}
+	}
 	// needs-design-review: participant review comments trigger a new revision round.
 	if len(newHuman) == 0 {
 		if b.Kind == "label" && b.Action != "label_cleared" && hasTriggerLabel(project, labels) {
@@ -404,7 +461,7 @@ func clearApprovalState(rec *stateResource) {
 // handleDesignApproval deterministically synces the approval label and posts a
 // short confirmation when a human explicitly confirmed the current design in a
 // review-phase comment. No model session turn or implementation claim occurs.
-func (s *Supervisor) handleDesignApproval(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData, rec *stateResource, wf *workflowDecision, recID string) error {
+func (s *Supervisor) handleDesignApproval(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData, rec *stateResource, wf *workflowDecision) error {
 	if rec == nil || wf == nil {
 		return errors.New("invalid design approval state")
 	}
@@ -449,8 +506,12 @@ func (s *Supervisor) handleDesignApproval(ctx context.Context, gc *gitea.Client,
 		}
 		added := strings.Join(wf.PreLabelsAdd, ", ")
 		removed := strings.Join(wf.PreLabelsRemove, ", ")
-		reply := fmt.Sprintf("已确认 %s 在评论 #%d 对 %s%s 的设计确认。已同步 `%s` 并移除 `%s`。下一步由认领人按流程设置 assignee 与 `status/in-progress` 后启动实现；虚拟员工不会自动认领。",
-			actor, wf.ApprovalCommentID, roundText, designText, added, removed)
+		next := "请指定负责人（assignee），虚拟员工会在负责人明确后自动认领并进入实现。"
+		if implementationEnabled(project) && len(res.issue.Assignees) == 1 {
+			next = "已指定负责人，虚拟员工将自动认领并进入实现（不会自动合并 PR）。"
+		}
+		reply := fmt.Sprintf("已确认 %s 在评论 #%d 对 %s%s 的设计确认。已同步 `%s` 并移除 `%s`。%s",
+			actor, wf.ApprovalCommentID, roundText, designText, added, removed, next)
 		body := buildReplyBodyWithReplay(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, "approval-"+b.Delivery, replayOf)
 		commentID := int64(0)
 		if target, ok := findReplayTargetComment(res.comments, b, project.BotUsername); ok && b.Replay {
@@ -488,12 +549,91 @@ func (s *Supervisor) handleDesignApproval(ctx context.Context, gc *gitea.Client,
 	if err := s.store.PutResource(b.Key(), *rec); err != nil {
 		return fmt.Errorf("persist design approval state: %w", err)
 	}
-	if err := s.finish(b, recID); err != nil {
-		return err
-	}
 	s.logf("worker: design approved key=%s by=%s comment=%d round=%d design_comment=%d delivery=%s",
 		b.Key(), rec.ApprovedBy, rec.ApprovedCommentID, rec.ApprovedRound, rec.ApprovedDesignCommentID, b.Delivery)
 	return nil
+}
+
+// issueImplementationDecision applies the fixed deterministic guards for AI
+// claim/implementation after design approval: open issue, approved design,
+// exactly one assignee, no conflicting lock, no existing implementation/PR,
+// and no claim by another flow. Config only enables the flow and provides the
+// claim label/prompt.
+func (s *Supervisor) issueImplementationDecision(project *ProjectConfig, b event.Event, res *resourceData, rec *stateResource) *workflowDecision {
+	if !implementationEnabled(project) || res == nil || res.issue == nil || project.Workflow.Design == nil {
+		return nil
+	}
+	issue := res.issue
+	if issue.State != "" && !strings.EqualFold(issue.State, "open") {
+		return nil
+	}
+	dt := project.Workflow.Design
+	labels := mergedLabels(issue, nil)
+	if !hasLabel(labels, dt.ApprovedLabel) || hasLabel(labels, dt.ReviewLabel) || hasLabel(labels, dt.InProgressLabel) {
+		return nil
+	}
+	state := strings.ToLower(strings.TrimSpace(rec.ImplementationState))
+	switch state {
+	case "pr_created", "done", "paused":
+		return nil
+	case "claiming", "implementing":
+		if rec.ImplementationDelivery != "" && rec.ImplementationDelivery != b.Delivery {
+			return nil
+		}
+	}
+	claimLabel := implementationClaimLabel(project)
+	if hasLabel(labels, claimLabel) && state == "" {
+		// Someone else claimed the issue; fail closed instead of duplicating.
+		return nil
+	}
+	owner, ok := singleAssignee(issue)
+	if !ok {
+		return nil
+	}
+	if rec.ImplementationOwner != "" && !strings.EqualFold(rec.ImplementationOwner, owner) {
+		return nil
+	}
+	dec := &workflowDecision{
+		Handled: true, Triggered: true, Action: "issue_implement",
+		MaxCommentID:        maxCommentID(res.comments),
+		ImplementationOwner: owner, ClaimLabel: claimLabel,
+		DesignCommentID: rec.ApprovedDesignCommentID, Round: rec.ApprovedRound,
+	}
+	if dec.DesignCommentID <= 0 {
+		dec.DesignCommentID = rec.DesignCommentID
+	}
+	if dec.Round <= 0 {
+		dec.Round = rec.DesignRound
+	}
+	dec.Instructions = s.implementationInstructions(project, issue, rec, owner, b)
+	return dec
+}
+
+func (s *Supervisor) implementationInstructions(project *ProjectConfig, issue *gitea.Issue, rec *stateResource, owner string, b event.Event) []string {
+	out := []string{
+		fmt.Sprintf("Workflow: implement approved Issue #%d. Assigned owner: @%s. ForgeAgent virtual employee %s will claim and implement on the owner's behalf.", b.Number, owner, attributionWorkerID(s.cfg.WorkerID)),
+		"The owner has been explicitly assigned and the human design confirmation is complete. Do not reassign, do not change workflow labels, and do not create additional claim comments; the worker handles the deterministic claim.",
+	}
+	if rec != nil {
+		round := rec.ApprovedRound
+		if round <= 0 {
+			round = rec.DesignRound
+		}
+		designID := rec.ApprovedDesignCommentID
+		if designID <= 0 {
+			designID = rec.DesignCommentID
+		}
+		if round > 0 || designID > 0 {
+			out = append(out, fmt.Sprintf("Approved design: r%d, comment #%d. Read the design round in the current Gitea comments and implement all required changes, tests and documentation.", round, designID))
+		}
+	}
+	out = append(out, "Make code changes in the prepared workspace/worktree, run the project checks/tests, and summarize what changed. The worker will commit, push the branch and open/update the pull request assigned to the owner.")
+	if project.Workflow.Implementation != nil {
+		if prompt := strings.TrimSpace(project.Workflow.Implementation.Prompt); prompt != "" {
+			out = append(out, prompt)
+		}
+	}
+	return out
 }
 
 func designConfirmationComment(comments []gitea.Comment) (gitea.Comment, bool) {

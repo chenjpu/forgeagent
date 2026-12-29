@@ -160,10 +160,21 @@ func validateGitBranchName(name string) error {
 // design rounds, PR review repair, guarded merge and post-merge cleanup. When
 // nil the worker keeps the legacy mention/label trigger behavior unchanged.
 type WorkflowConfig struct {
-	Enabled          bool                  `json:"enabled,omitempty"`
-	ParticipantsOnly bool                  `json:"participants_only,omitempty"`
-	Design           *DesignWorkflowConfig `json:"design,omitempty"`
-	PR               *PRWorkflowConfig     `json:"pr,omitempty"`
+	Enabled          bool                          `json:"enabled,omitempty"`
+	ParticipantsOnly bool                          `json:"participants_only,omitempty"`
+	Design           *DesignWorkflowConfig         `json:"design,omitempty"`
+	Implementation   *ImplementationWorkflowConfig `json:"implementation,omitempty"`
+	PR               *PRWorkflowConfig             `json:"pr,omitempty"`
+}
+
+// ImplementationWorkflowConfig controls deterministic AI claim and Issue
+// implementation after a design is approved. Human confirmation + an
+// assignee are mandatory fixed guards; this section only enables the flow and
+// configures its claim lock label and prompt.
+type ImplementationWorkflowConfig struct {
+	Enabled    bool   `json:"enabled,omitempty"`
+	ClaimLabel string `json:"claim_label,omitempty"`
+	Prompt     string `json:"prompt,omitempty"`
 }
 
 // DesignWorkflowConfig controls the Issue design lifecycle. Empty labels fall
@@ -198,11 +209,12 @@ type PRWorkflowConfig struct {
 }
 
 const (
-	DefaultDesignInProgressLabel = "status/design-in-progress"
-	DefaultDesignReviewLabel     = "status/needs-design-review"
-	DefaultDesignApprovedLabel   = "status/design-approved"
-	DefaultPRReviewLabel         = "status/needs-human-review"
-	DefaultPRMergeMethod         = "squash"
+	DefaultDesignInProgressLabel    = "status/design-in-progress"
+	DefaultDesignReviewLabel        = "status/needs-design-review"
+	DefaultDesignApprovedLabel      = "status/design-approved"
+	DefaultImplementationClaimLabel = "status/in-progress"
+	DefaultPRReviewLabel            = "status/needs-human-review"
+	DefaultPRMergeMethod            = "squash"
 )
 
 var defaultHighRiskPRPaths = []string{
@@ -239,6 +251,20 @@ func NormalizeWorkflowConfig(c *WorkflowConfig) (*WorkflowConfig, error) {
 			return nil, fmt.Errorf("workflow.design labels must be distinct")
 		}
 		out.Design = &d
+	}
+	if out.Implementation != nil {
+		impl := *out.Implementation
+		impl.ClaimLabel = strings.TrimSpace(impl.ClaimLabel)
+		if impl.ClaimLabel == "" {
+			impl.ClaimLabel = DefaultImplementationClaimLabel
+		}
+		impl.Prompt = strings.TrimSpace(impl.Prompt)
+		if out.Design != nil && (sameLabel(impl.ClaimLabel, out.Design.InProgressLabel) ||
+			sameLabel(impl.ClaimLabel, out.Design.ReviewLabel) ||
+			sameLabel(impl.ClaimLabel, out.Design.ApprovedLabel)) {
+			return nil, fmt.Errorf("workflow.implementation.claim_label must differ from workflow.design labels")
+		}
+		out.Implementation = &impl
 	}
 	if out.PR != nil {
 		p := *out.PR

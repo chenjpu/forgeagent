@@ -81,7 +81,7 @@ tests: [path/to/test]
 | [33](033-project-active-worker-lease.md) | 项目级单 active worker 租约、主备路由与会话归属保护（粘滞路由 Phase 0） | active | architecture |
 | [34](034-context-snapshot-session-rotation.md) | 会话上下文 v1：权威状态快照与确定性会话轮换 | active | architecture |
 | [35](035-context-checkpoint-v2.md) | 会话上下文 v2：结构化 checkpoint 持久化与上下文可观测 API | active | architecture |
-| [36](036-human-design-confirmation-approval.md) | 人类设计确认评论同步批准状态（修订决策 32） | active | security |
+| [36](036-human-design-confirmation-approval.md) | 人类设计确认评论同步批准状态（修订决策 32） | amended | security |
 | [37](037-workflow-kit-export.md) | 项目接入套件 Phase 1：workflow 模板导出与标签清单 | active | api |
 | [38](038-replay-edit-original-reply.md) | 手动重放覆盖原回复评论并保留投递关联 | active | architecture |
 | [39](039-worker-version-compatibility.md) | Worker 版本兼容检查、警告与自动不可用 | active | architecture |
@@ -91,3 +91,4 @@ tests: [path/to/test]
 | [43](043-gitea-webhook-delivery-debug-rpc.md) | 调测入口：operator 通过 control 按需读取 Gitea Webhook 投递原文，不落 ForgeAgent 存储 | superseded | api |
 | [44](044-remove-gitea-delivery-debug-entry.md) | 移除 Gitea 投递原文调试入口，只保留原始消息链接 | active | frontend |
 | [45](045-delivery-skip-reason.md) | 投递历史跳过原因：worker 在 processed marker 记录确定性原因并在历史展示 | active | storage |
+| [46](046-ai-auto-claim-and-issue-implementation.md) | 设计批准后由 AI 自动认领并实现：项目配置 workflow.implementation + 固定守卫 | active | architecture |

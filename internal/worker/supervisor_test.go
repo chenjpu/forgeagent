@@ -51,6 +51,7 @@ type fakeGitea struct {
 	commentEdits       []int64
 	pullCreateAttempts int
 	failNextPRCreate   int
+	repoLabels         []gitea.Label
 }
 
 func newFakeGitea(t *testing.T, repo, token, botLogin string) *fakeGitea {
@@ -59,6 +60,11 @@ func newFakeGitea(t *testing.T, repo, token, botLogin string) *fakeGitea {
 		repo: repo, token: token, botLogin: botLogin, nextPR: 100,
 		issues: map[int]*gitea.Issue{}, prs: map[int]*gitea.PullRequest{},
 		comments: map[int][]gitea.Comment{}, diffs: map[int]string{},
+		repoLabels: []gitea.Label{
+			{ID: 1, Name: "status/design-in-progress"}, {ID: 2, Name: "status/needs-design-review"},
+			{ID: 3, Name: "status/design-approved"}, {ID: 4, Name: "status/needs-human-review"},
+			{ID: 5, Name: "status/in-progress"}, {ID: 6, Name: "ai-assist"},
+		},
 	}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.server.Close)
@@ -104,10 +110,13 @@ func (f *fakeGitea) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var in struct {
-			Title string `json:"title"`
-			Body  string `json:"body"`
-			Head  string `json:"head"`
-			Base  string `json:"base"`
+			Title     string   `json:"title"`
+			Body      string   `json:"body"`
+			Head      string   `json:"head"`
+			Base      string   `json:"base"`
+			Assignees []string `json:"assignees"`
+			Reviewers []string `json:"reviewers"`
+			Labels    []string `json:"labels"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			http.Error(w, "bad json", http.StatusBadRequest)
@@ -126,9 +135,21 @@ func (f *fakeGitea) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		pr.Head.Ref = in.Head
 		pr.Base.Ref = in.Base
+		for _, a := range in.Assignees {
+			pr.Assignees = append(pr.Assignees, gitea.User{Login: a})
+		}
+		for _, rv := range in.Reviewers {
+			pr.RequestedReviewers = append(pr.RequestedReviewers, gitea.User{Login: rv})
+		}
+		for _, l := range in.Labels {
+			pr.Labels = append(pr.Labels, gitea.Label{Name: l})
+		}
 		f.openPulls = append(f.openPulls, pr)
 		f.prs[pr.Number] = pr
 		writeTestJSON(w, http.StatusCreated, pr)
+
+	case len(parts) == 1 && parts[0] == "labels" && r.Method == http.MethodGet:
+		writeTestJSON(w, http.StatusOK, f.repoLabels)
 
 	case len(parts) == 2 && parts[0] == "issues" && r.Method == http.MethodGet:
 		n, _ := strconv.Atoi(parts[1])
@@ -138,6 +159,65 @@ func (f *fakeGitea) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeTestJSON(w, http.StatusOK, issue)
+
+	case len(parts) == 2 && parts[0] == "issues" && r.Method == http.MethodPatch:
+		n, _ := strconv.Atoi(parts[1])
+		issue, ok := f.issues[n]
+		if !ok {
+			http.Error(w, "issue not found", http.StatusNotFound)
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if stateStr, ok := body["state"].(string); ok {
+			issue.State = stateStr
+		}
+		if raw, ok := body["assignees"].([]any); ok {
+			issue.Assignees = nil
+			for _, v := range raw {
+				if login, ok := v.(string); ok {
+					issue.Assignees = append(issue.Assignees, gitea.User{Login: login})
+				}
+			}
+		}
+		writeTestJSON(w, http.StatusOK, issue)
+
+	case len(parts) == 3 && parts[0] == "issues" && parts[2] == "labels" && r.Method == http.MethodPost:
+		n, _ := strconv.Atoi(parts[1])
+		issue := f.issues[n]
+		if issue == nil {
+			http.Error(w, "issue not found", http.StatusNotFound)
+			return
+		}
+		var in struct {
+			Labels []int64 `json:"labels"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		for _, id := range in.Labels {
+			for _, l := range f.repoLabels {
+				if l.ID == id && !hasLabel(issue.Labels, l.Name) {
+					issue.Labels = append(issue.Labels, l)
+				}
+			}
+		}
+		writeTestJSON(w, http.StatusOK, issue.Labels)
+
+	case len(parts) == 4 && parts[0] == "issues" && parts[2] == "labels" && r.Method == http.MethodDelete:
+		n, _ := strconv.Atoi(parts[1])
+		id, _ := strconv.ParseInt(parts[3], 10, 64)
+		issue := f.issues[n]
+		if issue == nil {
+			http.Error(w, "issue not found", http.StatusNotFound)
+			return
+		}
+		var kept []gitea.Label
+		for _, l := range issue.Labels {
+			if l.ID != id {
+				kept = append(kept, l)
+			}
+		}
+		issue.Labels = kept
+		w.WriteHeader(http.StatusNoContent)
 
 	case len(parts) == 3 && parts[0] == "issues" && parts[1] == "comments" && r.Method == http.MethodPatch:
 		id, _ := strconv.ParseInt(parts[2], 10, 64)
@@ -241,6 +321,15 @@ func (f *fakeGitea) seedIssue(number int, issue gitea.Issue) {
 	issue.Number = number
 	cp := issue
 	f.issues[number] = &cp
+}
+
+func (f *fakeGitea) issue(number int) gitea.Issue {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if i := f.issues[number]; i != nil {
+		return *i
+	}
+	return gitea.Issue{}
 }
 
 func (f *fakeGitea) seedPR(number int, pr gitea.PullRequest) {

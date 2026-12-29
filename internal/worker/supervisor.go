@@ -1390,17 +1390,31 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}
 		if wf.Handled && !wf.Triggered {
 			if wf.Action == "design_approve" {
-				return s.handleDesignApproval(ctx, gc, project, b, res, &rec, wf, recID)
+				if err := s.handleDesignApproval(ctx, gc, project, b, res, &rec, wf); err != nil {
+					return err
+				}
+				freshIssue, err := gc.GetIssue(ctx, b.Number)
+				if err != nil {
+					return fmt.Errorf("refresh issue after design approval: %w", err)
+				}
+				res.issue = freshIssue
+				if impl := s.issueImplementationDecision(project, b, res, &rec); impl != nil {
+					wf = impl
+				} else {
+					s.logf("worker: design approved; no automatic implementation start key=%s delivery=%s approved_label=%s", b.Key(), b.Delivery, project.Workflow.Design.ApprovedLabel)
+					return s.finish(b, recID)
+				}
+			} else {
+				nowStr := s.now().UTC().Format(time.RFC3339)
+				rec.UpdatedAt = nowStr
+				updateCheckpoint(&rec, resourceDisplayTitle(res), currentContextStage(project, b, wf, &rec), 0, "", b.Delivery, "workflow", nowStr)
+				if err := s.store.PutResource(b.Key(), rec); err != nil {
+					return fmt.Errorf("persist workflow resource state: %w", err)
+				}
+				s.logf("worker: workflow handled without model turn key=%s delivery=%s kind=%s action=%s actor=%s",
+					b.Key(), b.Delivery, b.Kind, b.Action, b.Actor)
+				return s.finishWithReason(b, recID, "workflow_handled")
 			}
-			nowStr := s.now().UTC().Format(time.RFC3339)
-			rec.UpdatedAt = nowStr
-			updateCheckpoint(&rec, resourceDisplayTitle(res), currentContextStage(project, b, wf, &rec), 0, "", b.Delivery, "workflow", nowStr)
-			if err := s.store.PutResource(b.Key(), rec); err != nil {
-				return fmt.Errorf("persist workflow resource state: %w", err)
-			}
-			s.logf("worker: workflow handled without model turn key=%s delivery=%s kind=%s action=%s actor=%s",
-				b.Key(), b.Delivery, b.Kind, b.Action, b.Actor)
-			return s.finishWithReason(b, recID, "workflow_handled")
 		}
 		if wf.Handled && wf.Triggered {
 			decision = Decision{
@@ -1478,10 +1492,38 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 
 	workflowTurn := wf != nil && wf.Handled && wf.Triggered
 	workflowDesign := workflowTurn && wf.EditPlaceholder
+	if workflowTurn && wf.Action == "issue_implement" {
+		nowStr := s.now().UTC().Format(time.RFC3339)
+		if strings.TrimSpace(rec.ImplementationState) == "" {
+			rec.ImplementationState = "claiming"
+			rec.ImplementationStartedAt = nowStr
+		}
+		rec.ImplementationOwner = wf.ImplementationOwner
+		rec.ImplementationWorkerID = strings.TrimSpace(s.cfg.WorkerID)
+		rec.ImplementationDelivery = b.Delivery
+		rec.ImplementationBranch = implementationBranchName(project, b)
+		rec.UpdatedAt = nowStr
+		if err := s.store.PutResource(b.Key(), rec); err != nil {
+			return fmt.Errorf("persist implementation claim state: %w", err)
+		}
+		wf.PreLabelsAdd = []string{wf.ClaimLabel}
+	}
 	if workflowTurn {
 		if err := s.applyWorkflowLabels(ctx, gc, b, wf.PreLabelsAdd, wf.PreLabelsRemove); err != nil {
 			_ = s.applyWorkflowLabels(ctx, gc, b, wf.PreLabelsRemove, wf.PreLabelsAdd)
 			return fmt.Errorf("apply workflow pre labels: %w", err)
+		}
+		if wf.Action == "issue_implement" {
+			claimID, err := s.ensureImplementationClaimComment(ctx, gc, project, b, res, wf, &rec)
+			if err != nil {
+				return fmt.Errorf("ensure implementation claim comment: %w", err)
+			}
+			rec.ImplementationClaimID = claimID
+			rec.ImplementationState = "implementing"
+			rec.UpdatedAt = s.now().UTC().Format(time.RFC3339)
+			if err := s.store.PutResource(b.Key(), rec); err != nil {
+				return fmt.Errorf("persist implementation claim: %w", err)
+			}
 		}
 		if wf.Placeholder && rec.DesignPlaceholderID == 0 {
 			phMsgID := "placeholder-" + b.Delivery
@@ -1637,10 +1679,19 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		durationMS = 0
 	}
 	s.reportUsage(b, sessionID, modelRaw, durationMS, turnUsage)
-	if pubCtx != nil && (!workflowTurn || wf.Action == "pr_repair" || wf.Action == "pr_post_merge_cleanup") {
+	if pubCtx != nil && (!workflowTurn || wf.Action == "pr_repair" || wf.Action == "pr_post_merge_cleanup" || wf.Action == "issue_implement") {
 		pub, err := s.publishChanges(ctx, gc, project, b, res, pubCtx, reply)
 		if err != nil {
 			return fmt.Errorf("publish workspace changes: %w", err)
+		}
+		if workflowTurn && wf.Action == "issue_implement" {
+			if pub.PullRequestURL != "" {
+				rec.ImplementationState = "pr_created"
+				rec.ImplementationPRNumber = pub.PullRequestNumber
+				rec.ImplementationPRURL = pub.PullRequestURL
+			} else {
+				rec.ImplementationState = "done"
+			}
 		}
 		if pub.PullRequestURL != "" {
 			s.logf("worker: published key=%s branch=%s pr=%s committed=%t pushed=%t created=%t",
@@ -1839,6 +1890,9 @@ func currentContextStage(project *ProjectConfig, b event.Event, wf *workflowDeci
 			return "pr:cleanup"
 		}
 		return "pr:review"
+	}
+	if wf != nil && wf.Action == "issue_implement" {
+		return "issue:implement"
 	}
 	if rec != nil {
 		switch strings.TrimSpace(rec.DesignPhase) {

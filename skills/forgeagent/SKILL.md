@@ -22,6 +22,7 @@ description: Work in the ForgeAgent repository (Gitea/Forgejo AI agent gateway w
 - 项目支持 `primary_worker`/`standby_workers` 主备路由：primary 优先获取空闲/过期租约且不抢占活租约；standby 等待约 10s failover grace 后接管；`WorkerService.ReleaseProjectLease`（operator+）用于手动切回 primary，控制台项目页可配置主备并释放当前租约。
 - 会话上下文 v1：worker 每轮 prompt 注入权威状态快照；`context_max_turns`（默认 20）与 `context_max_age`（默认 72h）以及 workflow 阶段切换触发确定性会话轮换（`ResourceState` 记录 context 元数据与轮换原因），不调用额外 LLM 摘要。
 - 会话上下文 v2：`ResourceState.Checkpoint` 持久化有界结构化工作记忆（确定性更新、隐藏 marker 去除与 token/secret 脱敏），prompt 注入 `Persisted working checkpoint`；State API/REST 暴露 context 生命周期字段与 checkpoint；ResetSession 保留 checkpoint 并记录 `manual_reset`。
+- 设计批准与 AI 自动认领（决策 46）：项目配置 `workflow.implementation`（控制面项目配置，默认关；需 publish.enabled）启用后，`status/design-approved` + 恰好一个 assignee 时 worker 确定性自动加 claim 标签/发 AI 认领评论/建分支实现/创建 assignee=负责人的 PR；无 assignee 等待、多 assignee fail closed；人类不需手写认领评论或 in-progress。
 - 设计批准（决策 36）：review 阶段参与人人类明确评论确认设计时，worker 确定性同步 `status/design-approved` 并记录批准元数据/确认回复（无模型调用、不认领）；否定/疑问/修改请求仍走 design_review；手动标签仍有效。
 - 项目接入套件 Phase 1（决策 37）：`ProjectService.GetWorkflowKit` 导出 AGENTS.md/SKILL.md/labels.json（按项目自定义标签、无密钥泄漏），控制台项目页「接入模板」可复制/下载；一键初始化缺失标签留待 Phase 2。
 - 投递跳过原因（决策 45）：processed marker 记录 reason 码，历史 attempts/root 落 reason 并在控制台展示，旧记录回退 handled_without_reply。

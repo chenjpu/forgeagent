@@ -78,11 +78,18 @@ message PRWorkflowConfig {
   string post_merge_prompt = 12;
 }
 
+message ImplementationWorkflowConfig {
+  bool enabled = 1;
+  string claim_label = 2;
+  string prompt = 3;
+}
+
 message WorkflowConfig {
   bool enabled = 1;
   bool participants_only = 2;
   DesignWorkflowConfig design = 3;
   PRWorkflowConfig pr = 4;
+  ImplementationWorkflowConfig implementation = 5;
 }
 
 message Project {

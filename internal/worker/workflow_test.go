@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -527,8 +528,8 @@ func TestWorkflowHumanConfirmationCommentApprovesWithoutModelTurn(t *testing.T) 
 		!strings.Contains(approval.Body, "已确认 @alice") || !strings.Contains(approval.Body, "status/design-approved") {
 		t.Fatalf("approval comment = %q", approval.Body)
 	}
-	if !strings.Contains(approval.Body, "不会自动认领") {
-		t.Fatalf("approval comment should state no auto-claim: %q", approval.Body)
+	if !strings.Contains(approval.Body, "请指定负责人") {
+		t.Fatalf("approval comment should ask for an assignee before auto-claim: %q", approval.Body)
 	}
 	rec, _, _ = store.Resource("gitea/demo/issue/10")
 	if rec.DesignPhase != "approved" || rec.ApprovedBy != "alice" || rec.ApprovedAt == "" ||
@@ -1014,5 +1015,215 @@ func TestWorkflowPostMergeCleanupDecision(t *testing.T) {
 	}
 	if !dec2.Triggered || dec2.Action != "pr_post_merge_cleanup" {
 		t.Fatalf("expected cleanup retry decision, got %+v", dec2)
+	}
+}
+
+func TestWorkflowReplayDesignConfirmationUsesTriggerComment(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	g.seedIssue(10, gitea.Issue{Title: "Replay approval", Body: "Need design", State: "open", User: gitea.User{Login: "alice"}})
+	g.addComment(10, "alice", "@agent please design")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "d1", 10, "alice")); err != nil {
+		t.Fatalf("handle d1: %v", err)
+	}
+	rec, _, _ := store.Resource("gitea/demo/issue/10")
+	designID := rec.DesignCommentID
+	confirm := g.addComment(10, "alice", "@agent 确定，进入研发")
+	// Simulate an older worker/replay where the confirmation comment advanced
+	// the comment cursor without running deterministic approval.
+	rec.LastCommentID = confirm.ID
+	rec.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	if err := store.PutResource("gitea/demo/issue/10", rec); err != nil {
+		t.Fatal(err)
+	}
+	promptsBefore := len(o.prompts("ses_1"))
+	replay := workflowEvent(event.DomainIssue, "comment", "created", "replay-confirm", 10, "alice")
+	replay.Replay = true
+	replay.ReplayOf = "d2"
+	replay.TriggerCommentID = confirm.ID
+	if err := sup.handle(ctx, replay); err != nil {
+		t.Fatalf("handle replay confirmation: %v", err)
+	}
+	if len(o.prompts("ses_1")) != promptsBefore {
+		t.Fatalf("replay confirmation must not call model: prompts=%d want %d", len(o.prompts("ses_1")), promptsBefore)
+	}
+	issue := g.issue(10)
+	if !hasLabel(issue.Labels, "status/design-approved") || hasLabel(issue.Labels, "status/needs-design-review") {
+		t.Fatalf("labels after replay confirmation = %v", issue.Labels)
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/10")
+	if rec.DesignPhase != "approved" || rec.ApprovedBy != "alice" || rec.ApprovedCommentID != confirm.ID ||
+		rec.ApprovedRound != 1 || rec.ApprovedDesignCommentID != designID {
+		t.Fatalf("approval state after replay = %+v", rec)
+	}
+}
+
+func TestWorkflowImplementationAutoClaimAndPublish(t *testing.T) {
+	workflowJSON := `, "workflow": {
+		"enabled": true, "participants_only": true,
+		"design": {"prompt": "Follow workflow"},
+		"implementation": {"enabled": true, "claim_label": "status/in-progress", "prompt": "Implement the approved design."},
+		"pr": {"review_label": "status/needs-human-review", "auto_merge": true, "merge_method": "squash", "cleanup": true}
+	}`
+	f, _, bare := newPublishFixture(t, true, workflowJSON)
+	ctx := context.Background()
+	f.o.setOnPrompt(func(_ string, dir string) {
+		if dir != "" {
+			_ = os.WriteFile(filepath.Join(dir, "impl.txt"), []byte("implemented\n"), 0o644)
+		}
+	})
+	f.g.seedIssue(30, gitea.Issue{
+		Title: "Implement feature", Body: "Approved design", State: "open",
+		User: gitea.User{Login: "alice"}, Assignees: []gitea.User{{Login: "alice"}},
+		Labels: []gitea.Label{{ID: 3, Name: "status/design-approved"}},
+	})
+	f.g.addComment(30, gitea.Comment{ID: 1, Body: "design r1", User: gitea.User{Login: "botuser"}})
+	if err := f.store.PutResource("gitea/demo/issue/30", state.ResourceState{
+		DesignRound: 1, ApprovedRound: 1, ApprovedDesignCommentID: 1, ApprovedBy: "alice",
+		DesignCommentID: 1, DesignPhase: "approved", LastCommentID: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	event := workflowEvent(event.DomainIssue, "assign", "assigned", "impl-1", 30, "alice")
+	if err := f.sup.handle(ctx, event); err != nil {
+		t.Fatalf("handle implementation start: %v", err)
+	}
+	issue := f.g.issue(30)
+	if !hasLabel(issue.Labels, "status/in-progress") || !hasLabel(issue.Labels, "status/design-approved") {
+		t.Fatalf("labels after auto claim = %v", issue.Labels)
+	}
+	comments := f.g.commentsFor(30)
+	claimFound := false
+	replyFound := false
+	for _, c := range comments {
+		if strings.Contains(c.Body, "<!-- forgeagent:claim issue=30 worker_id=worker-1 -->") {
+			claimFound = strings.Contains(c.Body, "## AI 自动认领") && strings.Contains(c.Body, "@alice") &&
+				strings.Contains(c.Body, "forgeagent/issue-30") && strings.Contains(c.Body, "预计交付")
+		}
+		if strings.Contains(c.Body, "<!-- forgeagent:v1 delivery=impl-1 ") {
+			replyFound = strings.Contains(c.Body, "已推送分支 `forgeagent/issue-30`")
+		}
+	}
+	if !claimFound || !replyFound {
+		t.Fatalf("missing claim/reply comments: %+v", comments)
+	}
+	prs := f.g.openPullRequests()
+	if len(prs) != 1 {
+		t.Fatalf("open PRs = %d, want 1", len(prs))
+	}
+	pr := prs[0]
+	if len(pr.Assignees) != 1 || pr.Assignees[0].Login != "alice" {
+		t.Fatalf("PR assignee = %+v, want alice", pr.Assignees)
+	}
+	if !strings.Contains(pr.Body, "Closes #30") || !strings.Contains(pr.Body, "Approved design") {
+		t.Fatalf("PR body = %s", pr.Body)
+	}
+	if commits := strings.TrimSpace(runTestGit(t, bare, "rev-list", "--count", "main..forgeagent/issue-30")); commits != "1" {
+		t.Fatalf("pushed commits = %q, want 1", commits)
+	}
+	rec, _ := f.resource("gitea/demo/issue/30")
+	if rec.ImplementationState != "pr_created" || rec.ImplementationOwner != "alice" ||
+		rec.ImplementationWorkerID != "worker-1" || rec.ImplementationClaimID == 0 ||
+		rec.ImplementationPRNumber == 0 || rec.ImplementationPRURL == "" {
+		t.Fatalf("implementation state = %+v", rec)
+	}
+	// Duplicate event delivery must not create another claim comment or PR.
+	if err := f.sup.handle(ctx, event); err != nil {
+		t.Fatalf("duplicate handle: %v", err)
+	}
+	if len(f.g.commentsFor(30)) != len(comments) || len(f.g.openPullRequests()) != 1 {
+		t.Fatalf("duplicate delivery changed comments/PRs: comments=%d prs=%d", len(f.g.commentsFor(30)), len(f.g.openPullRequests()))
+	}
+}
+
+func TestWorkflowImplementationRequiresSingleAssignee(t *testing.T) {
+	workflowJSON := `, "workflow": {
+		"enabled": true, "participants_only": true,
+		"design": {},
+		"implementation": {"enabled": true}
+	}`
+	f, _, _ := newPublishFixture(t, true, workflowJSON)
+	ctx := context.Background()
+	f.g.seedIssue(31, gitea.Issue{
+		Title: "Two owners", Body: "Ambiguous", State: "open",
+		User: gitea.User{Login: "alice"}, Assignees: []gitea.User{{Login: "alice"}, {Login: "bob"}},
+		Labels: []gitea.Label{{ID: 3, Name: "status/design-approved"}},
+	})
+	if err := f.sup.handle(ctx, workflowEvent(event.DomainIssue, "assign", "assigned", "impl-2", 31, "alice")); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	if len(f.o.prompts("ses_1")) != 0 {
+		t.Fatalf("ambiguous assignees must not call model")
+	}
+	issue := f.g.issue(31)
+	if hasLabel(issue.Labels, "status/in-progress") {
+		t.Fatalf("ambiguous assignees must not claim in-progress: %v", issue.Labels)
+	}
+	if len(f.g.commentsFor(31)) != 0 {
+		t.Fatalf("ambiguous assignees must not post claim/reply: %+v", f.g.commentsFor(31))
+	}
+}
+
+func TestWorkflowPreassignedDesignApprovalAutoClaimsAndImplements(t *testing.T) {
+	workflowJSON := `, "workflow": {
+		"enabled": true, "participants_only": true,
+		"design": {"prompt": "Follow workflow"},
+		"implementation": {"enabled": true, "claim_label": "status/in-progress"},
+		"pr": {"review_label": "status/needs-human-review", "auto_merge": true, "merge_method": "squash", "cleanup": true}
+	}`
+	f, _, bare := newPublishFixture(t, true, workflowJSON)
+	ctx := context.Background()
+	f.o.setOnPrompt(func(_ string, dir string) {
+		if dir != "" {
+			_ = os.WriteFile(filepath.Join(dir, "impl.txt"), []byte("implemented\n"), 0o644)
+		}
+	})
+	f.g.seedIssue(32, gitea.Issue{
+		Title: "Preassigned owner", Body: "Approved design", State: "open",
+		User: gitea.User{Login: "alice"}, Assignees: []gitea.User{{Login: "alice"}},
+		Labels: []gitea.Label{{ID: 2, Name: "status/needs-design-review"}},
+	})
+	f.g.addComment(32, gitea.Comment{ID: 1, Body: "## design r1", User: gitea.User{Login: "botuser"}})
+	confirm := f.g.addHumanComment(32, "alice", "@agent 确定，进入研发")
+	if err := f.store.PutResource("gitea/demo/issue/32", state.ResourceState{
+		DesignRound: 1, DesignCommentID: 1, DesignPhase: "review", LastCommentID: 1, SessionID: "ses_1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "confirm-1", 32, "alice")); err != nil {
+		t.Fatalf("handle confirmation with preassigned owner: %v", err)
+	}
+	issue := f.g.issue(32)
+	if !hasLabel(issue.Labels, "status/design-approved") || hasLabel(issue.Labels, "status/needs-design-review") ||
+		!hasLabel(issue.Labels, "status/in-progress") {
+		t.Fatalf("labels after preassigned approval = %v", issue.Labels)
+	}
+	rec, _ := f.resource("gitea/demo/issue/32")
+	if rec.ApprovedBy != "alice" || rec.ApprovedCommentID != confirm.ID || rec.ApprovedRound != 1 ||
+		rec.ApprovedDesignCommentID != 1 || rec.DesignPhase != "approved" ||
+		rec.ImplementationState != "pr_created" || rec.ImplementationOwner != "alice" {
+		t.Fatalf("state after preassigned approval = %+v", rec)
+	}
+	if len(f.o.prompts("ses_1")) != 1 {
+		t.Fatalf("only implementation turn should call model, prompts=%d", len(f.o.prompts("ses_1")))
+	}
+	comments := f.g.commentsFor(32)
+	hasApproval, hasClaim := false, false
+	for _, c := range comments {
+		if strings.Contains(c.Body, "已同步 `status/design-approved`") {
+			hasApproval = true
+		}
+		if strings.Contains(c.Body, "<!-- forgeagent:claim issue=32 worker_id=worker-1 -->") {
+			hasClaim = true
+		}
+	}
+	if !hasApproval || !hasClaim {
+		t.Fatalf("missing approval/claim comments: %+v", comments)
+	}
+	if prs := f.g.openPullRequests(); len(prs) != 1 || len(prs[0].Assignees) != 1 || prs[0].Assignees[0].Login != "alice" {
+		t.Fatalf("PR after preassigned approval = %+v", prs)
+	}
+	if commits := strings.TrimSpace(runTestGit(t, bare, "rev-list", "--count", "main..forgeagent/issue-32")); commits != "1" {
+		t.Fatalf("pushed commits = %q, want 1", commits)
 	}
 }

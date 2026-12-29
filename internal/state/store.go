@@ -83,6 +83,17 @@ type ResourceState struct {
 	// resource when publish.enabled is turned on.
 	Branch         string `json:"branch,omitempty"`
 	PullRequestURL string `json:"pull_request_url,omitempty"`
+	// Implementation state tracks deterministic AI claim + Issue
+	// implementation after design approval and assignee selection.
+	ImplementationState     string `json:"implementation_state,omitempty"`
+	ImplementationOwner     string `json:"implementation_owner,omitempty"`
+	ImplementationWorkerID  string `json:"implementation_worker_id,omitempty"`
+	ImplementationDelivery  string `json:"implementation_delivery,omitempty"`
+	ImplementationBranch    string `json:"implementation_branch,omitempty"`
+	ImplementationClaimID   int64  `json:"implementation_claim_id,omitempty"`
+	ImplementationPRNumber  int    `json:"implementation_pr_number,omitempty"`
+	ImplementationPRURL     string `json:"implementation_pr_url,omitempty"`
+	ImplementationStartedAt string `json:"implementation_started_at,omitempty"`
 	// Workflow state for label-driven Issue design rounds and PR review loops.
 	DesignRound           int      `json:"design_round,omitempty"`
 	DesignCommentID       int64    `json:"design_comment_id,omitempty"`

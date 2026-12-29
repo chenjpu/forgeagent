@@ -320,6 +320,9 @@ func validateProject(p *settings.Project) error {
 		return fmt.Errorf("project %q: %w", p.ID, err)
 	}
 	p.Workflow = workflow
+	if workflow != nil && workflow.Implementation != nil && workflow.Implementation.Enabled && !publish.Enabled {
+		return fmt.Errorf("project %q: workflow.implementation.enabled requires publish.enabled", p.ID)
+	}
 	primaryWorker, standbyWorkers, err := settings.NormalizeProjectRouting(p.PrimaryWorker, p.StandbyWorkers)
 	if err != nil {
 		return fmt.Errorf("project %q: %w", p.ID, err)

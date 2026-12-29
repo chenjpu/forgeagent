@@ -21,6 +21,12 @@ type publishContext struct {
 	// Closeout marks a post-merge docs cleanup PR: it is opened without the
 	// human-review label/reviewers so it can follow the auto-merge path.
 	Closeout bool
+	// Owner is the explicitly assigned Issue owner for AI-claimed
+	// implementation PRs; it becomes the PR assignee.
+	Owner string
+	// DesignRound/DesignCommentID link the approved design in the PR body.
+	DesignRound     int
+	DesignCommentID int64
 }
 
 type publishResult struct {
@@ -101,7 +107,7 @@ func (s *Supervisor) prepareSessionWorkspace(ctx context.Context, gc *gitea.Clie
 	if prefix == "" {
 		prefix = settings.DefaultBranchPrefix
 	}
-	branch := prefix + b.Domain + "-" + strconv.Itoa(b.Number)
+	branch := implementationBranchName(project, b)
 	if workflowPR {
 		branch = strings.TrimSpace(res.pr.Head.Ref)
 	}
@@ -109,7 +115,13 @@ func (s *Supervisor) prepareSessionWorkspace(ctx context.Context, gc *gitea.Clie
 	if err != nil {
 		return "", nil, fmt.Errorf("prepare resource worktree: %w", err)
 	}
-	return dir, &publishContext{Worktree: dir, Branch: branch, BaseBranch: baseBranch}, nil
+	pc := &publishContext{Worktree: dir, Branch: branch, BaseBranch: baseBranch}
+	if wf != nil && wf.Action == "issue_implement" {
+		pc.Owner = strings.TrimSpace(wf.ImplementationOwner)
+		pc.DesignRound = wf.Round
+		pc.DesignCommentID = wf.DesignCommentID
+	}
+	return dir, pc, nil
 }
 
 // publishChanges commits workspace modifications, pushes the resource branch
@@ -189,9 +201,16 @@ func (s *Supervisor) ensurePullRequest(ctx context.Context, gc *gitea.Client, pr
 		Body:  publishPRBody(b, res, pc, reply, s.cfg.WorkerID, s.agentRole()),
 		Head:  pc.Branch, Base: pc.BaseBranch,
 	}
+	if pc.Owner != "" {
+		// AI-claimed Issue implementation assigns the explicitly selected
+		// owner to the PR, overriding generic workflow PR defaults.
+		opts.Assignees = []string{pc.Owner}
+	}
 	if !pc.Closeout && project.Workflow != nil && project.Workflow.Enabled && project.Workflow.PR != nil {
 		cfg := project.Workflow.PR
-		opts.Assignees = append([]string(nil), cfg.DefaultAssignees...)
+		if pc.Owner == "" {
+			opts.Assignees = append([]string(nil), cfg.DefaultAssignees...)
+		}
 		opts.Reviewers = append([]string(nil), cfg.DefaultReviewers...)
 		if cfg.LabelNewPR && strings.TrimSpace(cfg.ReviewLabel) != "" {
 			opts.Labels = []string{cfg.ReviewLabel}
@@ -241,6 +260,12 @@ func publishPRBody(b event.Event, res *resourceData, pc *publishContext, reply, 
 		fmt.Fprintf(&sb, " (%s)", r)
 	}
 	sb.WriteString("\n")
+	if pc.Owner != "" {
+		fmt.Fprintf(&sb, "- Assignee: @%s\n", pc.Owner)
+	}
+	if pc.DesignCommentID > 0 || pc.DesignRound > 0 {
+		fmt.Fprintf(&sb, "- Approved design: r%d (comment #%d)\n", pc.DesignRound, pc.DesignCommentID)
+	}
 	fmt.Fprintf(&sb, "- Source: %s\n", b.URL)
 	fmt.Fprintf(&sb, "- Event delivery: `%s`\n", b.Delivery)
 	if summary := strings.TrimSpace(excerpt(stripHiddenMarkers(reply), 2000)); summary != "" {
@@ -248,7 +273,11 @@ func publishPRBody(b event.Event, res *resourceData, pc *publishContext, reply, 
 		sb.WriteString(summary)
 		sb.WriteString("\n")
 	}
-	fmt.Fprintf(&sb, "\nRefs #%d\n", b.Number)
+	if pc.Owner != "" && b.Domain == event.DomainIssue {
+		fmt.Fprintf(&sb, "\nCloses #%d\n", b.Number)
+	} else {
+		fmt.Fprintf(&sb, "\nRefs #%d\n", b.Number)
+	}
 	return sb.String()
 }
 

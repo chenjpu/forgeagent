@@ -310,3 +310,23 @@ func TestNormalizeWorkflowConfigDefaultsAndValidation(t *testing.T) {
 		t.Fatalf("nil workflow = %+v, %v", nilOut, err)
 	}
 }
+
+func TestNormalizeWorkflowConfigImplementation(t *testing.T) {
+	out, err := NormalizeWorkflowConfig(&WorkflowConfig{
+		Enabled:        true,
+		Design:         &DesignWorkflowConfig{},
+		Implementation: &ImplementationWorkflowConfig{ClaimLabel: "  ", Prompt: " implement "},
+	})
+	if err != nil {
+		t.Fatalf("NormalizeWorkflowConfig: %v", err)
+	}
+	if out.Implementation == nil || out.Implementation.ClaimLabel != DefaultImplementationClaimLabel || out.Implementation.Prompt != "implement" {
+		t.Fatalf("implementation defaults = %+v", out.Implementation)
+	}
+	if _, err := NormalizeWorkflowConfig(&WorkflowConfig{
+		Design:         &DesignWorkflowConfig{},
+		Implementation: &ImplementationWorkflowConfig{Enabled: true, ClaimLabel: DefaultDesignApprovedLabel},
+	}); err == nil {
+		t.Fatal("implementation claim label must not collide with design labels")
+	}
+}

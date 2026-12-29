@@ -2,10 +2,10 @@
 id: 36
 title: "人类设计确认评论同步批准状态（修订决策 32）"
 area: security
-status: active
+status: amended
 tags: [workflow, design, approval, labels, human-confirmation, gitea]
 related: [32]
-changed_by: []
+changed_by: [46]
 code: [internal/state/store.go, internal/worker/workflow.go, internal/worker/supervisor.go, internal/control/connect.go, internal/control/server.go, proto/forgeagent/v1/runtime.proto]
 tests: [internal/worker/workflow_test.go]
 ---
@@ -33,3 +33,7 @@ tests: [internal/worker/workflow_test.go]
 - 人类在 Issue 评论明确确认设计后即可完成设计确认，不必额外手动改标签；标签由 worker 机械同步且保留确认评论审计链。
 - AI 仍不能在没有人类明确确认的情况下自行添加批准标签；确认检测必须有明确肯定语义并排除否定/疑问/修改请求。
 - 与决策 32 的其余 workflow 行为（标签驱动设计轮次、PR 修复/守卫合并/清理、禁止 LLM 决定合并）保持不变。
+
+## Amendment（决策 46）
+
+设计确认本身仍不自动认领、不自动改 assignee；但当项目启用 `workflow.implementation` 且 Issue 已有且仅有一个 assignee 时，ForgeAgent worker 会在 `status/design-approved` 之后按固定守卫自动完成 AI 认领（claim 标签 + AI 认领评论 + 分支/worktree）并进入实现/PR。人类不再手动添加 `status/in-progress` 或写认领评论；无 assignee 时仍停在 design-approved 等待负责人。

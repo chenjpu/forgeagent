@@ -15,6 +15,7 @@ import { POLL_MEDIUM_MS, POLL_SLOW_MS, pollQuery } from "../lib/polling";
 import { formatDateTime } from "../lib/time";
 import {
   DesignWorkflowConfigSchema,
+  ImplementationWorkflowConfigSchema,
   PermissionRuleSchema,
   PRWorkflowConfigSchema,
   ProjectSchema,
@@ -70,6 +71,9 @@ interface ProjectFormValues {
   workflow_design_placeholder?: string;
   workflow_design_prompt?: string;
   workflow_design_review_prompt?: string;
+  workflow_implementation_enabled?: boolean;
+  workflow_implementation_claim_label?: string;
+  workflow_implementation_prompt?: string;
   workflow_pr_review_label?: string;
   workflow_pr_auto_merge?: boolean;
   workflow_pr_merge_method?: string;
@@ -149,6 +153,7 @@ const defaultWorkflow = {
   designInProgressLabel: "status/design-in-progress",
   designReviewLabel: "status/needs-design-review",
   designApprovedLabel: "status/design-approved",
+  implementationClaimLabel: "status/in-progress",
   prReviewLabel: "status/needs-human-review",
   prMergeMethod: "squash",
   prHighRiskPaths: ["internal/auth/", "internal/scope/", "migrations/", "internal/storage/", "internal/export/", "proto/"],
@@ -416,6 +421,10 @@ export function ProjectsPage() {
       workflow_design_placeholder: p?.workflow?.design?.placeholderText ?? "",
       workflow_design_prompt: p?.workflow?.design?.prompt ?? "",
       workflow_design_review_prompt: p?.workflow?.design?.reviewPrompt ?? "",
+      workflow_implementation_enabled: p?.workflow?.implementation?.enabled ?? false,
+      workflow_implementation_claim_label:
+        p?.workflow?.implementation?.claimLabel || defaultWorkflow.implementationClaimLabel,
+      workflow_implementation_prompt: p?.workflow?.implementation?.prompt ?? "",
       workflow_pr_review_label: p?.workflow?.pr?.reviewLabel || defaultWorkflow.prReviewLabel,
       workflow_pr_auto_merge: p?.workflow?.pr?.autoMerge ?? false,
       workflow_pr_merge_method: p?.workflow?.pr?.mergeMethod || defaultWorkflow.prMergeMethod,
@@ -539,6 +548,11 @@ export function ProjectsPage() {
               placeholderText: (values.workflow_design_placeholder ?? "").trim(),
               prompt: (values.workflow_design_prompt ?? "").trim(),
               reviewPrompt: (values.workflow_design_review_prompt ?? "").trim(),
+            }),
+            implementation: create(ImplementationWorkflowConfigSchema, {
+              enabled: Boolean(values.workflow_implementation_enabled),
+              claimLabel: (values.workflow_implementation_claim_label ?? "").trim(),
+              prompt: (values.workflow_implementation_prompt ?? "").trim(),
             }),
             pr: create(PRWorkflowConfigSchema, {
               reviewLabel: (values.workflow_pr_review_label ?? "").trim(),
@@ -1154,6 +1168,36 @@ export function ProjectsPage() {
                                       },
                                     ]}
                                   />
+                                </>
+                              ),
+                            },
+                            {
+                              key: "implementation",
+                              label: t("projects.workflowImplementationTab"),
+                              forceRender: true,
+                              children: (
+                                <>
+                                  <Alert
+                                    type="info"
+                                    showIcon
+                                    style={{ marginBottom: 16 }}
+                                    message={t("projects.workflowImplementationHint")}
+                                  />
+                                  <Form.Item name="workflow_implementation_enabled" valuePropName="checked">
+                                    <Checkbox>{t("projects.workflowImplementationEnabled")}</Checkbox>
+                                  </Form.Item>
+                                  <Alert
+                                    type="warning"
+                                    showIcon
+                                    style={{ marginBottom: 16 }}
+                                    message={t("projects.workflowImplementationGuardHint")}
+                                  />
+                                  <Form.Item label={t("projects.workflowImplementationClaimLabel")} name="workflow_implementation_claim_label">
+                                    <Input placeholder="status/in-progress" />
+                                  </Form.Item>
+                                  <Form.Item label={t("projects.workflowImplementationPrompt")} name="workflow_implementation_prompt">
+                                    <Input.TextArea rows={3} />
+                                  </Form.Item>
                                 </>
                               ),
                             },
