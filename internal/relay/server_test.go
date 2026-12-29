@@ -220,7 +220,7 @@ func TestWorkerHeartbeatVersionCompatibility(t *testing.T) {
 	cfg, err := ParseConfig([]byte(`{
 		"listen": "127.0.0.1:0",
 		"nats_url": "nats://127.0.0.1:4222",
-		"min_worker_version": "0.3.0-rc.0",
+		"min_worker_version": "0.4.0-rc.0",
 		"projects": [{
 			"id": "demo", "gitea_url": "https://git.example", "repo": "chenjpu/demo",
 			"webhook_secret": "very-secret", "bot_username": "agent-bot"
@@ -251,7 +251,7 @@ func TestWorkerHeartbeatVersionCompatibility(t *testing.T) {
 
 	// Outdated within the same compatibility line stays online/available with a
 	// warning returned to the worker.
-	rr := post("worker-old", "token-old", "0.3.0-rc.1")
+	rr := post("worker-old", "token-old", "0.4.0-rc.1")
 	if rr.Code != http.StatusOK {
 		t.Fatalf("outdated heartbeat status=%d body=%s", rr.Code, rr.Body.String())
 	}
@@ -260,13 +260,13 @@ func TestWorkerHeartbeatVersionCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ack["version_status"] != version.StatusOutdated || ack["version_warning"] == "" ||
-		ack["server_version"] != version.Version || ack["min_worker_version"] != "0.3.0-rc.0" {
+		ack["server_version"] != version.Version || ack["min_worker_version"] != "0.4.0-rc.0" {
 		t.Fatalf("outdated heartbeat response = %+v", ack)
 	}
 
 	// A different compatibility line is rejected with 403 so old workers stop,
 	// and a non-online snapshot is retained for console visibility.
-	rr = post("worker-bad", "token-bad", "0.4.0")
+	rr = post("worker-bad", "token-bad", "0.5.0")
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("unsupported heartbeat status=%d body=%s", rr.Code, rr.Body.String())
 	}
@@ -275,7 +275,7 @@ func TestWorkerHeartbeatVersionCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	if errBody["code"] != "unsupported_version" || errBody["server_version"] != version.Version ||
-		errBody["min_worker_version"] != "0.3.0-rc.0" || errBody["error"] == "" {
+		errBody["min_worker_version"] != "0.4.0-rc.0" || errBody["error"] == "" {
 		t.Fatalf("unsupported heartbeat body = %+v", errBody)
 	}
 

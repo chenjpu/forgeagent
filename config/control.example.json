@@ -2,6 +2,7 @@
   "listen": "127.0.0.1:18788",
   "nats_url": "nats://127.0.0.1:4222",
   "kv_prefix": "forgeagent",
+  "min_worker_version": "0.3.0",
   "database": {
     "driver": "sqlite",
     "dsn": "file:./forgeagent.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"

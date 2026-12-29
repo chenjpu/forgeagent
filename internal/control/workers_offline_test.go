@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/chenjpu/forgeagent/internal/state"
+	"github.com/chenjpu/forgeagent/internal/version"
 )
 
 func TestListWorkersShowsDisabledRegisteredAgentOffline(t *testing.T) {
@@ -33,7 +34,7 @@ func TestListWorkersShowsDisabledRegisteredAgentOffline(t *testing.T) {
 	mem.mu.Lock()
 	mem.workers = []state.WorkerStatus{{
 		WorkerHeartbeat: state.WorkerHeartbeat{
-			WorkerID: "0001", Hostname: "host1", Version: "0.3.0",
+			WorkerID: "0001", Hostname: "host1", Version: version.Version,
 			Summary: &state.WorkerSummary{RecentErrors: []state.WorkerError{{
 				Key: "gitea/zuoke/issue/21", Delivery: "d-1", Kind: "comment", Action: "created",
 				Error: "x509: certificate signed by unknown authority", At: "2026-12-28T07:57:28Z",
