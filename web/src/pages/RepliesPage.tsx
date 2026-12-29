@@ -1,4 +1,4 @@
-import { EyeOutlined, SearchOutlined } from "@ant-design/icons";
+import { ExportOutlined, EyeOutlined, SearchOutlined } from "@ant-design/icons";
 import { Button, Card, Descriptions, Drawer, Input, Space, Table, Typography } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
 import { AutoRefresh } from "../components/AutoRefresh";
-import { replyClient } from "../lib/clients";
+import { projectClient, replyClient } from "../lib/clients";
 import { matchesQuery } from "../lib/filter";
 import { POLL_MEDIUM_MS, pollQuery } from "../lib/polling";
 import { formatDateTime } from "../lib/time";
@@ -21,6 +21,23 @@ export function RepliesPage() {
     queryFn: () => replyClient.listReplies({ limit: 100 }),
     ...pollQuery(POLL_MEDIUM_MS),
   });
+  const projects = useQuery({
+    queryKey: ["projects"],
+    queryFn: () => projectClient.listProjects({}),
+    staleTime: 60_000,
+  });
+  const projectById = useMemo(
+    () => new Map((projects.data?.projects ?? []).map((p) => [p.id, p])),
+    [projects.data],
+  );
+  const replyURL = (r: Reply) => {
+    const project = projectById.get(r.project);
+    if (!project?.giteaUrl || !project.repo || !r.number) return "";
+    const base = `${project.giteaUrl.replace(/\/+$/, "")}/${project.repo}`;
+    const path = r.domain === "pr" ? `/pulls/${r.number}` : `/issues/${r.number}`;
+    const comment = r.commentId ? `#issuecomment-${r.commentId.toString()}` : "";
+    return `${base}${path}${comment}`;
+  };
 
   const rows = replies.data?.replies ?? [];
   const filtered = useMemo(
@@ -94,7 +111,17 @@ export function RepliesPage() {
                     title: t("replies.comment"),
                     dataIndex: "commentId",
                     width: 100,
-                    render: (v: bigint) => (v ? `#${v.toString()}` : "-"),
+                    render: (v: bigint, r) => {
+                      if (!v) return "-";
+                      const url = replyURL(r);
+                      return url ? (
+                        <a href={url} target="_blank" rel="noreferrer" title={url}>
+                          #{v.toString()}
+                        </a>
+                      ) : (
+                        `#${v}`
+                      );
+                    },
                   },
                   {
                     title: t("replies.delivery"),
@@ -150,7 +177,20 @@ export function RepliesPage() {
               </Typography.Text>
             </Descriptions.Item>
             <Descriptions.Item label={t("replies.comment")}>
-              {detail.commentId ? `#${detail.commentId.toString()}` : "-"}
+              <Space size={8} wrap>
+                {detail.commentId ? `#${detail.commentId.toString()}` : "-"}
+                {replyURL(detail) ? (
+                  <Button
+                    size="small"
+                    icon={<ExportOutlined />}
+                    href={replyURL(detail)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {t("replies.openComment")}
+                  </Button>
+                ) : null}
+              </Space>
             </Descriptions.Item>
             <Descriptions.Item label={t("replies.replayOf")}>
               <Typography.Text className="mono" copyable>

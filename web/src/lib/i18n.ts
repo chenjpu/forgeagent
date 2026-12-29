@@ -460,6 +460,7 @@ const resources = {
         searchPlaceholder: "搜索项目 / 资源 / 会话 / 正文",
         emptyFiltered: "当前筛选条件下没有回复记录",
         detailTitle: "回复详情",
+        openComment: "打开评论位置",
         workerId: "Agent ID",
         domain: "Domain",
         number: "编号",
