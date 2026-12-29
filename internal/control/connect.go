@@ -323,6 +323,23 @@ func protoWorker(w state.WorkerStatus) *v1.Worker {
 	}
 }
 
+func protoResourceCheckpoint(cp *state.ResourceCheckpoint) *v1.ResourceCheckpoint {
+	if cp == nil {
+		return nil
+	}
+	return &v1.ResourceCheckpoint{
+		Version: int32(cp.Version), Goal: cp.Goal, Stage: cp.Stage,
+		Confirmed:     append([]string(nil), cp.Confirmed...),
+		OpenQuestions: append([]string(nil), cp.OpenQuestions...),
+		KeyFiles:      append([]string(nil), cp.KeyFiles...),
+		Verification:  append([]string(nil), cp.Verification...),
+		NextSteps:     append([]string(nil), cp.NextSteps...),
+		Branch:        cp.Branch, PullRequestUrl: cp.PullRequestURL,
+		LastReplyId: cp.LastReplyID, LastReplyExcerpt: cp.LastReplyExcerpt,
+		UpdatedAt: cp.UpdatedAt, UpdatedByDelivery: cp.UpdatedByDelivery, Source: cp.Source,
+	}
+}
+
 func protoProjectLease(v projectLeaseView) *v1.ProjectLease {
 	return &v1.ProjectLease{
 		ProjectId: v.ProjectID, WorkerId: v.WorkerID, InstanceId: v.InstanceID,
@@ -1058,6 +1075,9 @@ func (h *connectService) GetState(ctx context.Context, _ *v1.GetStateRequest) (*
 			CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt,
 			Branch: rec.Branch, PullRequestUrl: rec.PullRequestURL,
 			SessionWorkerId: rec.SessionWorkerID, SessionInstanceId: rec.SessionInstanceID,
+			ContextStartedAt: rec.ContextStartedAt, ContextTurns: int32(rec.ContextTurns),
+			ContextStage: rec.ContextStage, ContextRotatedAt: rec.ContextRotatedAt,
+			LastRotationReason: rec.LastRotationReason, Checkpoint: protoResourceCheckpoint(rec.Checkpoint),
 		})
 	}
 	for i := 1; i < len(resp.Resources); i++ {

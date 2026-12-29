@@ -1,5 +1,5 @@
 import { SearchOutlined, UndoOutlined } from "@ant-design/icons";
-import { App, Button, Card, Input, Space, Table, Tag, Typography } from "antd";
+import { App, Button, Card, Input, Space, Table, Tag, Tooltip, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -51,7 +51,21 @@ export function SessionsPage() {
   const filteredResources = useMemo(
     () =>
       resources.filter((r) =>
-        matchesQuery(query, r.key, r.sessionId, r.title, r.branch, r.pullRequestUrl, r.project, r.domain, r.number),
+        matchesQuery(
+          query,
+          r.key,
+          r.sessionId,
+          r.title,
+          r.branch,
+          r.pullRequestUrl,
+          r.project,
+          r.domain,
+          r.number,
+          r.contextStage,
+          r.lastRotationReason,
+          r.checkpoint?.goal,
+          r.checkpoint?.lastReplyExcerpt,
+        ),
       ),
     [query, resources],
   );
@@ -108,7 +122,7 @@ export function SessionsPage() {
                   }}
                   locale={{ emptyText: hasFilters ? t("sessions.emptyFilteredResources") : t("common.empty") }}
                   dataSource={filteredResources}
-                  scroll={{ x: 1100 }}
+                  scroll={{ x: 1580 }}
                   columns={[
                     {
                       title: t("sessions.key"),
@@ -124,6 +138,56 @@ export function SessionsPage() {
                     { title: t("sessions.titleCol"), dataIndex: "title", render: (v) => v || "-" },
                     { title: t("sessions.deliveries"), dataIndex: "deliveries" },
                     { title: t("sessions.lastComment"), dataIndex: "lastCommentId" },
+                    {
+                      title: t("sessions.context"),
+                      key: "context",
+                      width: 190,
+                      render: (_: unknown, r) => {
+                        const hasContext = r.contextTurns > 0 || Boolean(r.contextStage) || Boolean(r.lastRotationReason);
+                        if (!hasContext) return "-";
+                        const tip = [
+                          r.contextStartedAt ? `started: ${formatDateTime(r.contextStartedAt)}` : "",
+                          r.contextStage ? `stage: ${r.contextStage}` : "",
+                          r.contextRotatedAt ? `rotated: ${formatDateTime(r.contextRotatedAt)}` : "",
+                        ]
+                          .filter(Boolean)
+                          .join("\n");
+                        return (
+                          <Tooltip title={tip || undefined}>
+                            <Space size={[4, 4]} wrap>
+                              {r.contextTurns > 0 ? <Tag>{t("sessions.contextTurns", { turns: r.contextTurns })}</Tag> : null}
+                              {r.lastRotationReason ? <Tag color="warning">{r.lastRotationReason}</Tag> : null}
+                            </Space>
+                          </Tooltip>
+                        );
+                      },
+                    },
+                    {
+                      title: t("sessions.checkpoint"),
+                      key: "checkpoint",
+                      width: 260,
+                      render: (_: unknown, r) => {
+                        const cp = r.checkpoint;
+                        if (!cp || (!cp.goal && !cp.lastReplyExcerpt)) return "-";
+                        const detail = [
+                          cp.goal ? `goal: ${cp.goal}` : "",
+                          cp.stage ? `stage: ${cp.stage}` : "",
+                          cp.confirmed.length ? `confirmed: ${cp.confirmed.join("; ")}` : "",
+                          cp.openQuestions.length ? `open questions: ${cp.openQuestions.join("; ")}` : "",
+                          cp.lastReplyExcerpt ? `reply #${cp.lastReplyId}: ${cp.lastReplyExcerpt}` : "",
+                          cp.updatedAt ? `updated: ${formatDateTime(cp.updatedAt)} (${cp.updatedByDelivery || cp.source || "-"})` : "",
+                        ]
+                          .filter(Boolean)
+                          .join("\n");
+                        return (
+                          <Tooltip title={<div style={{ whiteSpace: "pre-wrap" }}>{detail}</div>}>
+                            <Typography.Text ellipsis style={{ maxWidth: 230 }}>
+                              {cp.goal || cp.lastReplyExcerpt}
+                            </Typography.Text>
+                          </Tooltip>
+                        );
+                      },
+                    },
                     {
                       title: t("sessions.branch"),
                       dataIndex: "branch",

@@ -236,6 +236,48 @@ func writeAuthoritativeSnapshot(sb *strings.Builder, in promptInput) {
 	}
 	fmt.Fprintf(sb, "- Session context: turns=%d started_at=%s last_rotation=%s\n",
 		in.Rec.ContextTurns, valueOrNone(in.Rec.ContextStartedAt), valueOrNone(in.Rec.LastRotationReason))
+	if cp := in.Rec.Checkpoint; cp != nil {
+		writeCheckpointSnapshot(sb, cp)
+	}
+}
+
+func writeCheckpointSnapshot(sb *strings.Builder, cp *state.ResourceCheckpoint) {
+	sb.WriteString("\nPersisted working checkpoint (bounded ForgeAgent memory; current Gitea state wins on conflict):\n")
+	if strings.TrimSpace(cp.Goal) != "" {
+		fmt.Fprintf(sb, "- Goal: %s\n", cp.Goal)
+	}
+	if strings.TrimSpace(cp.Stage) != "" {
+		fmt.Fprintf(sb, "- Stage: %s\n", cp.Stage)
+	}
+	if cp.LastReplyID > 0 || strings.TrimSpace(cp.LastReplyExcerpt) != "" {
+		fmt.Fprintf(sb, "- Last saved reply: comment #%d: %s\n", cp.LastReplyID, valueOrNone(cp.LastReplyExcerpt))
+	}
+	if cp.Branch != "" || cp.PullRequestURL != "" {
+		fmt.Fprintf(sb, "- Saved publish state: branch=%s pull_request=%s\n",
+			valueOrNone(cp.Branch), valueOrNone(cp.PullRequestURL))
+	}
+	writeCheckpointList(sb, "Confirmed decisions", cp.Confirmed)
+	writeCheckpointList(sb, "Open questions", cp.OpenQuestions)
+	writeCheckpointList(sb, "Key files", cp.KeyFiles)
+	writeCheckpointList(sb, "Verification", cp.Verification)
+	writeCheckpointList(sb, "Next steps", cp.NextSteps)
+	if cp.UpdatedAt != "" || cp.UpdatedByDelivery != "" || cp.Source != "" {
+		fmt.Fprintf(sb, "- Checkpoint updated: at=%s delivery=%s source=%s\n",
+			valueOrNone(cp.UpdatedAt), valueOrNone(cp.UpdatedByDelivery), valueOrNone(cp.Source))
+	}
+}
+
+func writeCheckpointList(sb *strings.Builder, label string, items []string) {
+	if len(items) == 0 {
+		return
+	}
+	fmt.Fprintf(sb, "- %s:\n", label)
+	for _, item := range items {
+		item = strings.TrimSpace(item)
+		if item != "" {
+			fmt.Fprintf(sb, "  - %s\n", item)
+		}
+	}
 }
 
 func valueOrNone(v string) string {

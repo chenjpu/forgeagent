@@ -34,6 +34,8 @@
 
 ## 硬规则（违反即缺陷）
 
+- **会话上下文 v2**：`ResourceState.Checkpoint` 为有界结构化工作记忆（目标/阶段/最近回复/发布状态/预留列表），每轮与 workflow 里程碑确定性更新并脱敏、限长；fresh/复用 prompt 注入 `Persisted working checkpoint`；`StateService.GetState` 与 `/api/state` 暴露 context 字段与 checkpoint，冲突时以 Gitea 当前状态为准。
+
 - **会话上下文 v1**：复用 OpenCode session 时每轮 prompt 注入权威状态快照（当前 Gitea 状态/labels/assignees/workflow 阶段/最近回复/发布信息），并按 `context_max_turns`、`context_max_age`、workflow 关键阶段切换确定性轮换会话；上下文元数据保存在 `ResourceState`，轮换走 fresh prompt 从 Gitea 恢复，不依赖模型自身压缩。
 
 - **Gitea 是权威数据源**：Issue/PR、评论正文、标签、diff、会话历史以 Gitea 为准；ForgeAgent 只保存元数据、最小协调状态、会话指针与有限 TTL 的死信/观测缓存。

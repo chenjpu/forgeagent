@@ -370,6 +370,24 @@ message DeleteAgentResponse {
   string deleted = 1;
 }
 
+message ResourceCheckpoint {
+  int32 version = 1;
+  string goal = 2;
+  string stage = 3;
+  repeated string confirmed = 4;
+  repeated string open_questions = 5;
+  repeated string key_files = 6;
+  repeated string verification = 7;
+  repeated string next_steps = 8;
+  string branch = 9;
+  string pull_request_url = 10;
+  int64 last_reply_id = 11;
+  string last_reply_excerpt = 12;
+  string updated_at = 13;
+  string updated_by_delivery = 14;
+  string source = 15;
+}
+
 message Resource {
   string key = 1;
   string project = 2;
@@ -387,6 +405,13 @@ message Resource {
   // server instance that owns session_id; mismatch triggers a fresh rebuild.
   string session_worker_id = 13;
   string session_instance_id = 14;
+  // context lifecycle metadata and bounded working checkpoint (context v1/v2).
+  string context_started_at = 15;
+  int32 context_turns = 16;
+  string context_stage = 17;
+  string context_rotated_at = 18;
+  string last_rotation_reason = 19;
+  ResourceCheckpoint checkpoint = 20;
 }
 
 message Pending {

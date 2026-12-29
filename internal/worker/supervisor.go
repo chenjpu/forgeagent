@@ -1315,7 +1315,9 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			wf = &workflowDecision{}
 		}
 		if wf.Handled && !wf.Triggered {
-			rec.UpdatedAt = s.now().UTC().Format(time.RFC3339)
+			nowStr := s.now().UTC().Format(time.RFC3339)
+			rec.UpdatedAt = nowStr
+			updateCheckpoint(&rec, resourceDisplayTitle(res), currentContextStage(project, b, wf, &rec), 0, "", b.Delivery, "workflow", nowStr)
 			if err := s.store.PutResource(b.Key(), rec); err != nil {
 				return fmt.Errorf("persist workflow resource state: %w", err)
 			}
@@ -1479,6 +1481,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	}
 	var msgID string
 	var reply string
+	var replyCommentID int64
 	var turnUsage opencode.TurnUsage
 	turnStart := s.now()
 	for attempt := 0; ; attempt++ {
@@ -1598,6 +1601,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		rec.DesignCommentID = commentID
 		rec.DesignPlaceholderID = 0
 		rec.DesignPhase = "review"
+		replyCommentID = commentID
 		workflowSucceeded = true
 		if err := s.store.AddReply(state.ReplyRecord{
 			Time:      s.now().UTC().Format(time.RFC3339),
@@ -1615,11 +1619,19 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}
 	} else if hasCommentWithDelivery(res.comments, b.Delivery) {
 		s.logf("worker: reply already posted key=%s delivery=%s; skipping duplicate", b.Key(), b.Delivery)
+		if id, body := commentWithDelivery(res.comments, b.Delivery); id > 0 {
+			replyCommentID = id
+			if strings.TrimSpace(reply) == "" {
+				reply = stripHiddenMarkers(body)
+			}
+		}
 	} else {
 		body := buildReplyBody(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, msgID)
-		if _, err := gc.CreateComment(ctx, b.Number, body); err != nil {
+		created, err := gc.CreateComment(ctx, b.Number, body)
+		if err != nil {
 			return fmt.Errorf("post gitea comment: %w", err)
 		}
+		replyCommentID = created.ID
 		s.logf("worker: reply posted key=%s delivery=%s session=%s bytes=%d", b.Key(), b.Delivery, sessionID, len(body))
 		if err := s.store.AddReply(state.ReplyRecord{
 			Time:      s.now().UTC().Format(time.RFC3339),
@@ -1653,7 +1665,8 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		rec.ContextStartedAt = now
 	}
 	rec.ContextTurns++
-	rec.ContextStage = currentContextStage(project, b, wf, &rec)
+	contextStageAfter := currentContextStage(project, b, wf, &rec)
+	rec.ContextStage = contextStageAfter
 	rec.Deliveries++
 	if decision.MaxCommentID > rec.LastCommentID {
 		rec.LastCommentID = decision.MaxCommentID
@@ -1670,6 +1683,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			rec.PostMergeDone = true
 		}
 	}
+	updateCheckpoint(&rec, resourceDisplayTitle(res), contextStageAfter, replyCommentID, reply, b.Delivery, "turn", now)
 	if err := s.store.PutResource(b.Key(), rec); err != nil {
 		return fmt.Errorf("persist resource state: %w", err)
 	}

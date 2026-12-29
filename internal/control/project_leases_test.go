@@ -107,6 +107,13 @@ func TestControlExposesProjectLeasesAndSessionOwnership(t *testing.T) {
 	mem.resources["gitea/demo/issue/7"] = state.ResourceState{
 		SessionID: "ses_1", SessionWorkerID: "0001", SessionInstanceID: "oc-inst-1",
 		Title: "Demo task", LastCommentID: 5, Deliveries: 2,
+		ContextStartedAt: "2026-12-29T00:00:00Z", ContextTurns: 4, ContextStage: "design:review",
+		LastRotationReason: "context_max_turns",
+		Checkpoint: &state.ResourceCheckpoint{
+			Version: 1, Goal: "Demo task", Stage: "design:review",
+			Confirmed: []string{"Scope confirmed"}, LastReplyID: 42,
+			LastReplyExcerpt: "design reply excerpt", UpdatedByDelivery: "d-1", Source: "turn",
+		},
 	}
 	cfg, err := ParseConfig([]byte(`{"admin_user":"admin","admin_password":"test-password","nats_url":"nats://nats.example:4222"}`))
 	if err != nil {
@@ -188,16 +195,30 @@ func TestControlExposesProjectLeasesAndSessionOwnership(t *testing.T) {
 	}
 	var stateOut struct {
 		Resources []struct {
-			Key               string `json:"key"`
-			SessionWorkerID   string `json:"sessionWorkerId"`
-			SessionInstanceID string `json:"sessionInstanceId"`
+			Key                string `json:"key"`
+			SessionWorkerID    string `json:"sessionWorkerId"`
+			SessionInstanceID  string `json:"sessionInstanceId"`
+			ContextTurns       int32  `json:"contextTurns"`
+			ContextStage       string `json:"contextStage"`
+			LastRotationReason string `json:"lastRotationReason"`
+			Checkpoint         *struct {
+				Goal              string   `json:"goal"`
+				LastReplyID       string   `json:"lastReplyId"`
+				LastReplyExcerpt  string   `json:"lastReplyExcerpt"`
+				Confirmed         []string `json:"confirmed"`
+				UpdatedByDelivery string   `json:"updatedByDelivery"`
+			} `json:"checkpoint"`
 		} `json:"resources"`
 	}
 	if err := json.Unmarshal(body, &stateOut); err != nil {
 		t.Fatalf("decode state %s: %v", body, err)
 	}
 	if len(stateOut.Resources) != 1 || stateOut.Resources[0].SessionWorkerID != "0001" ||
-		stateOut.Resources[0].SessionInstanceID != "oc-inst-1" {
+		stateOut.Resources[0].SessionInstanceID != "oc-inst-1" ||
+		stateOut.Resources[0].ContextTurns != 4 || stateOut.Resources[0].ContextStage != "design:review" ||
+		stateOut.Resources[0].LastRotationReason != "context_max_turns" ||
+		stateOut.Resources[0].Checkpoint == nil || stateOut.Resources[0].Checkpoint.Goal != "Demo task" ||
+		stateOut.Resources[0].Checkpoint.LastReplyID != "42" || len(stateOut.Resources[0].Checkpoint.Confirmed) != 1 {
 		t.Fatalf("state resources = %+v", stateOut.Resources)
 	}
 

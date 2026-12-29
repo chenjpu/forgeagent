@@ -80,3 +80,4 @@ tests: [path/to/test]
 | [32](032-review-workflow-labels-merge-cleanup.md) | 确定性评审闭环：标签驱动 Issue 设计多轮、PR 修复、守卫合并与收尾（workflow 配置） | active | security |
 | [33](033-project-active-worker-lease.md) | 项目级单 active worker 租约、主备路由与会话归属保护（粘滞路由 Phase 0） | active | architecture |
 | [34](034-context-snapshot-session-rotation.md) | 会话上下文 v1：权威状态快照与确定性会话轮换 | active | architecture |
+| [35](035-context-checkpoint-v2.md) | 会话上下文 v2：结构化 checkpoint 持久化与上下文可观测 API | active | architecture |

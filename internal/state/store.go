@@ -19,6 +19,28 @@ import (
 const maxProcessedDeliveries = 5000
 
 // ResourceState is per-(provider, project, domain, number) state.
+// ResourceCheckpoint is a bounded, structured working-memory snapshot kept
+// per resource (context v2). It is updated deterministically at turn/workflow
+// milestones and injected into fresh/rebuilt prompts; Gitea remains the
+// authoritative source when checkpoint and live state conflict.
+type ResourceCheckpoint struct {
+	Version           int      `json:"version,omitempty"`
+	Goal              string   `json:"goal,omitempty"`
+	Stage             string   `json:"stage,omitempty"`
+	Confirmed         []string `json:"confirmed,omitempty"`
+	OpenQuestions     []string `json:"open_questions,omitempty"`
+	KeyFiles          []string `json:"key_files,omitempty"`
+	Verification      []string `json:"verification,omitempty"`
+	NextSteps         []string `json:"next_steps,omitempty"`
+	Branch            string   `json:"branch,omitempty"`
+	PullRequestURL    string   `json:"pull_request_url,omitempty"`
+	LastReplyID       int64    `json:"last_reply_id,omitempty"`
+	LastReplyExcerpt  string   `json:"last_reply_excerpt,omitempty"`
+	UpdatedAt         string   `json:"updated_at,omitempty"`
+	UpdatedByDelivery string   `json:"updated_by_delivery,omitempty"`
+	Source            string   `json:"source,omitempty"`
+}
+
 type ResourceState struct {
 	SessionID     string `json:"session_id,omitempty"`
 	Title         string `json:"title,omitempty"`
@@ -39,11 +61,12 @@ type ResourceState struct {
 	// Context lifecycle metadata (session context v1). ContextStartedAt and
 	// ContextTurns describe the current OpenCode session generation; rotation
 	// triggers create a fresh session from Gitea authoritative context.
-	ContextStartedAt   string `json:"context_started_at,omitempty"`
-	ContextTurns       int    `json:"context_turns,omitempty"`
-	ContextStage       string `json:"context_stage,omitempty"`
-	ContextRotatedAt   string `json:"context_rotated_at,omitempty"`
-	LastRotationReason string `json:"last_rotation_reason,omitempty"`
+	ContextStartedAt   string              `json:"context_started_at,omitempty"`
+	ContextTurns       int                 `json:"context_turns,omitempty"`
+	ContextStage       string              `json:"context_stage,omitempty"`
+	ContextRotatedAt   string              `json:"context_rotated_at,omitempty"`
+	LastRotationReason string              `json:"last_rotation_reason,omitempty"`
+	Checkpoint         *ResourceCheckpoint `json:"checkpoint,omitempty"`
 	// Branch / PullRequestURL record the last published change for this
 	// resource when publish.enabled is turned on.
 	Branch         string `json:"branch,omitempty"`

@@ -2784,6 +2784,162 @@ func (x *DeleteAgentResponse) GetDeleted() string {
 	return ""
 }
 
+type ResourceCheckpoint struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Version           int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	Goal              string                 `protobuf:"bytes,2,opt,name=goal,proto3" json:"goal,omitempty"`
+	Stage             string                 `protobuf:"bytes,3,opt,name=stage,proto3" json:"stage,omitempty"`
+	Confirmed         []string               `protobuf:"bytes,4,rep,name=confirmed,proto3" json:"confirmed,omitempty"`
+	OpenQuestions     []string               `protobuf:"bytes,5,rep,name=open_questions,json=openQuestions,proto3" json:"open_questions,omitempty"`
+	KeyFiles          []string               `protobuf:"bytes,6,rep,name=key_files,json=keyFiles,proto3" json:"key_files,omitempty"`
+	Verification      []string               `protobuf:"bytes,7,rep,name=verification,proto3" json:"verification,omitempty"`
+	NextSteps         []string               `protobuf:"bytes,8,rep,name=next_steps,json=nextSteps,proto3" json:"next_steps,omitempty"`
+	Branch            string                 `protobuf:"bytes,9,opt,name=branch,proto3" json:"branch,omitempty"`
+	PullRequestUrl    string                 `protobuf:"bytes,10,opt,name=pull_request_url,json=pullRequestUrl,proto3" json:"pull_request_url,omitempty"`
+	LastReplyId       int64                  `protobuf:"varint,11,opt,name=last_reply_id,json=lastReplyId,proto3" json:"last_reply_id,omitempty"`
+	LastReplyExcerpt  string                 `protobuf:"bytes,12,opt,name=last_reply_excerpt,json=lastReplyExcerpt,proto3" json:"last_reply_excerpt,omitempty"`
+	UpdatedAt         string                 `protobuf:"bytes,13,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	UpdatedByDelivery string                 `protobuf:"bytes,14,opt,name=updated_by_delivery,json=updatedByDelivery,proto3" json:"updated_by_delivery,omitempty"`
+	Source            string                 `protobuf:"bytes,15,opt,name=source,proto3" json:"source,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *ResourceCheckpoint) Reset() {
+	*x = ResourceCheckpoint{}
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResourceCheckpoint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResourceCheckpoint) ProtoMessage() {}
+
+func (x *ResourceCheckpoint) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResourceCheckpoint.ProtoReflect.Descriptor instead.
+func (*ResourceCheckpoint) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *ResourceCheckpoint) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ResourceCheckpoint) GetGoal() string {
+	if x != nil {
+		return x.Goal
+	}
+	return ""
+}
+
+func (x *ResourceCheckpoint) GetStage() string {
+	if x != nil {
+		return x.Stage
+	}
+	return ""
+}
+
+func (x *ResourceCheckpoint) GetConfirmed() []string {
+	if x != nil {
+		return x.Confirmed
+	}
+	return nil
+}
+
+func (x *ResourceCheckpoint) GetOpenQuestions() []string {
+	if x != nil {
+		return x.OpenQuestions
+	}
+	return nil
+}
+
+func (x *ResourceCheckpoint) GetKeyFiles() []string {
+	if x != nil {
+		return x.KeyFiles
+	}
+	return nil
+}
+
+func (x *ResourceCheckpoint) GetVerification() []string {
+	if x != nil {
+		return x.Verification
+	}
+	return nil
+}
+
+func (x *ResourceCheckpoint) GetNextSteps() []string {
+	if x != nil {
+		return x.NextSteps
+	}
+	return nil
+}
+
+func (x *ResourceCheckpoint) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *ResourceCheckpoint) GetPullRequestUrl() string {
+	if x != nil {
+		return x.PullRequestUrl
+	}
+	return ""
+}
+
+func (x *ResourceCheckpoint) GetLastReplyId() int64 {
+	if x != nil {
+		return x.LastReplyId
+	}
+	return 0
+}
+
+func (x *ResourceCheckpoint) GetLastReplyExcerpt() string {
+	if x != nil {
+		return x.LastReplyExcerpt
+	}
+	return ""
+}
+
+func (x *ResourceCheckpoint) GetUpdatedAt() string {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return ""
+}
+
+func (x *ResourceCheckpoint) GetUpdatedByDelivery() string {
+	if x != nil {
+		return x.UpdatedByDelivery
+	}
+	return ""
+}
+
+func (x *ResourceCheckpoint) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
 type Resource struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Key            string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
@@ -2802,13 +2958,20 @@ type Resource struct {
 	// server instance that owns session_id; mismatch triggers a fresh rebuild.
 	SessionWorkerId   string `protobuf:"bytes,13,opt,name=session_worker_id,json=sessionWorkerId,proto3" json:"session_worker_id,omitempty"`
 	SessionInstanceId string `protobuf:"bytes,14,opt,name=session_instance_id,json=sessionInstanceId,proto3" json:"session_instance_id,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// context lifecycle metadata and bounded working checkpoint (context v1/v2).
+	ContextStartedAt   string              `protobuf:"bytes,15,opt,name=context_started_at,json=contextStartedAt,proto3" json:"context_started_at,omitempty"`
+	ContextTurns       int32               `protobuf:"varint,16,opt,name=context_turns,json=contextTurns,proto3" json:"context_turns,omitempty"`
+	ContextStage       string              `protobuf:"bytes,17,opt,name=context_stage,json=contextStage,proto3" json:"context_stage,omitempty"`
+	ContextRotatedAt   string              `protobuf:"bytes,18,opt,name=context_rotated_at,json=contextRotatedAt,proto3" json:"context_rotated_at,omitempty"`
+	LastRotationReason string              `protobuf:"bytes,19,opt,name=last_rotation_reason,json=lastRotationReason,proto3" json:"last_rotation_reason,omitempty"`
+	Checkpoint         *ResourceCheckpoint `protobuf:"bytes,20,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Resource) Reset() {
 	*x = Resource{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[42]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2820,7 +2983,7 @@ func (x *Resource) String() string {
 func (*Resource) ProtoMessage() {}
 
 func (x *Resource) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[42]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2833,7 +2996,7 @@ func (x *Resource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Resource.ProtoReflect.Descriptor instead.
 func (*Resource) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{42}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *Resource) GetKey() string {
@@ -2934,6 +3097,48 @@ func (x *Resource) GetSessionInstanceId() string {
 	return ""
 }
 
+func (x *Resource) GetContextStartedAt() string {
+	if x != nil {
+		return x.ContextStartedAt
+	}
+	return ""
+}
+
+func (x *Resource) GetContextTurns() int32 {
+	if x != nil {
+		return x.ContextTurns
+	}
+	return 0
+}
+
+func (x *Resource) GetContextStage() string {
+	if x != nil {
+		return x.ContextStage
+	}
+	return ""
+}
+
+func (x *Resource) GetContextRotatedAt() string {
+	if x != nil {
+		return x.ContextRotatedAt
+	}
+	return ""
+}
+
+func (x *Resource) GetLastRotationReason() string {
+	if x != nil {
+		return x.LastRotationReason
+	}
+	return ""
+}
+
+func (x *Resource) GetCheckpoint() *ResourceCheckpoint {
+	if x != nil {
+		return x.Checkpoint
+	}
+	return nil
+}
+
 type Pending struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
@@ -2952,7 +3157,7 @@ type Pending struct {
 
 func (x *Pending) Reset() {
 	*x = Pending{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[43]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2964,7 +3169,7 @@ func (x *Pending) String() string {
 func (*Pending) ProtoMessage() {}
 
 func (x *Pending) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[43]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2977,7 +3182,7 @@ func (x *Pending) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pending.ProtoReflect.Descriptor instead.
 func (*Pending) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{43}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *Pending) GetKey() string {
@@ -3058,7 +3263,7 @@ type GetStateRequest struct {
 
 func (x *GetStateRequest) Reset() {
 	*x = GetStateRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[44]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3070,7 +3275,7 @@ func (x *GetStateRequest) String() string {
 func (*GetStateRequest) ProtoMessage() {}
 
 func (x *GetStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[44]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3083,7 +3288,7 @@ func (x *GetStateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStateRequest.ProtoReflect.Descriptor instead.
 func (*GetStateRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{44}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{45}
 }
 
 type GetStateResponse struct {
@@ -3096,7 +3301,7 @@ type GetStateResponse struct {
 
 func (x *GetStateResponse) Reset() {
 	*x = GetStateResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[45]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3108,7 +3313,7 @@ func (x *GetStateResponse) String() string {
 func (*GetStateResponse) ProtoMessage() {}
 
 func (x *GetStateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[45]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3121,7 +3326,7 @@ func (x *GetStateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStateResponse.ProtoReflect.Descriptor instead.
 func (*GetStateResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{45}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *GetStateResponse) GetResources() []*Resource {
@@ -3150,7 +3355,7 @@ type ResetSessionRequest struct {
 
 func (x *ResetSessionRequest) Reset() {
 	*x = ResetSessionRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[46]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3162,7 +3367,7 @@ func (x *ResetSessionRequest) String() string {
 func (*ResetSessionRequest) ProtoMessage() {}
 
 func (x *ResetSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[46]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3175,7 +3380,7 @@ func (x *ResetSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetSessionRequest.ProtoReflect.Descriptor instead.
 func (*ResetSessionRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{46}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ResetSessionRequest) GetKey() string {
@@ -3216,7 +3421,7 @@ type ResetSessionResponse struct {
 
 func (x *ResetSessionResponse) Reset() {
 	*x = ResetSessionResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[47]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3228,7 +3433,7 @@ func (x *ResetSessionResponse) String() string {
 func (*ResetSessionResponse) ProtoMessage() {}
 
 func (x *ResetSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[47]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3241,7 +3446,7 @@ func (x *ResetSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetSessionResponse.ProtoReflect.Descriptor instead.
 func (*ResetSessionResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{47}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ResetSessionResponse) GetStatus() string {
@@ -3276,7 +3481,7 @@ type Reply struct {
 
 func (x *Reply) Reset() {
 	*x = Reply{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[48]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3288,7 +3493,7 @@ func (x *Reply) String() string {
 func (*Reply) ProtoMessage() {}
 
 func (x *Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[48]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3301,7 +3506,7 @@ func (x *Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Reply.ProtoReflect.Descriptor instead.
 func (*Reply) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{48}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *Reply) GetTime() string {
@@ -3383,7 +3588,7 @@ type ListRepliesRequest struct {
 
 func (x *ListRepliesRequest) Reset() {
 	*x = ListRepliesRequest{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[49]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3395,7 +3600,7 @@ func (x *ListRepliesRequest) String() string {
 func (*ListRepliesRequest) ProtoMessage() {}
 
 func (x *ListRepliesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[49]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3408,7 +3613,7 @@ func (x *ListRepliesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRepliesRequest.ProtoReflect.Descriptor instead.
 func (*ListRepliesRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{49}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *ListRepliesRequest) GetLimit() int32 {
@@ -3427,7 +3632,7 @@ type ListRepliesResponse struct {
 
 func (x *ListRepliesResponse) Reset() {
 	*x = ListRepliesResponse{}
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[50]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3439,7 +3644,7 @@ func (x *ListRepliesResponse) String() string {
 func (*ListRepliesResponse) ProtoMessage() {}
 
 func (x *ListRepliesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_runtime_proto_msgTypes[50]
+	mi := &file_forgeagent_v1_runtime_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3452,7 +3657,7 @@ func (x *ListRepliesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRepliesResponse.ProtoReflect.Descriptor instead.
 func (*ListRepliesResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{50}
+	return file_forgeagent_v1_runtime_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *ListRepliesResponse) GetReplies() []*Reply {
@@ -3697,7 +3902,26 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\x12DeleteAgentRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\"/\n" +
 	"\x13DeleteAgentResponse\x12\x18\n" +
-	"\adeleted\x18\x01 \x01(\tR\adeleted\"\xbf\x03\n" +
+	"\adeleted\x18\x01 \x01(\tR\adeleted\"\xf8\x03\n" +
+	"\x12ResourceCheckpoint\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\x05R\aversion\x12\x12\n" +
+	"\x04goal\x18\x02 \x01(\tR\x04goal\x12\x14\n" +
+	"\x05stage\x18\x03 \x01(\tR\x05stage\x12\x1c\n" +
+	"\tconfirmed\x18\x04 \x03(\tR\tconfirmed\x12%\n" +
+	"\x0eopen_questions\x18\x05 \x03(\tR\ropenQuestions\x12\x1b\n" +
+	"\tkey_files\x18\x06 \x03(\tR\bkeyFiles\x12\"\n" +
+	"\fverification\x18\a \x03(\tR\fverification\x12\x1d\n" +
+	"\n" +
+	"next_steps\x18\b \x03(\tR\tnextSteps\x12\x16\n" +
+	"\x06branch\x18\t \x01(\tR\x06branch\x12(\n" +
+	"\x10pull_request_url\x18\n" +
+	" \x01(\tR\x0epullRequestUrl\x12\"\n" +
+	"\rlast_reply_id\x18\v \x01(\x03R\vlastReplyId\x12,\n" +
+	"\x12last_reply_excerpt\x18\f \x01(\tR\x10lastReplyExcerpt\x12\x1d\n" +
+	"\n" +
+	"updated_at\x18\r \x01(\tR\tupdatedAt\x12.\n" +
+	"\x13updated_by_delivery\x18\x0e \x01(\tR\x11updatedByDelivery\x12\x16\n" +
+	"\x06source\x18\x0f \x01(\tR\x06source\"\xda\x05\n" +
 	"\bResource\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x16\n" +
@@ -3718,7 +3942,15 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\x06branch\x18\v \x01(\tR\x06branch\x12(\n" +
 	"\x10pull_request_url\x18\f \x01(\tR\x0epullRequestUrl\x12*\n" +
 	"\x11session_worker_id\x18\r \x01(\tR\x0fsessionWorkerId\x12.\n" +
-	"\x13session_instance_id\x18\x0e \x01(\tR\x11sessionInstanceId\"\xf6\x01\n" +
+	"\x13session_instance_id\x18\x0e \x01(\tR\x11sessionInstanceId\x12,\n" +
+	"\x12context_started_at\x18\x0f \x01(\tR\x10contextStartedAt\x12#\n" +
+	"\rcontext_turns\x18\x10 \x01(\x05R\fcontextTurns\x12#\n" +
+	"\rcontext_stage\x18\x11 \x01(\tR\fcontextStage\x12,\n" +
+	"\x12context_rotated_at\x18\x12 \x01(\tR\x10contextRotatedAt\x120\n" +
+	"\x14last_rotation_reason\x18\x13 \x01(\tR\x12lastRotationReason\x12A\n" +
+	"\n" +
+	"checkpoint\x18\x14 \x01(\v2!.forgeagent.v1.ResourceCheckpointR\n" +
+	"checkpoint\"\xf6\x01\n" +
 	"\aPending\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x16\n" +
@@ -3798,7 +4030,7 @@ func file_forgeagent_v1_runtime_proto_rawDescGZIP() []byte {
 	return file_forgeagent_v1_runtime_proto_rawDescData
 }
 
-var file_forgeagent_v1_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 52)
+var file_forgeagent_v1_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 53)
 var file_forgeagent_v1_runtime_proto_goTypes = []any{
 	(*SessionSummary)(nil),                    // 0: forgeagent.v1.SessionSummary
 	(*PendingSummary)(nil),                    // 1: forgeagent.v1.PendingSummary
@@ -3842,16 +4074,17 @@ var file_forgeagent_v1_runtime_proto_goTypes = []any{
 	(*SetAgentDisabledResponse)(nil),          // 39: forgeagent.v1.SetAgentDisabledResponse
 	(*DeleteAgentRequest)(nil),                // 40: forgeagent.v1.DeleteAgentRequest
 	(*DeleteAgentResponse)(nil),               // 41: forgeagent.v1.DeleteAgentResponse
-	(*Resource)(nil),                          // 42: forgeagent.v1.Resource
-	(*Pending)(nil),                           // 43: forgeagent.v1.Pending
-	(*GetStateRequest)(nil),                   // 44: forgeagent.v1.GetStateRequest
-	(*GetStateResponse)(nil),                  // 45: forgeagent.v1.GetStateResponse
-	(*ResetSessionRequest)(nil),               // 46: forgeagent.v1.ResetSessionRequest
-	(*ResetSessionResponse)(nil),              // 47: forgeagent.v1.ResetSessionResponse
-	(*Reply)(nil),                             // 48: forgeagent.v1.Reply
-	(*ListRepliesRequest)(nil),                // 49: forgeagent.v1.ListRepliesRequest
-	(*ListRepliesResponse)(nil),               // 50: forgeagent.v1.ListRepliesResponse
-	nil,                                       // 51: forgeagent.v1.ListWorkersResponse.SettingsEntry
+	(*ResourceCheckpoint)(nil),                // 42: forgeagent.v1.ResourceCheckpoint
+	(*Resource)(nil),                          // 43: forgeagent.v1.Resource
+	(*Pending)(nil),                           // 44: forgeagent.v1.Pending
+	(*GetStateRequest)(nil),                   // 45: forgeagent.v1.GetStateRequest
+	(*GetStateResponse)(nil),                  // 46: forgeagent.v1.GetStateResponse
+	(*ResetSessionRequest)(nil),               // 47: forgeagent.v1.ResetSessionRequest
+	(*ResetSessionResponse)(nil),              // 48: forgeagent.v1.ResetSessionResponse
+	(*Reply)(nil),                             // 49: forgeagent.v1.Reply
+	(*ListRepliesRequest)(nil),                // 50: forgeagent.v1.ListRepliesRequest
+	(*ListRepliesResponse)(nil),               // 51: forgeagent.v1.ListRepliesResponse
+	nil,                                       // 52: forgeagent.v1.ListWorkersResponse.SettingsEntry
 }
 var file_forgeagent_v1_runtime_proto_depIdxs = []int32{
 	0,  // 0: forgeagent.v1.WorkerSummary.sessions:type_name -> forgeagent.v1.SessionSummary
@@ -3861,7 +4094,7 @@ var file_forgeagent_v1_runtime_proto_depIdxs = []int32{
 	6,  // 4: forgeagent.v1.WorkerSettings.guardrails:type_name -> forgeagent.v1.Guardrails
 	6,  // 5: forgeagent.v1.AgentSettings.guardrails:type_name -> forgeagent.v1.Guardrails
 	4,  // 6: forgeagent.v1.ListWorkersResponse.workers:type_name -> forgeagent.v1.Worker
-	51, // 7: forgeagent.v1.ListWorkersResponse.settings:type_name -> forgeagent.v1.ListWorkersResponse.SettingsEntry
+	52, // 7: forgeagent.v1.ListWorkersResponse.settings:type_name -> forgeagent.v1.ListWorkersResponse.SettingsEntry
 	5,  // 8: forgeagent.v1.ListWorkersResponse.project_leases:type_name -> forgeagent.v1.ProjectLease
 	7,  // 9: forgeagent.v1.UpdateWorkerSettingsRequest.settings:type_name -> forgeagent.v1.WorkerSettings
 	7,  // 10: forgeagent.v1.UpdateWorkerSettingsResponse.settings:type_name -> forgeagent.v1.WorkerSettings
@@ -3874,53 +4107,54 @@ var file_forgeagent_v1_runtime_proto_depIdxs = []int32{
 	29, // 17: forgeagent.v1.UpdateAgentResponse.agent:type_name -> forgeagent.v1.Agent
 	29, // 18: forgeagent.v1.RotateAgentTokenResponse.agent:type_name -> forgeagent.v1.Agent
 	29, // 19: forgeagent.v1.SetAgentDisabledResponse.agent:type_name -> forgeagent.v1.Agent
-	42, // 20: forgeagent.v1.GetStateResponse.resources:type_name -> forgeagent.v1.Resource
-	43, // 21: forgeagent.v1.GetStateResponse.pending:type_name -> forgeagent.v1.Pending
-	48, // 22: forgeagent.v1.ListRepliesResponse.replies:type_name -> forgeagent.v1.Reply
-	7,  // 23: forgeagent.v1.ListWorkersResponse.SettingsEntry.value:type_name -> forgeagent.v1.WorkerSettings
-	9,  // 24: forgeagent.v1.WorkerService.ListWorkers:input_type -> forgeagent.v1.ListWorkersRequest
-	13, // 25: forgeagent.v1.WorkerService.DeleteWorker:input_type -> forgeagent.v1.DeleteWorkerRequest
-	15, // 26: forgeagent.v1.WorkerService.UpdateWorkerSettings:input_type -> forgeagent.v1.UpdateWorkerSettingsRequest
-	17, // 27: forgeagent.v1.WorkerService.Bootstrap:input_type -> forgeagent.v1.BootstrapRequest
-	19, // 28: forgeagent.v1.WorkerService.ReportUsage:input_type -> forgeagent.v1.ReportUsageRequest
-	21, // 29: forgeagent.v1.WorkerService.AdmitProjectGuard:input_type -> forgeagent.v1.AdmitProjectGuardRequest
-	23, // 30: forgeagent.v1.WorkerService.ReleaseProjectGuard:input_type -> forgeagent.v1.ReleaseProjectGuardRequest
-	25, // 31: forgeagent.v1.WorkerService.RecordProjectGuardSuccess:input_type -> forgeagent.v1.RecordProjectGuardSuccessRequest
-	27, // 32: forgeagent.v1.WorkerService.RecordProjectGuardFailure:input_type -> forgeagent.v1.RecordProjectGuardFailureRequest
-	11, // 33: forgeagent.v1.WorkerService.ReleaseProjectLease:input_type -> forgeagent.v1.ReleaseProjectLeaseRequest
-	30, // 34: forgeagent.v1.AgentService.ListAgents:input_type -> forgeagent.v1.ListAgentsRequest
-	32, // 35: forgeagent.v1.AgentService.CreateAgent:input_type -> forgeagent.v1.CreateAgentRequest
-	34, // 36: forgeagent.v1.AgentService.UpdateAgent:input_type -> forgeagent.v1.UpdateAgentRequest
-	36, // 37: forgeagent.v1.AgentService.RotateAgentToken:input_type -> forgeagent.v1.RotateAgentTokenRequest
-	38, // 38: forgeagent.v1.AgentService.SetAgentDisabled:input_type -> forgeagent.v1.SetAgentDisabledRequest
-	40, // 39: forgeagent.v1.AgentService.DeleteAgent:input_type -> forgeagent.v1.DeleteAgentRequest
-	44, // 40: forgeagent.v1.StateService.GetState:input_type -> forgeagent.v1.GetStateRequest
-	46, // 41: forgeagent.v1.StateService.ResetSession:input_type -> forgeagent.v1.ResetSessionRequest
-	49, // 42: forgeagent.v1.ReplyService.ListReplies:input_type -> forgeagent.v1.ListRepliesRequest
-	10, // 43: forgeagent.v1.WorkerService.ListWorkers:output_type -> forgeagent.v1.ListWorkersResponse
-	14, // 44: forgeagent.v1.WorkerService.DeleteWorker:output_type -> forgeagent.v1.DeleteWorkerResponse
-	16, // 45: forgeagent.v1.WorkerService.UpdateWorkerSettings:output_type -> forgeagent.v1.UpdateWorkerSettingsResponse
-	18, // 46: forgeagent.v1.WorkerService.Bootstrap:output_type -> forgeagent.v1.BootstrapResponse
-	20, // 47: forgeagent.v1.WorkerService.ReportUsage:output_type -> forgeagent.v1.ReportUsageResponse
-	22, // 48: forgeagent.v1.WorkerService.AdmitProjectGuard:output_type -> forgeagent.v1.AdmitProjectGuardResponse
-	24, // 49: forgeagent.v1.WorkerService.ReleaseProjectGuard:output_type -> forgeagent.v1.ReleaseProjectGuardResponse
-	26, // 50: forgeagent.v1.WorkerService.RecordProjectGuardSuccess:output_type -> forgeagent.v1.RecordProjectGuardSuccessResponse
-	28, // 51: forgeagent.v1.WorkerService.RecordProjectGuardFailure:output_type -> forgeagent.v1.RecordProjectGuardFailureResponse
-	12, // 52: forgeagent.v1.WorkerService.ReleaseProjectLease:output_type -> forgeagent.v1.ReleaseProjectLeaseResponse
-	31, // 53: forgeagent.v1.AgentService.ListAgents:output_type -> forgeagent.v1.ListAgentsResponse
-	33, // 54: forgeagent.v1.AgentService.CreateAgent:output_type -> forgeagent.v1.CreateAgentResponse
-	35, // 55: forgeagent.v1.AgentService.UpdateAgent:output_type -> forgeagent.v1.UpdateAgentResponse
-	37, // 56: forgeagent.v1.AgentService.RotateAgentToken:output_type -> forgeagent.v1.RotateAgentTokenResponse
-	39, // 57: forgeagent.v1.AgentService.SetAgentDisabled:output_type -> forgeagent.v1.SetAgentDisabledResponse
-	41, // 58: forgeagent.v1.AgentService.DeleteAgent:output_type -> forgeagent.v1.DeleteAgentResponse
-	45, // 59: forgeagent.v1.StateService.GetState:output_type -> forgeagent.v1.GetStateResponse
-	47, // 60: forgeagent.v1.StateService.ResetSession:output_type -> forgeagent.v1.ResetSessionResponse
-	50, // 61: forgeagent.v1.ReplyService.ListReplies:output_type -> forgeagent.v1.ListRepliesResponse
-	43, // [43:62] is the sub-list for method output_type
-	24, // [24:43] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	42, // 20: forgeagent.v1.Resource.checkpoint:type_name -> forgeagent.v1.ResourceCheckpoint
+	43, // 21: forgeagent.v1.GetStateResponse.resources:type_name -> forgeagent.v1.Resource
+	44, // 22: forgeagent.v1.GetStateResponse.pending:type_name -> forgeagent.v1.Pending
+	49, // 23: forgeagent.v1.ListRepliesResponse.replies:type_name -> forgeagent.v1.Reply
+	7,  // 24: forgeagent.v1.ListWorkersResponse.SettingsEntry.value:type_name -> forgeagent.v1.WorkerSettings
+	9,  // 25: forgeagent.v1.WorkerService.ListWorkers:input_type -> forgeagent.v1.ListWorkersRequest
+	13, // 26: forgeagent.v1.WorkerService.DeleteWorker:input_type -> forgeagent.v1.DeleteWorkerRequest
+	15, // 27: forgeagent.v1.WorkerService.UpdateWorkerSettings:input_type -> forgeagent.v1.UpdateWorkerSettingsRequest
+	17, // 28: forgeagent.v1.WorkerService.Bootstrap:input_type -> forgeagent.v1.BootstrapRequest
+	19, // 29: forgeagent.v1.WorkerService.ReportUsage:input_type -> forgeagent.v1.ReportUsageRequest
+	21, // 30: forgeagent.v1.WorkerService.AdmitProjectGuard:input_type -> forgeagent.v1.AdmitProjectGuardRequest
+	23, // 31: forgeagent.v1.WorkerService.ReleaseProjectGuard:input_type -> forgeagent.v1.ReleaseProjectGuardRequest
+	25, // 32: forgeagent.v1.WorkerService.RecordProjectGuardSuccess:input_type -> forgeagent.v1.RecordProjectGuardSuccessRequest
+	27, // 33: forgeagent.v1.WorkerService.RecordProjectGuardFailure:input_type -> forgeagent.v1.RecordProjectGuardFailureRequest
+	11, // 34: forgeagent.v1.WorkerService.ReleaseProjectLease:input_type -> forgeagent.v1.ReleaseProjectLeaseRequest
+	30, // 35: forgeagent.v1.AgentService.ListAgents:input_type -> forgeagent.v1.ListAgentsRequest
+	32, // 36: forgeagent.v1.AgentService.CreateAgent:input_type -> forgeagent.v1.CreateAgentRequest
+	34, // 37: forgeagent.v1.AgentService.UpdateAgent:input_type -> forgeagent.v1.UpdateAgentRequest
+	36, // 38: forgeagent.v1.AgentService.RotateAgentToken:input_type -> forgeagent.v1.RotateAgentTokenRequest
+	38, // 39: forgeagent.v1.AgentService.SetAgentDisabled:input_type -> forgeagent.v1.SetAgentDisabledRequest
+	40, // 40: forgeagent.v1.AgentService.DeleteAgent:input_type -> forgeagent.v1.DeleteAgentRequest
+	45, // 41: forgeagent.v1.StateService.GetState:input_type -> forgeagent.v1.GetStateRequest
+	47, // 42: forgeagent.v1.StateService.ResetSession:input_type -> forgeagent.v1.ResetSessionRequest
+	50, // 43: forgeagent.v1.ReplyService.ListReplies:input_type -> forgeagent.v1.ListRepliesRequest
+	10, // 44: forgeagent.v1.WorkerService.ListWorkers:output_type -> forgeagent.v1.ListWorkersResponse
+	14, // 45: forgeagent.v1.WorkerService.DeleteWorker:output_type -> forgeagent.v1.DeleteWorkerResponse
+	16, // 46: forgeagent.v1.WorkerService.UpdateWorkerSettings:output_type -> forgeagent.v1.UpdateWorkerSettingsResponse
+	18, // 47: forgeagent.v1.WorkerService.Bootstrap:output_type -> forgeagent.v1.BootstrapResponse
+	20, // 48: forgeagent.v1.WorkerService.ReportUsage:output_type -> forgeagent.v1.ReportUsageResponse
+	22, // 49: forgeagent.v1.WorkerService.AdmitProjectGuard:output_type -> forgeagent.v1.AdmitProjectGuardResponse
+	24, // 50: forgeagent.v1.WorkerService.ReleaseProjectGuard:output_type -> forgeagent.v1.ReleaseProjectGuardResponse
+	26, // 51: forgeagent.v1.WorkerService.RecordProjectGuardSuccess:output_type -> forgeagent.v1.RecordProjectGuardSuccessResponse
+	28, // 52: forgeagent.v1.WorkerService.RecordProjectGuardFailure:output_type -> forgeagent.v1.RecordProjectGuardFailureResponse
+	12, // 53: forgeagent.v1.WorkerService.ReleaseProjectLease:output_type -> forgeagent.v1.ReleaseProjectLeaseResponse
+	31, // 54: forgeagent.v1.AgentService.ListAgents:output_type -> forgeagent.v1.ListAgentsResponse
+	33, // 55: forgeagent.v1.AgentService.CreateAgent:output_type -> forgeagent.v1.CreateAgentResponse
+	35, // 56: forgeagent.v1.AgentService.UpdateAgent:output_type -> forgeagent.v1.UpdateAgentResponse
+	37, // 57: forgeagent.v1.AgentService.RotateAgentToken:output_type -> forgeagent.v1.RotateAgentTokenResponse
+	39, // 58: forgeagent.v1.AgentService.SetAgentDisabled:output_type -> forgeagent.v1.SetAgentDisabledResponse
+	41, // 59: forgeagent.v1.AgentService.DeleteAgent:output_type -> forgeagent.v1.DeleteAgentResponse
+	46, // 60: forgeagent.v1.StateService.GetState:output_type -> forgeagent.v1.GetStateResponse
+	48, // 61: forgeagent.v1.StateService.ResetSession:output_type -> forgeagent.v1.ResetSessionResponse
+	51, // 62: forgeagent.v1.ReplyService.ListReplies:output_type -> forgeagent.v1.ListRepliesResponse
+	44, // [44:63] is the sub-list for method output_type
+	25, // [25:44] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_forgeagent_v1_runtime_proto_init() }
@@ -3935,7 +4169,7 @@ func file_forgeagent_v1_runtime_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_forgeagent_v1_runtime_proto_rawDesc), len(file_forgeagent_v1_runtime_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   52,
+			NumMessages:   53,
 			NumExtensions: 0,
 			NumServices:   4,
 		},
