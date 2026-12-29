@@ -61,6 +61,11 @@ const resources = {
         openMenu: "打开导航菜单",
         skipToContent: "跳到主要内容",
       },
+      about: {
+        version: "版本",
+        star: "Star",
+        starHint: "在 GitHub 上 Star 支持 ForgeAgent",
+      },
       roles: {
         owner: "所有者",
         admin: "管理员",

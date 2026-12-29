@@ -104,6 +104,32 @@ body {
   border-inline-end: 1px solid #f0f0f0;
 }
 
+.app-sider-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 64px);
+}
+
+.app-sider-inner-drawer {
+  min-height: calc(100vh - 64px);
+}
+
+.app-sider-about {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding: 12px 16px 16px;
+  border-top: 1px solid #f0f0f0;
+}
+
+.app-sider-repo {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .app-content {
   min-width: 0;
   padding: 20px 24px 40px;
