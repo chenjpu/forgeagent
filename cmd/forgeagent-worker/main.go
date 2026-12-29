@@ -22,11 +22,41 @@ import (
 
 func main() {
 	configPath := flag.String("config", "config/worker.json", "path to the worker JSON config")
+	offline := flag.Bool("offline", false, "mark this worker offline on relay and exit")
 	flag.Parse()
-	if err := run(*configPath); err != nil {
+	var err error
+	if *offline {
+		err = runOffline(*configPath)
+	} else {
+		err = run(*configPath)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "forgeagent-worker:", err)
 		os.Exit(1)
 	}
+}
+
+// runOffline performs a best-effort immediate offline notification without
+// starting NATS/KV or processing tasks. It is used by `task stop` on platforms
+// that force-kill the worker process.
+func runOffline(configPath string) error {
+	cfg, err := worker.LoadConfig(configPath)
+	if err != nil {
+		return err
+	}
+	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
+	if cfg.IsRegistrationMode() && strings.TrimSpace(cfg.RelayURL) == "" {
+		bootCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		info, err := worker.Bootstrap(bootCtx, cfg.ControlURL, cfg.WorkerID, cfg.WorkerTokenValue(), nil)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("worker bootstrap for offline notify: %w", err)
+		}
+		if err := cfg.ApplyBootstrap(info); err != nil {
+			return fmt.Errorf("apply bootstrap settings for offline notify: %w", err)
+		}
+	}
+	return worker.NotifyOffline(cfg, logger.Printf)
 }
 
 func run(configPath string) error {
@@ -66,7 +96,9 @@ func run(configPath string) error {
 		}
 		if observeOnly {
 			logger.Printf("worker: entering observe-only mode: version incompatible; heartbeat only, no NATS connection, subscriptions, project leases or task processing")
-			return worker.RunObserveOnly(ctx, cfg, logger.Printf)
+			runErr := worker.RunObserveOnly(ctx, cfg, logger.Printf)
+			_ = worker.NotifyOffline(cfg, logger.Printf)
+			return runErr
 		}
 		guardRemote = info.GuardrailsBackend == worker.GuardrailsBackendDatabase
 		logger.Printf("worker: bootstrap control=%s nats_url=%s kv_prefix=%s relay_url=%s guardrails_backend=%s",
@@ -151,5 +183,7 @@ func run(configPath string) error {
 			logger.Printf("worker: watch platform config failed: %v", err)
 		}
 	}
-	return sup.Run(ctx)
+	runErr := sup.Run(ctx)
+	_ = worker.NotifyOffline(cfg, logger.Printf)
+	return runErr
 }

@@ -327,6 +327,54 @@ func TestWorkerHeartbeatVersionCompatibility(t *testing.T) {
 	}
 }
 
+func TestWorkerOfflineMarksImmediatelyAndHeartbeatRestores(t *testing.T) {
+	const token = "offline-token"
+	s := newTestServer(t, &fakePublisher{})
+	s.coord.(*memoryCoord).putAgent(state.AgentRecord{WorkerID: "worker-a", TokenHash: auth.HashSessionToken(token)})
+	fixed := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return fixed }
+
+	post := func(path, body, tok string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		if tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		rr := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rr, req)
+		return rr
+	}
+	heartbeatBody := `{"worker_id":"worker-a","hostname":"host","version":"` + version.Version + `","interval_seconds":5}`
+	if rr := post("/api/workers/heartbeat", heartbeatBody, token); rr.Code != http.StatusOK {
+		t.Fatalf("heartbeat = %d %s", rr.Code, rr.Body.String())
+	}
+	list, _ := s.coord.ListWorkers(fixed)
+	if len(list) != 1 || !list[0].Online {
+		t.Fatalf("workers before offline = %+v", list)
+	}
+	if rr := post("/api/workers/offline", `{"worker_id":"worker-a"}`, "wrong-token"); rr.Code != http.StatusUnauthorized {
+		t.Fatalf("offline wrong token = %d, want 401", rr.Code)
+	}
+	if rr := post("/api/workers/offline", `{"worker_id":"worker-b"}`, token); rr.Code != http.StatusForbidden {
+		t.Fatalf("offline mismatched worker = %d, want 403", rr.Code)
+	}
+	if rr := post("/api/workers/offline", `{"worker_id":"worker-a"}`, token); rr.Code != http.StatusOK {
+		t.Fatalf("offline = %d %s", rr.Code, rr.Body.String())
+	}
+	list, _ = s.coord.ListWorkers(fixed)
+	if len(list) != 1 || list[0].Online || !list[0].Offline || list[0].Available {
+		t.Fatalf("workers after offline = %+v", list)
+	}
+	// The next heartbeat from a still-running process makes it online again.
+	if rr := post("/api/workers/heartbeat", heartbeatBody, token); rr.Code != http.StatusOK {
+		t.Fatalf("heartbeat restore = %d %s", rr.Code, rr.Body.String())
+	}
+	list, _ = s.coord.ListWorkers(fixed)
+	if len(list) != 1 || !list[0].Online || list[0].Offline {
+		t.Fatalf("workers after restored heartbeat = %+v", list)
+	}
+}
+
 func TestWorkerHeartbeatAndStatus(t *testing.T) {
 	s := newTestServer(t, &fakePublisher{})
 	s.coord.(*memoryCoord).putAgent(state.AgentRecord{

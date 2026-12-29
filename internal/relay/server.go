@@ -163,6 +163,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /hooks/{project}", s.handleHook)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("POST /api/workers/heartbeat", s.handleHeartbeat)
+	mux.HandleFunc("POST /api/workers/offline", s.handleWorkerOffline)
 	mux.HandleFunc("GET /api/workers", s.handleWorkers)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 	return mux
@@ -385,6 +386,59 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		"min_worker_version":    compat.MinWorkerVersion,
 		"observe_only":          hb.ObserveOnly,
 	})
+}
+
+// handleWorkerOffline marks a worker offline immediately on graceful shutdown.
+// It uses the same bearer-token/worker_id binding as heartbeat.
+func (s *Server) handleWorkerOffline(w http.ResponseWriter, r *http.Request) {
+	token := auth.BearerToken(r.Header.Get("Authorization"))
+	if token == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "worker token required"})
+		return
+	}
+	agent, found, err := s.coord.GetAgentByTokenHash(auth.HashSessionToken(token))
+	if err != nil {
+		s.logf("relay: lookup worker token failed: %v", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "failed to verify worker token"})
+		return
+	}
+	if !found {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid worker token"})
+		return
+	}
+	if agent.Disabled {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "worker token is disabled"})
+		return
+	}
+	var req struct {
+		WorkerID string `json:"worker_id"`
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read body"})
+		return
+	}
+	if len(body) > 0 {
+		if err := json.Unmarshal(body, &req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+			return
+		}
+	}
+	workerID := strings.TrimSpace(req.WorkerID)
+	if workerID == "" || len(workerID) > 128 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "worker_id is required"})
+		return
+	}
+	if workerID != agent.WorkerID {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "worker_id does not match token"})
+		return
+	}
+	if err := s.coord.MarkWorkerOffline(workerID); err != nil {
+		s.logf("relay: mark worker offline worker_id=%s failed: %v", workerID, err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "failed to mark worker offline"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "worker_id": workerID, "status": "offline"})
 }
 
 func (s *Server) handleWorkers(w http.ResponseWriter, _ *http.Request) {

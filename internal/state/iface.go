@@ -64,6 +64,10 @@ type WorkerHeartbeat struct {
 	// degraded mode: it keeps sending heartbeats but does not connect NATS,
 	// subscribe events, hold project leases or process tasks.
 	ObserveOnly bool `json:"observe_only,omitempty"`
+	// Offline is set on graceful shutdown via POST /api/workers/offline so the
+	// console shows offline immediately instead of waiting for heartbeat TTL.
+	// A subsequent heartbeat overwrites it back to false.
+	Offline bool `json:"offline,omitempty"`
 }
 
 // SessionSummary is a compact view of a per-resource OpenCode session.

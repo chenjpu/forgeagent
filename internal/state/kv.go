@@ -531,7 +531,7 @@ func (s *KVStore) ListWorkers(now time.Time) ([]WorkerStatus, error) {
 			ttl = 60 * time.Second
 		}
 		last, err := time.Parse(time.RFC3339, rec.LastSeen)
-		online := err == nil && now.Sub(last) <= ttl
+		online := err == nil && now.Sub(last) <= ttl && !rec.Heartbeat.Offline
 		compatible := rec.Heartbeat.VersionStatus != version.StatusUnsupported
 		// A legacy unsupported heartbeat is rejected and not online; an
 		// observe-only incompatible worker keeps heartbeating and is online but
@@ -550,6 +550,36 @@ func (s *KVStore) ListWorkers(now time.Time) ([]WorkerStatus, error) {
 		})
 	}
 	return out, nil
+}
+
+// MarkWorkerOffline marks an existing worker snapshot offline immediately
+// while preserving its last heartbeat/version fields for display.
+func (s *KVStore) MarkWorkerOffline(workerID string) error {
+	workerID = strings.TrimSpace(workerID)
+	if workerID == "" {
+		return errors.New("worker id is required")
+	}
+	key := workerKVKey(workerID)
+	entry, err := s.workers.Get(key)
+	if errors.Is(err, nats.ErrKeyNotFound) || errors.Is(err, nats.ErrKeyDeleted) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("kv get worker %s: %w", workerID, err)
+	}
+	var rec WorkerRecord
+	if err := json.Unmarshal(entry.Value(), &rec); err != nil {
+		return fmt.Errorf("decode worker %s: %w", workerID, err)
+	}
+	rec.Heartbeat.Offline = true
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	if _, err := s.workers.Update(key, data, entry.Revision()); err != nil && !isCASConflict(err) {
+		return fmt.Errorf("kv mark worker offline %s: %w", workerID, err)
+	}
+	return nil
 }
 
 // DeleteWorker removes a worker snapshot from KV.

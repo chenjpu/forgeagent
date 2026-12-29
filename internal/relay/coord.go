@@ -21,6 +21,7 @@ type (
 // implementation is *state.KVStore (JetStream KV); tests use memoryCoord.
 type Coord interface {
 	UpsertWorker(hb state.WorkerHeartbeat, remote string, ttl time.Duration, now time.Time) error
+	MarkWorkerOffline(workerID string) error
 	ListWorkers(now time.Time) ([]state.WorkerStatus, error)
 	AddEvent(ev state.HookEvent) error
 	ListEvents(limit int) ([]state.HookEvent, error)
@@ -81,12 +82,21 @@ func (m *memoryCoord) UpsertWorker(hb state.WorkerHeartbeat, remote string, ttl 
 	return nil
 }
 
+func (m *memoryCoord) MarkWorkerOffline(workerID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if rec := m.workers[workerID]; rec != nil {
+		rec.hb.Offline = true
+	}
+	return nil
+}
+
 func (m *memoryCoord) ListWorkers(now time.Time) ([]state.WorkerStatus, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make([]state.WorkerStatus, 0, len(m.workers))
 	for _, rec := range m.workers {
-		online := now.Sub(rec.lastSeen) <= rec.ttl
+		online := now.Sub(rec.lastSeen) <= rec.ttl && !rec.hb.Offline
 		compatible := rec.hb.VersionStatus != version.StatusUnsupported
 		if !compatible && !rec.hb.ObserveOnly {
 			online = false
