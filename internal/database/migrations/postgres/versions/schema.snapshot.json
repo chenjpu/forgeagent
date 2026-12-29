@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dialect": "postgres",
-  "latest": "0007_delivery_history",
+  "latest": "0008_cleanup_non_accepted_delivery_history",
   "tables": [
     {
       "name": "agent_configs",

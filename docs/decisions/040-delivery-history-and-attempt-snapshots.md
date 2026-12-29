@@ -29,3 +29,7 @@ tests: [internal/database/delivery_history_test.go, internal/control/delivery_hi
 - **每次重放在历史列表新增一条投递记录**：破坏“投递”身份定义，同一原始 webhook 出现多条根记录；只允许在根下追加 attempt 快照。
 - **单行 JSON 数组保存 attempts**：无法索引/分页/并发更新，且数组无限增长。
 - **把所有评论正文/模型输出也存入历史**：违反决策 2/3 的元数据边界与 Gitea 权威数据源原则；历史快照只保留处理事实，不保留内容全文。
+
+## 补充（忽略事件边界）
+
+投递历史只记录 `status=accepted`（真正进入事件流的投递）；relay 直接 `ignored / duplicate / rejected / invalid`（机器人评论、不支持事件、项目暂停、重复 webhook、验签失败等）不进入长期历史，只保留在短 TTL KV `events` 审计与日志中，默认不显示在投递历史页；它们没有可重放资源，长期保存只会制造噪声。migration `0008_cleanup_non_accepted_delivery_history` 清理早期投影产生的非 accepted 历史行。

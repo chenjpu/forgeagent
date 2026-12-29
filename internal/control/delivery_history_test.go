@@ -58,13 +58,24 @@ func TestDeliveryHistoryProjectionAndReplayService(t *testing.T) {
 		Number: 7, Delivery: "del-1", SessionID: "s1", CommentID: 101, Bytes: 10,
 	})
 	kv.processed["demo:del-1"] = state.ProcessedDelivery{Delivery: "demo:del-1", WorkerID: "0001", FinishedAt: "2026-12-29T10:00:05Z"}
+	// Ignored/rejected webhooks are not replayable deliveries and must not
+	// enter the long-term history ledger.
+	_ = kv.AddEvent(state.HookEvent{
+		Time: t0, Project: "demo", Delivery: "ign-1", Event: "issue_comment", Status: "ignored",
+		Reason: "event sent by bot account", Kind: "comment", Action: "created", Domain: "issue", Number: 7,
+	})
+	_ = kv.AddEvent(state.HookEvent{
+		Time: t0, Project: "demo", Delivery: "rej-1", Event: "issue_comment", Status: "rejected",
+		Reason: "invalid signature",
+	})
 	if err := srv.SyncDeliveryHistory(context.Background()); err != nil {
 		t.Fatalf("SyncDeliveryHistory: %v", err)
 	}
 
 	resp, body := rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/ListDeliveries", ownerAuth, map[string]any{"limit": 50})
 	if resp.StatusCode != 200 || !strings.Contains(string(body), `"delivery":"del-1"`) ||
-		!strings.Contains(string(body), `"available":true`) || !strings.Contains(string(body), `"replyCommentId":"101"`) {
+		!strings.Contains(string(body), `"available":true`) || !strings.Contains(string(body), `"replyCommentId":"101"`) ||
+		strings.Contains(string(body), `"ign-1"`) || strings.Contains(string(body), `"rej-1"`) {
 		t.Fatalf("list deliveries = %d %s", resp.StatusCode, body)
 	}
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/GetDelivery", ownerAuth, map[string]any{"project": "demo", "delivery": "del-1"})

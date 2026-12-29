@@ -235,14 +235,12 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 		replies = nil
 	}
 	replyByDelivery := make(map[string]state.ReplyRecord, len(replies))
-	var replyOrder []string
 	for _, r := range replies {
 		if r.Delivery == "" {
 			continue
 		}
 		prev, exists := replyByDelivery[r.Delivery]
 		if !exists {
-			replyOrder = append(replyOrder, r.Delivery)
 			replyByDelivery[r.Delivery] = r
 			continue
 		}
@@ -268,12 +266,6 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 		}
 	}
 	processedLookup, hasProcessed := s.backend.(ProcessedWorkerBackend)
-	accepted := map[string]bool{}
-	for _, ev := range events {
-		if ev.Delivery != "" && eventHookEventStatus(ev) == "accepted" {
-			accepted[ev.Project+":"+ev.Delivery] = true
-		}
-	}
 	rootReplyCache := map[string]int64{}
 	currentReply := func(project, root string) int64 {
 		key := project + ":" + root
@@ -300,7 +292,11 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 			continue
 		}
 		status := eventHookEventStatus(ev)
-		if (status == "ignored" || status == "duplicate") && accepted[project+":"+delivery] {
+		// Only deliveries that entered the event stream (accepted) belong in
+		// long-term history. Ignored/duplicate/rejected/invalid webhooks stay
+		// in the short-TTL KV audit feed and logs: they are not replayable
+		// deliveries and would only add noise to the ledger.
+		if status != "accepted" {
 			continue
 		}
 		reply, hasReply := replyByDelivery[delivery]
@@ -325,81 +321,65 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 		sessionID := ""
 		replyCommentID := int64(0)
 		replyAction := "none"
-		switch status {
-		case "ignored", "duplicate":
-			attemptStatus = status
-			finishedAt = startedAt
-		case "error":
-			attemptStatus = "failed"
-			errorCode = "publish_failed"
-			finishedAt = startedAt
-		case "rejected", "invalid":
-			attemptStatus = "failed"
-			errorCode = status
-			finishedAt = startedAt
-		case "accepted":
-			if rec, dead := dlqByDelivery[delivery]; dead {
-				attemptStatus = "dlq"
-				errorCode = strings.TrimSpace(rec.Reason)
-				if errorCode == "" {
-					errorCode = "dead_lettered"
+		if rec, dead := dlqByDelivery[delivery]; dead {
+			attemptStatus = "dlq"
+			errorCode = strings.TrimSpace(rec.Reason)
+			if errorCode == "" {
+				errorCode = "dead_lettered"
+			}
+			finishedAt = parseHistoryTime(rec.FailedAt)
+			if finishedAt == nil {
+				finishedAt = startedAt
+			}
+		} else {
+			var processed state.ProcessedDelivery
+			hasProcessedRec := false
+			if hasProcessed {
+				if rec, found, err := processedLookup.GetProcessedDelivery(project + ":" + delivery); err == nil && found {
+					processed = rec
+					hasProcessedRec = true
 				}
-				finishedAt = parseHistoryTime(rec.FailedAt)
+			}
+			if hasProcessedRec || hasReply {
+				if hasReply {
+					attemptStatus = "success"
+					finishedAt = parseHistoryTime(reply.Time)
+					if workerID == "" {
+						workerID = strings.TrimSpace(reply.WorkerID)
+					}
+					sessionID = strings.TrimSpace(reply.SessionID)
+					replyCommentID = reply.CommentID
+					if replyCommentID > 0 {
+						if trigger == "initial" {
+							replyAction = "created"
+						} else if prev := currentReply(project, rootDelivery); prev > 0 && prev == replyCommentID {
+							replyAction = "edited"
+						} else {
+							replyAction = "created"
+						}
+					}
+				} else {
+					attemptStatus = "skipped"
+				}
+				if hasProcessedRec {
+					if workerID == "" {
+						workerID = strings.TrimSpace(processed.WorkerID)
+					}
+					if finishedAt == nil {
+						finishedAt = parseHistoryTime(processed.FinishedAt)
+					}
+				}
 				if finishedAt == nil {
 					finishedAt = startedAt
 				}
+			} else if ev.ProcessingState == "success" {
+				attemptStatus = "success"
+				finishedAt = startedAt
 			} else {
-				var processed state.ProcessedDelivery
-				hasProcessedRec := false
-				if hasProcessed {
-					if rec, found, err := processedLookup.GetProcessedDelivery(project + ":" + delivery); err == nil && found {
-						processed = rec
-						hasProcessedRec = true
-					}
-				}
-				if hasProcessedRec || hasReply {
-					if hasReply {
-						attemptStatus = "success"
-						finishedAt = parseHistoryTime(reply.Time)
-						if workerID == "" {
-							workerID = strings.TrimSpace(reply.WorkerID)
-						}
-						sessionID = strings.TrimSpace(reply.SessionID)
-						replyCommentID = reply.CommentID
-						if replyCommentID > 0 {
-							if trigger == "initial" {
-								replyAction = "created"
-							} else if prev := currentReply(project, rootDelivery); prev > 0 && prev == replyCommentID {
-								replyAction = "edited"
-							} else {
-								replyAction = "created"
-							}
-						}
-					} else {
-						attemptStatus = "skipped"
-					}
-					if hasProcessedRec {
-						if workerID == "" {
-							workerID = strings.TrimSpace(processed.WorkerID)
-						}
-						if finishedAt == nil {
-							finishedAt = parseHistoryTime(processed.FinishedAt)
-						}
-					}
-					if finishedAt == nil {
-						finishedAt = startedAt
-					}
-				} else if ev.ProcessingState == "success" {
-					attemptStatus = "success"
-					finishedAt = startedAt
-				} else {
-					// Still in-flight/queued; a replay queued attempt (if any)
-					// stays queued until a terminal outcome is observable.
-					continue
-				}
+				// Still in-flight/queued; a replay queued attempt (if any)
+				// stays queued until a terminal outcome is observable.
+				continue
 			}
-		default:
-			continue
 		}
 		var durationMS int64
 		if startedAt != nil && finishedAt != nil && finishedAt.After(*startedAt) {
@@ -434,7 +414,6 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 			rootReplyCache[project+":"+rootDelivery] = replyCommentID
 		}
 	}
-	_ = replyOrder
 	return nil
 }
 
