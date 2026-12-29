@@ -62,8 +62,9 @@ const resources = {
         skipToContent: "跳到主要内容",
       },
       about: {
-        github: "GitHub",
-        githubHint: "打开 ForgeAgent GitHub 仓库",
+        version: "版本",
+        star: "Star",
+        starHint: "在 GitHub 上 Star 支持 ForgeAgent",
       },
       roles: {
         owner: "所有者",

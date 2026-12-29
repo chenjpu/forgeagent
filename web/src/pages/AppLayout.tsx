@@ -4,22 +4,24 @@ import {
   BarChartOutlined,
   BugOutlined,
   CommentOutlined,
-  GithubOutlined,
   HistoryOutlined,
   InboxOutlined,
   LogoutOutlined,
   MenuOutlined,
   ProjectOutlined,
   RobotOutlined,
+  StarOutlined,
   TeamOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import { Button, Drawer, Layout, Menu, Space, Tag, Typography } from "antd";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Outlet, useLocation, useNavigate } from "react-router";
 
 import { useLogout, useMe } from "../features/auth/hooks";
+import { systemClient } from "../lib/clients";
 
 const REPO_URL = "https://github.com/chenjpu/forgeagent";
 
@@ -34,6 +36,12 @@ export function AppLayout() {
   const [navOpen, setNavOpen] = useState(false);
   const [isDesktop, setIsDesktop] = useState(() => window.matchMedia("(min-width: 992px)").matches);
   const user = me.data?.user;
+  const health = useQuery({
+    queryKey: ["system", "health"],
+    queryFn: () => systemClient.health({}),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 992px)");
@@ -85,19 +93,24 @@ export function AppLayout() {
 
   const aboutFooter = (
     <div className="app-sider-about">
-      <Button
-        size="small"
-        type="text"
-        block
-        icon={<GithubOutlined />}
-        href={REPO_URL}
-        target="_blank"
-        rel="noreferrer"
-        title={REPO_URL}
-        aria-label={t("about.githubHint")}
-      >
-        {t("about.github")}
-      </Button>
+      <Space size={8} wrap align="center">
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {t("about.version")} <span className="mono">{health.data?.version || "-"}</span>
+        </Typography.Text>
+        <Button
+          size="small"
+          type="primary"
+          ghost
+          icon={<StarOutlined />}
+          href={REPO_URL}
+          target="_blank"
+          rel="noreferrer"
+          title={t("about.starHint")}
+          aria-label={t("about.starHint")}
+        >
+          {t("about.star")}
+        </Button>
+      </Space>
     </div>
   );
 
