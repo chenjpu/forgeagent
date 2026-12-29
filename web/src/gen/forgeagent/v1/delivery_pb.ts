@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file forgeagent/v1/delivery.proto.
  */
 export const file_forgeagent_v1_delivery: GenFile = /*@__PURE__*/
-  fileDesc("Chxmb3JnZWFnZW50L3YxL2RlbGl2ZXJ5LnByb3RvEg1mb3JnZWFnZW50LnYxIvcCCg9EZWxpdmVyeUF0dGVtcHQSEgoKYXR0ZW1wdF9ubxgBIAEoBRIYChBhdHRlbXB0X2RlbGl2ZXJ5GAIgASgJEg8KB3RyaWdnZXIYAyABKAkSEQoJcmVwbGF5X29mGAQgASgJEhQKDHJlcXVlc3RlZF9ieRgFIAEoCRIUCgxyZXF1ZXN0ZWRfYXQYBiABKAkSEQoJd29ya2VyX2lkGAcgASgJEhIKCnNlc3Npb25faWQYCCABKAkSDgoGc3RhdHVzGAkgASgJEhIKCnN0YXJ0ZWRfYXQYCiABKAkSEwoLZmluaXNoZWRfYXQYCyABKAkSEwoLZHVyYXRpb25fbXMYDCABKAMSEgoKZXJyb3JfY29kZRgNIAEoCRIVCg1lcnJvcl9zdW1tYXJ5GA4gASgJEhgKEHJlcGx5X2NvbW1lbnRfaWQYDyABKAMSFAoMcmVwbHlfYWN0aW9uGBAgASgJEhYKDnVzYWdlX2RlbGl2ZXJ5GBEgASgJIvQDCg5EZWxpdmVyeVJlY29yZBIPCgdwcm9qZWN0GAEgASgJEhAKCGRlbGl2ZXJ5GAIgASgJEgwKBHJlcG8YAyABKAkSDgoGZG9tYWluGAQgASgJEg4KBm51bWJlchgFIAEoBRIMCgRraW5kGAYgASgJEg4KBmFjdGlvbhgHIAEoCRINCgVhY3RvchgIIAEoCRILCgN1cmwYCSABKAkSGgoSdHJpZ2dlcl9jb21tZW50X2lkGAogASgDEhMKC3JlY2VpdmVkX2F0GAsgASgJEg4KBnN0YXR1cxgMIAEoCRIRCgl3b3JrZXJfaWQYDSABKAkSEgoKc2Vzc2lvbl9pZBgOIAEoCRIYChByZXBseV9jb21tZW50X2lkGA8gASgDEiEKGW9yaWdpbmFsX3JlcGx5X2NvbW1lbnRfaWQYECABKAMSFAoMcmVwbGF5X2NvdW50GBEgASgFEhkKEWxhdGVzdF9hdHRlbXB0X25vGBIgASgFEhkKEWxhc3RfcHJvY2Vzc2VkX2F0GBMgASgJEhgKEGxhc3RfcmVwbGF5ZWRfYXQYFCABKAkSGgoScmVwbGF5X2luX3Byb2dyZXNzGBUgASgIEjAKCGF0dGVtcHRzGBYgAygLMh4uZm9yZ2VhZ2VudC52MS5EZWxpdmVyeUF0dGVtcHQiWgoVTGlzdERlbGl2ZXJpZXNSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFEg8KB3Byb2plY3QYAiABKAkSDgoGc3RhdHVzGAMgASgJEhEKCXdvcmtlcl9pZBgEIAEoCSJeChZMaXN0RGVsaXZlcmllc1Jlc3BvbnNlEjEKCmRlbGl2ZXJpZXMYASADKAsyHS5mb3JnZWFnZW50LnYxLkRlbGl2ZXJ5UmVjb3JkEhEKCWF2YWlsYWJsZRgCIAEoCCI3ChJHZXREZWxpdmVyeVJlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIQCghkZWxpdmVyeRgCIAEoCSJZChNHZXREZWxpdmVyeVJlc3BvbnNlEi8KCGRlbGl2ZXJ5GAEgASgLMh0uZm9yZ2VhZ2VudC52MS5EZWxpdmVyeVJlY29yZBIRCglhdmFpbGFibGUYAiABKAgiOgoVUmVwbGF5RGVsaXZlcnlSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSEAoIZGVsaXZlcnkYAiABKAkicAoWUmVwbGF5RGVsaXZlcnlSZXNwb25zZRIOCgZzdGF0dXMYASABKAkSEAoIZGVsaXZlcnkYAiABKAkSDwoHc3ViamVjdBgDIAEoCRIjCgVldmVudBgEIAEoCzIULmZvcmdlYWdlbnQudjEuRXZlbnQipAIKDklnbm9yZWRSZWNlaXB0Eg8KB3Byb2plY3QYASABKAkSEAoIZGVsaXZlcnkYAiABKAkSDQoFZXZlbnQYAyABKAkSDgoGZG9tYWluGAQgASgJEg4KBm51bWJlchgFIAEoBRIMCgRraW5kGAYgASgJEg4KBmFjdGlvbhgHIAEoCRINCgVhY3RvchgIIAEoCRILCgN1cmwYCSABKAkSEwoLcmVhc29uX2NvZGUYCiABKAkSEwoLcmVjZWl2ZWRfYXQYCyABKAkSDgoGc3RhdHVzGAwgASgJEhwKFHJlZGVsaXZlcmVkX2RlbGl2ZXJ5GA0gASgJEhYKDnJlZGVsaXZlcmVkX2J5GA4gASgJEhYKDnJlZGVsaXZlcmVkX2F0GA8gASgJIjwKGkxpc3RJZ25vcmVkUmVjZWlwdHNSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFEg8KB3Byb2plY3QYAiABKAkiYQobTGlzdElnbm9yZWRSZWNlaXB0c1Jlc3BvbnNlEi8KCHJlY2VpcHRzGAEgAygLMh0uZm9yZ2VhZ2VudC52MS5JZ25vcmVkUmVjZWlwdBIRCglhdmFpbGFibGUYAiABKAgiQwoeUmVkZWxpdmVySWdub3JlZFJlY2VpcHRSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSEAoIZGVsaXZlcnkYAiABKAkieQofUmVkZWxpdmVySWdub3JlZFJlY2VpcHRSZXNwb25zZRIOCgZzdGF0dXMYASABKAkSEAoIZGVsaXZlcnkYAiABKAkSDwoHc3ViamVjdBgDIAEoCRIjCgVldmVudBgEIAEoCzIULmZvcmdlYWdlbnQudjEuRXZlbnQiqgIKBUV2ZW50Eg4KBnNjaGVtYRgBIAEoCRIQCghkZWxpdmVyeRgCIAEoCRIQCghwcm92aWRlchgDIAEoCRIPCgdwcm9qZWN0GAQgASgJEg8KB3JlcG9faWQYBSABKAMSDAoEcmVwbxgGIAEoCRIOCgZkb21haW4YByABKAkSDgoGbnVtYmVyGAggASgFEgwKBGtpbmQYCSABKAkSDgoGYWN0aW9uGAogASgJEg0KBWFjdG9yGAsgASgJEgsKA3VybBgMIAEoCRIKCgJ0cxgNIAEoCRIOCgZyZXBsYXkYDiABKAgSEQoJcmVwbGF5X29mGA8gASgJEhgKEHJlcGx5X2NvbW1lbnRfaWQYECABKAMSGgoSdHJpZ2dlcl9jb21tZW50X2lkGBEgASgDIuUCCglIb29rRXZlbnQSDAoEdGltZRgBIAEoCRIPCgdwcm9qZWN0GAIgASgJEhAKCGRlbGl2ZXJ5GAMgASgJEg0KBWV2ZW50GAQgASgJEg4KBnN0YXR1cxgFIAEoCRIOCgZyZWFzb24YBiABKAkSDwoHc3ViamVjdBgHIAEoCRINCgVhY3RvchgIIAEoCRIMCgRraW5kGAkgASgJEg4KBmFjdGlvbhgKIAEoCRIOCgZkb21haW4YCyABKAkSDgoGbnVtYmVyGAwgASgFEhQKDHdvcmtlcl9zdGF0ZRgNIAEoCRIUCgx3b3JrZXJfZXJyb3IYDiABKAkSFwoPd29ya2VyX2Vycm9yX2F0GA8gASgJEhsKE3dvcmtlcl9lcnJvcl9zb3VyY2UYECABKAkSGAoQcHJvY2Vzc2luZ19zdGF0ZRgRIAEoCRILCgN1cmwYEiABKAkSEQoJd29ya2VyX2lkGBMgASgJIiIKEUxpc3RFdmVudHNSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFIj4KEkxpc3RFdmVudHNSZXNwb25zZRIoCgZldmVudHMYASADKAsyGC5mb3JnZWFnZW50LnYxLkhvb2tFdmVudCKRAQoSUmVwbGF5RXZlbnRSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDgoGZG9tYWluGAIgASgJEg4KBm51bWJlchgDIAEoBRIMCgRraW5kGAQgASgJEg4KBmFjdGlvbhgFIAEoCRINCgVhY3RvchgGIAEoCRILCgN1cmwYByABKAkSEAoIZGVsaXZlcnkYCCABKAkibQoTUmVwbGF5RXZlbnRSZXNwb25zZRIOCgZzdGF0dXMYASABKAkSEAoIZGVsaXZlcnkYAiABKAkSDwoHc3ViamVjdBgDIAEoCRIjCgVldmVudBgEIAEoCzIULmZvcmdlYWdlbnQudjEuRXZlbnQizAIKCURMUVJlY29yZBIKCgJpZBgBIAEoCRIQCghkZWxpdmVyeRgCIAEoCRIPCgdwcm9qZWN0GAMgASgJEgsKA2tleRgEIAEoCRIOCgZkb21haW4YBSABKAkSDgoGbnVtYmVyGAYgASgFEgwKBGtpbmQYByABKAkSDgoGYWN0aW9uGAggASgJEg4KBnJlYXNvbhgJIAEoCRINCgVlcnJvchgKIAEoCRIQCghhdHRlbXB0cxgLIAEoBRIVCg1udW1fZGVsaXZlcmVkGAwgASgEEg4KBnN0cmVhbRgNIAEoCRIQCghjb25zdW1lchgOIAEoCRISCgpzdHJlYW1fc2VxGA8gASgEEg8KB3N1YmplY3QYECABKAkSIwoFZXZlbnQYESABKAsyFC5mb3JnZWFnZW50LnYxLkV2ZW50EhEKCWZhaWxlZF9hdBgSIAEoCSIfCg5MaXN0RExRUmVxdWVzdBINCgVsaW1pdBgBIAEoBSJPCg9MaXN0RExRUmVzcG9uc2USKQoHcmVjb3JkcxgBIAMoCzIYLmZvcmdlYWdlbnQudjEuRExRUmVjb3JkEhEKCXN1cHBvcnRlZBgCIAEoCCIbCg1HZXRETFFSZXF1ZXN0EgoKAmlkGAEgASgJIjoKDkdldERMUVJlc3BvbnNlEigKBnJlY29yZBgBIAEoCzIYLmZvcmdlYWdlbnQudjEuRExRUmVjb3JkIh4KEERlbGV0ZURMUVJlcXVlc3QSCgoCaWQYASABKAkiJAoRRGVsZXRlRExRUmVzcG9uc2USDwoHZGVsZXRlZBgBIAEoCSIeChBSZXBsYXlETFFSZXF1ZXN0EgoKAmlkGAEgASgJImsKEVJlcGxheURMUVJlc3BvbnNlEg4KBnN0YXR1cxgBIAEoCRIQCghkZWxpdmVyeRgCIAEoCRIPCgdzdWJqZWN0GAMgASgJEiMKBWV2ZW50GAQgASgLMhQuZm9yZ2VhZ2VudC52MS5FdmVudDK3AQoMRXZlbnRTZXJ2aWNlElEKCkxpc3RFdmVudHMSIC5mb3JnZWFnZW50LnYxLkxpc3RFdmVudHNSZXF1ZXN0GiEuZm9yZ2VhZ2VudC52MS5MaXN0RXZlbnRzUmVzcG9uc2USVAoLUmVwbGF5RXZlbnQSIS5mb3JnZWFnZW50LnYxLlJlcGxheUV2ZW50UmVxdWVzdBoiLmZvcmdlYWdlbnQudjEuUmVwbGF5RXZlbnRSZXNwb25zZTKNBAoPRGVsaXZlcnlTZXJ2aWNlEl0KDkxpc3REZWxpdmVyaWVzEiQuZm9yZ2VhZ2VudC52MS5MaXN0RGVsaXZlcmllc1JlcXVlc3QaJS5mb3JnZWFnZW50LnYxLkxpc3REZWxpdmVyaWVzUmVzcG9uc2USVAoLR2V0RGVsaXZlcnkSIS5mb3JnZWFnZW50LnYxLkdldERlbGl2ZXJ5UmVxdWVzdBoiLmZvcmdlYWdlbnQudjEuR2V0RGVsaXZlcnlSZXNwb25zZRJdCg5SZXBsYXlEZWxpdmVyeRIkLmZvcmdlYWdlbnQudjEuUmVwbGF5RGVsaXZlcnlSZXF1ZXN0GiUuZm9yZ2VhZ2VudC52MS5SZXBsYXlEZWxpdmVyeVJlc3BvbnNlEmwKE0xpc3RJZ25vcmVkUmVjZWlwdHMSKS5mb3JnZWFnZW50LnYxLkxpc3RJZ25vcmVkUmVjZWlwdHNSZXF1ZXN0GiouZm9yZ2VhZ2VudC52MS5MaXN0SWdub3JlZFJlY2VpcHRzUmVzcG9uc2USeAoXUmVkZWxpdmVySWdub3JlZFJlY2VpcHQSLS5mb3JnZWFnZW50LnYxLlJlZGVsaXZlcklnbm9yZWRSZWNlaXB0UmVxdWVzdBouLmZvcmdlYWdlbnQudjEuUmVkZWxpdmVySWdub3JlZFJlY2VpcHRSZXNwb25zZTK9AgoKRExRU2VydmljZRJICgdMaXN0RExREh0uZm9yZ2VhZ2VudC52MS5MaXN0RExRUmVxdWVzdBoeLmZvcmdlYWdlbnQudjEuTGlzdERMUVJlc3BvbnNlEkUKBkdldERMURIcLmZvcmdlYWdlbnQudjEuR2V0RExRUmVxdWVzdBodLmZvcmdlYWdlbnQudjEuR2V0RExRUmVzcG9uc2USTgoJRGVsZXRlRExREh8uZm9yZ2VhZ2VudC52MS5EZWxldGVETFFSZXF1ZXN0GiAuZm9yZ2VhZ2VudC52MS5EZWxldGVETFFSZXNwb25zZRJOCglSZXBsYXlETFESHy5mb3JnZWFnZW50LnYxLlJlcGxheURMUVJlcXVlc3QaIC5mb3JnZWFnZW50LnYxLlJlcGxheURMUVJlc3BvbnNlQj5aPGdpdGh1Yi5jb20vY2hlbmpwdS9mb3JnZWFnZW50L2dlbi9mb3JnZWFnZW50L3YxO2ZvcmdlYWdlbnR2MWIGcHJvdG8z");
+  fileDesc("Chxmb3JnZWFnZW50L3YxL2RlbGl2ZXJ5LnByb3RvEg1mb3JnZWFnZW50LnYxIvcCCg9EZWxpdmVyeUF0dGVtcHQSEgoKYXR0ZW1wdF9ubxgBIAEoBRIYChBhdHRlbXB0X2RlbGl2ZXJ5GAIgASgJEg8KB3RyaWdnZXIYAyABKAkSEQoJcmVwbGF5X29mGAQgASgJEhQKDHJlcXVlc3RlZF9ieRgFIAEoCRIUCgxyZXF1ZXN0ZWRfYXQYBiABKAkSEQoJd29ya2VyX2lkGAcgASgJEhIKCnNlc3Npb25faWQYCCABKAkSDgoGc3RhdHVzGAkgASgJEhIKCnN0YXJ0ZWRfYXQYCiABKAkSEwoLZmluaXNoZWRfYXQYCyABKAkSEwoLZHVyYXRpb25fbXMYDCABKAMSEgoKZXJyb3JfY29kZRgNIAEoCRIVCg1lcnJvcl9zdW1tYXJ5GA4gASgJEhgKEHJlcGx5X2NvbW1lbnRfaWQYDyABKAMSFAoMcmVwbHlfYWN0aW9uGBAgASgJEhYKDnVzYWdlX2RlbGl2ZXJ5GBEgASgJIvQDCg5EZWxpdmVyeVJlY29yZBIPCgdwcm9qZWN0GAEgASgJEhAKCGRlbGl2ZXJ5GAIgASgJEgwKBHJlcG8YAyABKAkSDgoGZG9tYWluGAQgASgJEg4KBm51bWJlchgFIAEoBRIMCgRraW5kGAYgASgJEg4KBmFjdGlvbhgHIAEoCRINCgVhY3RvchgIIAEoCRILCgN1cmwYCSABKAkSGgoSdHJpZ2dlcl9jb21tZW50X2lkGAogASgDEhMKC3JlY2VpdmVkX2F0GAsgASgJEg4KBnN0YXR1cxgMIAEoCRIRCgl3b3JrZXJfaWQYDSABKAkSEgoKc2Vzc2lvbl9pZBgOIAEoCRIYChByZXBseV9jb21tZW50X2lkGA8gASgDEiEKGW9yaWdpbmFsX3JlcGx5X2NvbW1lbnRfaWQYECABKAMSFAoMcmVwbGF5X2NvdW50GBEgASgFEhkKEWxhdGVzdF9hdHRlbXB0X25vGBIgASgFEhkKEWxhc3RfcHJvY2Vzc2VkX2F0GBMgASgJEhgKEGxhc3RfcmVwbGF5ZWRfYXQYFCABKAkSGgoScmVwbGF5X2luX3Byb2dyZXNzGBUgASgIEjAKCGF0dGVtcHRzGBYgAygLMh4uZm9yZ2VhZ2VudC52MS5EZWxpdmVyeUF0dGVtcHQiWgoVTGlzdERlbGl2ZXJpZXNSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFEg8KB3Byb2plY3QYAiABKAkSDgoGc3RhdHVzGAMgASgJEhEKCXdvcmtlcl9pZBgEIAEoCSJeChZMaXN0RGVsaXZlcmllc1Jlc3BvbnNlEjEKCmRlbGl2ZXJpZXMYASADKAsyHS5mb3JnZWFnZW50LnYxLkRlbGl2ZXJ5UmVjb3JkEhEKCWF2YWlsYWJsZRgCIAEoCCI3ChJHZXREZWxpdmVyeVJlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIQCghkZWxpdmVyeRgCIAEoCSJZChNHZXREZWxpdmVyeVJlc3BvbnNlEi8KCGRlbGl2ZXJ5GAEgASgLMh0uZm9yZ2VhZ2VudC52MS5EZWxpdmVyeVJlY29yZBIRCglhdmFpbGFibGUYAiABKAgiOgoVUmVwbGF5RGVsaXZlcnlSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSEAoIZGVsaXZlcnkYAiABKAkicAoWUmVwbGF5RGVsaXZlcnlSZXNwb25zZRIOCgZzdGF0dXMYASABKAkSEAoIZGVsaXZlcnkYAiABKAkSDwoHc3ViamVjdBgDIAEoCRIjCgVldmVudBgEIAEoCzIULmZvcmdlYWdlbnQudjEuRXZlbnQipAIKDklnbm9yZWRSZWNlaXB0Eg8KB3Byb2plY3QYASABKAkSEAoIZGVsaXZlcnkYAiABKAkSDQoFZXZlbnQYAyABKAkSDgoGZG9tYWluGAQgASgJEg4KBm51bWJlchgFIAEoBRIMCgRraW5kGAYgASgJEg4KBmFjdGlvbhgHIAEoCRINCgVhY3RvchgIIAEoCRILCgN1cmwYCSABKAkSEwoLcmVhc29uX2NvZGUYCiABKAkSEwoLcmVjZWl2ZWRfYXQYCyABKAkSDgoGc3RhdHVzGAwgASgJEhwKFHJlZGVsaXZlcmVkX2RlbGl2ZXJ5GA0gASgJEhYKDnJlZGVsaXZlcmVkX2J5GA4gASgJEhYKDnJlZGVsaXZlcmVkX2F0GA8gASgJIjwKGkxpc3RJZ25vcmVkUmVjZWlwdHNSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFEg8KB3Byb2plY3QYAiABKAkiYQobTGlzdElnbm9yZWRSZWNlaXB0c1Jlc3BvbnNlEi8KCHJlY2VpcHRzGAEgAygLMh0uZm9yZ2VhZ2VudC52MS5JZ25vcmVkUmVjZWlwdBIRCglhdmFpbGFibGUYAiABKAgiQwoeUmVkZWxpdmVySWdub3JlZFJlY2VpcHRSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSEAoIZGVsaXZlcnkYAiABKAkieQofUmVkZWxpdmVySWdub3JlZFJlY2VpcHRSZXNwb25zZRIOCgZzdGF0dXMYASABKAkSEAoIZGVsaXZlcnkYAiABKAkSDwoHc3ViamVjdBgDIAEoCRIjCgVldmVudBgEIAEoCzIULmZvcmdlYWdlbnQudjEuRXZlbnQixwEKG0dpdGVhV2ViaG9va0RlbGl2ZXJ5UmVxdWVzdBILCgN1cmwYASABKAkSEwoLaHR0cF9tZXRob2QYAiABKAkSSAoHaGVhZGVycxgDIAMoCzI3LmZvcmdlYWdlbnQudjEuR2l0ZWFXZWJob29rRGVsaXZlcnlSZXF1ZXN0LkhlYWRlcnNFbnRyeRIMCgRib2R5GAQgASgJGi4KDEhlYWRlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIrcBChxHaXRlYVdlYmhvb2tEZWxpdmVyeVJlc3BvbnNlEg4KBnN0YXR1cxgBIAEoBRJJCgdoZWFkZXJzGAIgAygLMjguZm9yZ2VhZ2VudC52MS5HaXRlYVdlYmhvb2tEZWxpdmVyeVJlc3BvbnNlLkhlYWRlcnNFbnRyeRIMCgRib2R5GAMgASgJGi4KDEhlYWRlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIvYBChRHaXRlYVdlYmhvb2tEZWxpdmVyeRIMCgR1dWlkGAEgASgJEhIKCmV2ZW50X3R5cGUYAiABKAkSFAoMaXNfZGVsaXZlcmVkGAMgASgIEhQKDGlzX3N1Y2NlZWRlZBgEIAEoCBIUCgxkZWxpdmVyZWRfYXQYBSABKAkSOwoHcmVxdWVzdBgGIAEoCzIqLmZvcmdlYWdlbnQudjEuR2l0ZWFXZWJob29rRGVsaXZlcnlSZXF1ZXN0Ej0KCHJlc3BvbnNlGAcgASgLMisuZm9yZ2VhZ2VudC52MS5HaXRlYVdlYmhvb2tEZWxpdmVyeVJlc3BvbnNlIkMKHkdldEdpdGVhV2ViaG9va0RlbGl2ZXJ5UmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEhAKCGRlbGl2ZXJ5GAIgASgJIp4BCh9HZXRHaXRlYVdlYmhvb2tEZWxpdmVyeVJlc3BvbnNlEhEKCWF2YWlsYWJsZRgBIAEoCBIOCgZyZWFzb24YAiABKAkSDwoHaG9va19pZBgDIAEoAxIQCghob29rX3VybBgEIAEoCRI1CghkZWxpdmVyeRgFIAEoCzIjLmZvcmdlYWdlbnQudjEuR2l0ZWFXZWJob29rRGVsaXZlcnkiqgIKBUV2ZW50Eg4KBnNjaGVtYRgBIAEoCRIQCghkZWxpdmVyeRgCIAEoCRIQCghwcm92aWRlchgDIAEoCRIPCgdwcm9qZWN0GAQgASgJEg8KB3JlcG9faWQYBSABKAMSDAoEcmVwbxgGIAEoCRIOCgZkb21haW4YByABKAkSDgoGbnVtYmVyGAggASgFEgwKBGtpbmQYCSABKAkSDgoGYWN0aW9uGAogASgJEg0KBWFjdG9yGAsgASgJEgsKA3VybBgMIAEoCRIKCgJ0cxgNIAEoCRIOCgZyZXBsYXkYDiABKAgSEQoJcmVwbGF5X29mGA8gASgJEhgKEHJlcGx5X2NvbW1lbnRfaWQYECABKAMSGgoSdHJpZ2dlcl9jb21tZW50X2lkGBEgASgDIuUCCglIb29rRXZlbnQSDAoEdGltZRgBIAEoCRIPCgdwcm9qZWN0GAIgASgJEhAKCGRlbGl2ZXJ5GAMgASgJEg0KBWV2ZW50GAQgASgJEg4KBnN0YXR1cxgFIAEoCRIOCgZyZWFzb24YBiABKAkSDwoHc3ViamVjdBgHIAEoCRINCgVhY3RvchgIIAEoCRIMCgRraW5kGAkgASgJEg4KBmFjdGlvbhgKIAEoCRIOCgZkb21haW4YCyABKAkSDgoGbnVtYmVyGAwgASgFEhQKDHdvcmtlcl9zdGF0ZRgNIAEoCRIUCgx3b3JrZXJfZXJyb3IYDiABKAkSFwoPd29ya2VyX2Vycm9yX2F0GA8gASgJEhsKE3dvcmtlcl9lcnJvcl9zb3VyY2UYECABKAkSGAoQcHJvY2Vzc2luZ19zdGF0ZRgRIAEoCRILCgN1cmwYEiABKAkSEQoJd29ya2VyX2lkGBMgASgJIiIKEUxpc3RFdmVudHNSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFIj4KEkxpc3RFdmVudHNSZXNwb25zZRIoCgZldmVudHMYASADKAsyGC5mb3JnZWFnZW50LnYxLkhvb2tFdmVudCKRAQoSUmVwbGF5RXZlbnRSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDgoGZG9tYWluGAIgASgJEg4KBm51bWJlchgDIAEoBRIMCgRraW5kGAQgASgJEg4KBmFjdGlvbhgFIAEoCRINCgVhY3RvchgGIAEoCRILCgN1cmwYByABKAkSEAoIZGVsaXZlcnkYCCABKAkibQoTUmVwbGF5RXZlbnRSZXNwb25zZRIOCgZzdGF0dXMYASABKAkSEAoIZGVsaXZlcnkYAiABKAkSDwoHc3ViamVjdBgDIAEoCRIjCgVldmVudBgEIAEoCzIULmZvcmdlYWdlbnQudjEuRXZlbnQizAIKCURMUVJlY29yZBIKCgJpZBgBIAEoCRIQCghkZWxpdmVyeRgCIAEoCRIPCgdwcm9qZWN0GAMgASgJEgsKA2tleRgEIAEoCRIOCgZkb21haW4YBSABKAkSDgoGbnVtYmVyGAYgASgFEgwKBGtpbmQYByABKAkSDgoGYWN0aW9uGAggASgJEg4KBnJlYXNvbhgJIAEoCRINCgVlcnJvchgKIAEoCRIQCghhdHRlbXB0cxgLIAEoBRIVCg1udW1fZGVsaXZlcmVkGAwgASgEEg4KBnN0cmVhbRgNIAEoCRIQCghjb25zdW1lchgOIAEoCRISCgpzdHJlYW1fc2VxGA8gASgEEg8KB3N1YmplY3QYECABKAkSIwoFZXZlbnQYESABKAsyFC5mb3JnZWFnZW50LnYxLkV2ZW50EhEKCWZhaWxlZF9hdBgSIAEoCSIfCg5MaXN0RExRUmVxdWVzdBINCgVsaW1pdBgBIAEoBSJPCg9MaXN0RExRUmVzcG9uc2USKQoHcmVjb3JkcxgBIAMoCzIYLmZvcmdlYWdlbnQudjEuRExRUmVjb3JkEhEKCXN1cHBvcnRlZBgCIAEoCCIbCg1HZXRETFFSZXF1ZXN0EgoKAmlkGAEgASgJIjoKDkdldERMUVJlc3BvbnNlEigKBnJlY29yZBgBIAEoCzIYLmZvcmdlYWdlbnQudjEuRExRUmVjb3JkIh4KEERlbGV0ZURMUVJlcXVlc3QSCgoCaWQYASABKAkiJAoRRGVsZXRlRExRUmVzcG9uc2USDwoHZGVsZXRlZBgBIAEoCSIeChBSZXBsYXlETFFSZXF1ZXN0EgoKAmlkGAEgASgJImsKEVJlcGxheURMUVJlc3BvbnNlEg4KBnN0YXR1cxgBIAEoCRIQCghkZWxpdmVyeRgCIAEoCRIPCgdzdWJqZWN0GAMgASgJEiMKBWV2ZW50GAQgASgLMhQuZm9yZ2VhZ2VudC52MS5FdmVudDK3AQoMRXZlbnRTZXJ2aWNlElEKCkxpc3RFdmVudHMSIC5mb3JnZWFnZW50LnYxLkxpc3RFdmVudHNSZXF1ZXN0GiEuZm9yZ2VhZ2VudC52MS5MaXN0RXZlbnRzUmVzcG9uc2USVAoLUmVwbGF5RXZlbnQSIS5mb3JnZWFnZW50LnYxLlJlcGxheUV2ZW50UmVxdWVzdBoiLmZvcmdlYWdlbnQudjEuUmVwbGF5RXZlbnRSZXNwb25zZTKHBQoPRGVsaXZlcnlTZXJ2aWNlEl0KDkxpc3REZWxpdmVyaWVzEiQuZm9yZ2VhZ2VudC52MS5MaXN0RGVsaXZlcmllc1JlcXVlc3QaJS5mb3JnZWFnZW50LnYxLkxpc3REZWxpdmVyaWVzUmVzcG9uc2USVAoLR2V0RGVsaXZlcnkSIS5mb3JnZWFnZW50LnYxLkdldERlbGl2ZXJ5UmVxdWVzdBoiLmZvcmdlYWdlbnQudjEuR2V0RGVsaXZlcnlSZXNwb25zZRJdCg5SZXBsYXlEZWxpdmVyeRIkLmZvcmdlYWdlbnQudjEuUmVwbGF5RGVsaXZlcnlSZXF1ZXN0GiUuZm9yZ2VhZ2VudC52MS5SZXBsYXlEZWxpdmVyeVJlc3BvbnNlEmwKE0xpc3RJZ25vcmVkUmVjZWlwdHMSKS5mb3JnZWFnZW50LnYxLkxpc3RJZ25vcmVkUmVjZWlwdHNSZXF1ZXN0GiouZm9yZ2VhZ2VudC52MS5MaXN0SWdub3JlZFJlY2VpcHRzUmVzcG9uc2USeAoXUmVkZWxpdmVySWdub3JlZFJlY2VpcHQSLS5mb3JnZWFnZW50LnYxLlJlZGVsaXZlcklnbm9yZWRSZWNlaXB0UmVxdWVzdBouLmZvcmdlYWdlbnQudjEuUmVkZWxpdmVySWdub3JlZFJlY2VpcHRSZXNwb25zZRJ4ChdHZXRHaXRlYVdlYmhvb2tEZWxpdmVyeRItLmZvcmdlYWdlbnQudjEuR2V0R2l0ZWFXZWJob29rRGVsaXZlcnlSZXF1ZXN0Gi4uZm9yZ2VhZ2VudC52MS5HZXRHaXRlYVdlYmhvb2tEZWxpdmVyeVJlc3BvbnNlMr0CCgpETFFTZXJ2aWNlEkgKB0xpc3RETFESHS5mb3JnZWFnZW50LnYxLkxpc3RETFFSZXF1ZXN0Gh4uZm9yZ2VhZ2VudC52MS5MaXN0RExRUmVzcG9uc2USRQoGR2V0RExREhwuZm9yZ2VhZ2VudC52MS5HZXRETFFSZXF1ZXN0Gh0uZm9yZ2VhZ2VudC52MS5HZXRETFFSZXNwb25zZRJOCglEZWxldGVETFESHy5mb3JnZWFnZW50LnYxLkRlbGV0ZURMUVJlcXVlc3QaIC5mb3JnZWFnZW50LnYxLkRlbGV0ZURMUVJlc3BvbnNlEk4KCVJlcGxheURMURIfLmZvcmdlYWdlbnQudjEuUmVwbGF5RExRUmVxdWVzdBogLmZvcmdlYWdlbnQudjEuUmVwbGF5RExRUmVzcG9uc2VCPlo8Z2l0aHViLmNvbS9jaGVuanB1L2ZvcmdlYWdlbnQvZ2VuL2ZvcmdlYWdlbnQvdjE7Zm9yZ2VhZ2VudHYxYgZwcm90bzM");
 
 /**
  * @generated from message forgeagent.v1.DeliveryAttempt
@@ -571,6 +571,171 @@ export const RedeliverIgnoredReceiptResponseSchema: GenMessage<RedeliverIgnoredR
   messageDesc(file_forgeagent_v1_delivery, 12);
 
 /**
+ * @generated from message forgeagent.v1.GiteaWebhookDeliveryRequest
+ */
+export type GiteaWebhookDeliveryRequest = Message<"forgeagent.v1.GiteaWebhookDeliveryRequest"> & {
+  /**
+   * @generated from field: string url = 1;
+   */
+  url: string;
+
+  /**
+   * @generated from field: string http_method = 2;
+   */
+  httpMethod: string;
+
+  /**
+   * @generated from field: map<string, string> headers = 3;
+   */
+  headers: { [key: string]: string };
+
+  /**
+   * @generated from field: string body = 4;
+   */
+  body: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.GiteaWebhookDeliveryRequest.
+ * Use `create(GiteaWebhookDeliveryRequestSchema)` to create a new message.
+ */
+export const GiteaWebhookDeliveryRequestSchema: GenMessage<GiteaWebhookDeliveryRequest> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_delivery, 13);
+
+/**
+ * @generated from message forgeagent.v1.GiteaWebhookDeliveryResponse
+ */
+export type GiteaWebhookDeliveryResponse = Message<"forgeagent.v1.GiteaWebhookDeliveryResponse"> & {
+  /**
+   * @generated from field: int32 status = 1;
+   */
+  status: number;
+
+  /**
+   * @generated from field: map<string, string> headers = 2;
+   */
+  headers: { [key: string]: string };
+
+  /**
+   * @generated from field: string body = 3;
+   */
+  body: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.GiteaWebhookDeliveryResponse.
+ * Use `create(GiteaWebhookDeliveryResponseSchema)` to create a new message.
+ */
+export const GiteaWebhookDeliveryResponseSchema: GenMessage<GiteaWebhookDeliveryResponse> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_delivery, 14);
+
+/**
+ * @generated from message forgeagent.v1.GiteaWebhookDelivery
+ */
+export type GiteaWebhookDelivery = Message<"forgeagent.v1.GiteaWebhookDelivery"> & {
+  /**
+   * @generated from field: string uuid = 1;
+   */
+  uuid: string;
+
+  /**
+   * @generated from field: string event_type = 2;
+   */
+  eventType: string;
+
+  /**
+   * @generated from field: bool is_delivered = 3;
+   */
+  isDelivered: boolean;
+
+  /**
+   * @generated from field: bool is_succeeded = 4;
+   */
+  isSucceeded: boolean;
+
+  /**
+   * @generated from field: string delivered_at = 5;
+   */
+  deliveredAt: string;
+
+  /**
+   * @generated from field: forgeagent.v1.GiteaWebhookDeliveryRequest request = 6;
+   */
+  request?: GiteaWebhookDeliveryRequest | undefined;
+
+  /**
+   * @generated from field: forgeagent.v1.GiteaWebhookDeliveryResponse response = 7;
+   */
+  response?: GiteaWebhookDeliveryResponse | undefined;
+};
+
+/**
+ * Describes the message forgeagent.v1.GiteaWebhookDelivery.
+ * Use `create(GiteaWebhookDeliverySchema)` to create a new message.
+ */
+export const GiteaWebhookDeliverySchema: GenMessage<GiteaWebhookDelivery> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_delivery, 15);
+
+/**
+ * @generated from message forgeagent.v1.GetGiteaWebhookDeliveryRequest
+ */
+export type GetGiteaWebhookDeliveryRequest = Message<"forgeagent.v1.GetGiteaWebhookDeliveryRequest"> & {
+  /**
+   * @generated from field: string project = 1;
+   */
+  project: string;
+
+  /**
+   * @generated from field: string delivery = 2;
+   */
+  delivery: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.GetGiteaWebhookDeliveryRequest.
+ * Use `create(GetGiteaWebhookDeliveryRequestSchema)` to create a new message.
+ */
+export const GetGiteaWebhookDeliveryRequestSchema: GenMessage<GetGiteaWebhookDeliveryRequest> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_delivery, 16);
+
+/**
+ * @generated from message forgeagent.v1.GetGiteaWebhookDeliveryResponse
+ */
+export type GetGiteaWebhookDeliveryResponse = Message<"forgeagent.v1.GetGiteaWebhookDeliveryResponse"> & {
+  /**
+   * @generated from field: bool available = 1;
+   */
+  available: boolean;
+
+  /**
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+
+  /**
+   * @generated from field: int64 hook_id = 3;
+   */
+  hookId: bigint;
+
+  /**
+   * @generated from field: string hook_url = 4;
+   */
+  hookUrl: string;
+
+  /**
+   * @generated from field: forgeagent.v1.GiteaWebhookDelivery delivery = 5;
+   */
+  delivery?: GiteaWebhookDelivery | undefined;
+};
+
+/**
+ * Describes the message forgeagent.v1.GetGiteaWebhookDeliveryResponse.
+ * Use `create(GetGiteaWebhookDeliveryResponseSchema)` to create a new message.
+ */
+export const GetGiteaWebhookDeliveryResponseSchema: GenMessage<GetGiteaWebhookDeliveryResponse> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_delivery, 17);
+
+/**
  * @generated from message forgeagent.v1.Event
  */
 export type Event = Message<"forgeagent.v1.Event"> & {
@@ -674,7 +839,7 @@ export type Event = Message<"forgeagent.v1.Event"> & {
  * Use `create(EventSchema)` to create a new message.
  */
 export const EventSchema: GenMessage<Event> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 13);
+  messageDesc(file_forgeagent_v1_delivery, 18);
 
 /**
  * @generated from message forgeagent.v1.HookEvent
@@ -798,7 +963,7 @@ export type HookEvent = Message<"forgeagent.v1.HookEvent"> & {
  * Use `create(HookEventSchema)` to create a new message.
  */
 export const HookEventSchema: GenMessage<HookEvent> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 14);
+  messageDesc(file_forgeagent_v1_delivery, 19);
 
 /**
  * @generated from message forgeagent.v1.ListEventsRequest
@@ -815,7 +980,7 @@ export type ListEventsRequest = Message<"forgeagent.v1.ListEventsRequest"> & {
  * Use `create(ListEventsRequestSchema)` to create a new message.
  */
 export const ListEventsRequestSchema: GenMessage<ListEventsRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 15);
+  messageDesc(file_forgeagent_v1_delivery, 20);
 
 /**
  * @generated from message forgeagent.v1.ListEventsResponse
@@ -832,7 +997,7 @@ export type ListEventsResponse = Message<"forgeagent.v1.ListEventsResponse"> & {
  * Use `create(ListEventsResponseSchema)` to create a new message.
  */
 export const ListEventsResponseSchema: GenMessage<ListEventsResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 16);
+  messageDesc(file_forgeagent_v1_delivery, 21);
 
 /**
  * @generated from message forgeagent.v1.ReplayEventRequest
@@ -884,7 +1049,7 @@ export type ReplayEventRequest = Message<"forgeagent.v1.ReplayEventRequest"> & {
  * Use `create(ReplayEventRequestSchema)` to create a new message.
  */
 export const ReplayEventRequestSchema: GenMessage<ReplayEventRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 17);
+  messageDesc(file_forgeagent_v1_delivery, 22);
 
 /**
  * @generated from message forgeagent.v1.ReplayEventResponse
@@ -916,7 +1081,7 @@ export type ReplayEventResponse = Message<"forgeagent.v1.ReplayEventResponse"> &
  * Use `create(ReplayEventResponseSchema)` to create a new message.
  */
 export const ReplayEventResponseSchema: GenMessage<ReplayEventResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 18);
+  messageDesc(file_forgeagent_v1_delivery, 23);
 
 /**
  * @generated from message forgeagent.v1.DLQRecord
@@ -1018,7 +1183,7 @@ export type DLQRecord = Message<"forgeagent.v1.DLQRecord"> & {
  * Use `create(DLQRecordSchema)` to create a new message.
  */
 export const DLQRecordSchema: GenMessage<DLQRecord> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 19);
+  messageDesc(file_forgeagent_v1_delivery, 24);
 
 /**
  * @generated from message forgeagent.v1.ListDLQRequest
@@ -1035,7 +1200,7 @@ export type ListDLQRequest = Message<"forgeagent.v1.ListDLQRequest"> & {
  * Use `create(ListDLQRequestSchema)` to create a new message.
  */
 export const ListDLQRequestSchema: GenMessage<ListDLQRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 20);
+  messageDesc(file_forgeagent_v1_delivery, 25);
 
 /**
  * @generated from message forgeagent.v1.ListDLQResponse
@@ -1057,7 +1222,7 @@ export type ListDLQResponse = Message<"forgeagent.v1.ListDLQResponse"> & {
  * Use `create(ListDLQResponseSchema)` to create a new message.
  */
 export const ListDLQResponseSchema: GenMessage<ListDLQResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 21);
+  messageDesc(file_forgeagent_v1_delivery, 26);
 
 /**
  * @generated from message forgeagent.v1.GetDLQRequest
@@ -1074,7 +1239,7 @@ export type GetDLQRequest = Message<"forgeagent.v1.GetDLQRequest"> & {
  * Use `create(GetDLQRequestSchema)` to create a new message.
  */
 export const GetDLQRequestSchema: GenMessage<GetDLQRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 22);
+  messageDesc(file_forgeagent_v1_delivery, 27);
 
 /**
  * @generated from message forgeagent.v1.GetDLQResponse
@@ -1091,7 +1256,7 @@ export type GetDLQResponse = Message<"forgeagent.v1.GetDLQResponse"> & {
  * Use `create(GetDLQResponseSchema)` to create a new message.
  */
 export const GetDLQResponseSchema: GenMessage<GetDLQResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 23);
+  messageDesc(file_forgeagent_v1_delivery, 28);
 
 /**
  * @generated from message forgeagent.v1.DeleteDLQRequest
@@ -1108,7 +1273,7 @@ export type DeleteDLQRequest = Message<"forgeagent.v1.DeleteDLQRequest"> & {
  * Use `create(DeleteDLQRequestSchema)` to create a new message.
  */
 export const DeleteDLQRequestSchema: GenMessage<DeleteDLQRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 24);
+  messageDesc(file_forgeagent_v1_delivery, 29);
 
 /**
  * @generated from message forgeagent.v1.DeleteDLQResponse
@@ -1125,7 +1290,7 @@ export type DeleteDLQResponse = Message<"forgeagent.v1.DeleteDLQResponse"> & {
  * Use `create(DeleteDLQResponseSchema)` to create a new message.
  */
 export const DeleteDLQResponseSchema: GenMessage<DeleteDLQResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 25);
+  messageDesc(file_forgeagent_v1_delivery, 30);
 
 /**
  * @generated from message forgeagent.v1.ReplayDLQRequest
@@ -1142,7 +1307,7 @@ export type ReplayDLQRequest = Message<"forgeagent.v1.ReplayDLQRequest"> & {
  * Use `create(ReplayDLQRequestSchema)` to create a new message.
  */
 export const ReplayDLQRequestSchema: GenMessage<ReplayDLQRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 26);
+  messageDesc(file_forgeagent_v1_delivery, 31);
 
 /**
  * @generated from message forgeagent.v1.ReplayDLQResponse
@@ -1174,7 +1339,7 @@ export type ReplayDLQResponse = Message<"forgeagent.v1.ReplayDLQResponse"> & {
  * Use `create(ReplayDLQResponseSchema)` to create a new message.
  */
 export const ReplayDLQResponseSchema: GenMessage<ReplayDLQResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 27);
+  messageDesc(file_forgeagent_v1_delivery, 32);
 
 /**
  * EventService reads recent delivery audit events and publishes manual replay
@@ -1248,6 +1413,14 @@ export const DeliveryService: GenService<{
     methodKind: "unary";
     input: typeof RedeliverIgnoredReceiptRequestSchema;
     output: typeof RedeliverIgnoredReceiptResponseSchema;
+  },
+  /**
+   * @generated from rpc forgeagent.v1.DeliveryService.GetGiteaWebhookDelivery
+   */
+  getGiteaWebhookDelivery: {
+    methodKind: "unary";
+    input: typeof GetGiteaWebhookDeliveryRequestSchema;
+    output: typeof GetGiteaWebhookDeliveryResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_forgeagent_v1_delivery, 1);

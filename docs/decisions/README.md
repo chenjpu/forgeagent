@@ -88,3 +88,4 @@ tests: [path/to/test]
 | [40](040-delivery-history-and-attempt-snapshots.md) | 投递历史台账：根投递记录 + 只追加的处理/重放尝试快照 | active | storage |
 | [41](041-ignored-receipts-and-manual-redeliver.md) | 可恢复忽略记录：项目暂停等可重放忽略单独落库、自动过期与手工重新投递 | active | storage |
 | [42](042-current-state-replay-and-trigger-comment-refs.md) | 重放语义为 Gitea 当前状态重评：不存 webhook body，仅记录定位元数据与触发评论 ID | active | architecture |
+| [43](043-gitea-webhook-delivery-debug-rpc.md) | 调测入口：operator 通过 control 按需读取 Gitea Webhook 投递原文，不落 ForgeAgent 存储 | active | api |

@@ -252,6 +252,62 @@ func TestIgnoredReceiptsProjectionAndRedelivery(t *testing.T) {
 	expectConnectCode(t, resp, body, "failed_precondition")
 }
 
+func TestGetGiteaWebhookDelivery(t *testing.T) {
+	giteaTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/o/r/hooks":
+			_ = json.NewEncoder(w).Encode([]map[string]any{{
+				"id": 42, "type": "gitea", "active": true,
+				"config": map[string]any{"url": "http://relay.local/hooks/demo", "content_type": "json"},
+			}})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/o/r/hooks/42/deliveries/del-1":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"uuid": "del-1", "event_type": "issue_comment",
+				"is_delivered": true, "is_succeeded": true,
+				"delivered_at": "2026-12-29T12:00:00Z",
+				"request": map[string]any{
+					"url": "http://relay.local/hooks/demo", "http_method": "POST",
+					"headers": map[string]string{"Authorization": "Bearer super-secret", "X-Gitea-Event": "issue_comment"},
+					"body":    `{"action":"created","comment":{"body":"hello"}}`,
+				},
+				"response": map[string]any{
+					"status": 200, "headers": map[string]string{"Content-Type": "application/json"},
+					"body": `{"status":"accepted"}`,
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer giteaTS.Close()
+
+	mem := newMemBackend()
+	mem.hasDoc = true
+	mem.doc = settings.Document{Revision: 1, Projects: []settings.Project{{
+		ID: "demo", Name: "Demo", GiteaURL: giteaTS.URL, Repo: "o/r",
+		BotUsername: "bot", Token: "t", WebhookSecret: "s",
+	}}}
+	srv, err := NewServer(&Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}, mem, &fakePublisher{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	ownerAuth := "Bearer " + loginTestUser(t, ts.URL, "admin", "test-password")
+
+	resp, body := rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/GetGiteaWebhookDelivery", ownerAuth, map[string]any{"project": "demo", "delivery": "del-1"})
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"available":true`) ||
+		!strings.Contains(string(body), `"hookId":"42"`) ||
+		!strings.Contains(string(body), `/settings/hooks/42`) ||
+		!strings.Contains(string(body), `"Authorization":"***"`) ||
+		!strings.Contains(string(body), `"eventType":"issue_comment"`) ||
+		!strings.Contains(string(body), `accepted`) ||
+		strings.Contains(string(body), "super-secret") {
+		t.Fatalf("get gitea webhook delivery = %d %s", resp.StatusCode, body)
+	}
+}
+
 func TestDeliveryHistoryUnavailableWithoutDB(t *testing.T) {
 	mem := newMemBackend()
 	srv, err := NewServer(&Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}, mem, &fakePublisher{}, nil)

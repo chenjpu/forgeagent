@@ -47,6 +47,9 @@ const (
 	// DeliveryServiceRedeliverIgnoredReceiptProcedure is the procedure name of the DeliveryService's
 	// RedeliverIgnoredReceipt RPC.
 	DeliveryServiceRedeliverIgnoredReceiptProcedure = "/forgeagent.v1.DeliveryService/RedeliverIgnoredReceipt"
+	// DeliveryServiceGetGiteaWebhookDeliveryProcedure is the procedure name of the DeliveryService's
+	// GetGiteaWebhookDelivery RPC.
+	DeliveryServiceGetGiteaWebhookDeliveryProcedure = "/forgeagent.v1.DeliveryService/GetGiteaWebhookDelivery"
 	// DLQServiceListDLQProcedure is the procedure name of the DLQService's ListDLQ RPC.
 	DLQServiceListDLQProcedure = "/forgeagent.v1.DLQService/ListDLQ"
 	// DLQServiceGetDLQProcedure is the procedure name of the DLQService's GetDLQ RPC.
@@ -195,6 +198,13 @@ var (
 			Procedure:  DeliveryServiceRedeliverIgnoredReceiptProcedure,
 		}
 	})
+	deliveryServiceGetGiteaWebhookDeliverySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_delivery_proto.Services().ByName("DeliveryService").Methods().ByName("GetGiteaWebhookDelivery"),
+			Procedure:  DeliveryServiceGetGiteaWebhookDeliveryProcedure,
+		}
+	})
 )
 
 // DeliveryServiceClient is a client for the forgeagent.v1.DeliveryService service.
@@ -204,6 +214,7 @@ type DeliveryServiceClient interface {
 	ReplayDelivery(context.Context, *v1.ReplayDeliveryRequest) (*v1.ReplayDeliveryResponse, error)
 	ListIgnoredReceipts(context.Context, *v1.ListIgnoredReceiptsRequest) (*v1.ListIgnoredReceiptsResponse, error)
 	RedeliverIgnoredReceipt(context.Context, *v1.RedeliverIgnoredReceiptRequest) (*v1.RedeliverIgnoredReceiptResponse, error)
+	GetGiteaWebhookDelivery(context.Context, *v1.GetGiteaWebhookDeliveryRequest) (*v1.GetGiteaWebhookDeliveryResponse, error)
 }
 
 // NewDeliveryServiceClient constructs a client for the forgeagent.v1.DeliveryService service.
@@ -219,6 +230,7 @@ type DeliveryServiceHandler interface {
 	ReplayDelivery(context.Context, *v1.ReplayDeliveryRequest) (*v1.ReplayDeliveryResponse, error)
 	ListIgnoredReceipts(context.Context, *v1.ListIgnoredReceiptsRequest) (*v1.ListIgnoredReceiptsResponse, error)
 	RedeliverIgnoredReceipt(context.Context, *v1.RedeliverIgnoredReceiptRequest) (*v1.RedeliverIgnoredReceiptResponse, error)
+	GetGiteaWebhookDelivery(context.Context, *v1.GetGiteaWebhookDeliveryRequest) (*v1.GetGiteaWebhookDeliveryResponse, error)
 }
 
 // RegisterDeliveryServiceHandler registers svc as the forgeagent.v1.DeliveryService implementation
@@ -231,6 +243,7 @@ func RegisterDeliveryServiceHandler(server *connect.Server, svc DeliveryServiceH
 		connect.Method{Spec: deliveryServiceReplayDeliverySpec(), Handler: adapter.replayDelivery},
 		connect.Method{Spec: deliveryServiceListIgnoredReceiptsSpec(), Handler: adapter.listIgnoredReceipts},
 		connect.Method{Spec: deliveryServiceRedeliverIgnoredReceiptSpec(), Handler: adapter.redeliverIgnoredReceipt},
+		connect.Method{Spec: deliveryServiceGetGiteaWebhookDeliverySpec(), Handler: adapter.getGiteaWebhookDelivery},
 	)
 }
 
@@ -255,6 +268,10 @@ func (UnimplementedDeliveryServiceHandler) ListIgnoredReceipts(context.Context, 
 
 func (UnimplementedDeliveryServiceHandler) RedeliverIgnoredReceipt(context.Context, *v1.RedeliverIgnoredReceiptRequest) (*v1.RedeliverIgnoredReceiptResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.DeliveryService.RedeliverIgnoredReceipt is not implemented")
+}
+
+func (UnimplementedDeliveryServiceHandler) GetGiteaWebhookDelivery(context.Context, *v1.GetGiteaWebhookDeliveryRequest) (*v1.GetGiteaWebhookDeliveryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.DeliveryService.GetGiteaWebhookDelivery is not implemented")
 }
 
 type deliveryServiceClient struct {
@@ -296,6 +313,14 @@ func (c *deliveryServiceClient) ListIgnoredReceipts(ctx context.Context, req *v1
 func (c *deliveryServiceClient) RedeliverIgnoredReceipt(ctx context.Context, req *v1.RedeliverIgnoredReceiptRequest) (*v1.RedeliverIgnoredReceiptResponse, error) {
 	var res v1.RedeliverIgnoredReceiptResponse
 	if err := c.client.CallUnary(ctx, deliveryServiceRedeliverIgnoredReceiptSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *deliveryServiceClient) GetGiteaWebhookDelivery(ctx context.Context, req *v1.GetGiteaWebhookDeliveryRequest) (*v1.GetGiteaWebhookDeliveryResponse, error) {
+	var res v1.GetGiteaWebhookDeliveryResponse
+	if err := c.client.CallUnary(ctx, deliveryServiceGetGiteaWebhookDeliverySpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -357,6 +382,18 @@ func (h deliveryServiceHandler) redeliverIgnoredReceipt(ctx context.Context, _ c
 		return err
 	}
 	res, err := h.svc.RedeliverIgnoredReceipt(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h deliveryServiceHandler) getGiteaWebhookDelivery(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetGiteaWebhookDeliveryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetGiteaWebhookDelivery(ctx, &req)
 	if err != nil {
 		return err
 	}

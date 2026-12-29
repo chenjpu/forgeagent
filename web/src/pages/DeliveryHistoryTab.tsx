@@ -11,6 +11,7 @@ import { errorMessageKey } from "../lib/errors";
 import { matchesQuery, uniqueSorted } from "../lib/filter";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import { formatDateTime } from "../lib/time";
+import { GiteaDeliveryModalButton } from "./GiteaDeliveryModalButton";
 import type { DeliveryAttempt, DeliveryRecord } from "../gen/forgeagent/v1/delivery_pb";
 
 function historyStatusColor(status: string): string {
@@ -121,11 +122,7 @@ export function DeliveryHistoryTab() {
     const path = rec.domain === "pr" ? `/pulls/${rec.number}` : `/issues/${rec.number}`;
     return `${base}${path}#issuecomment-${commentId.toString()}`;
   };
-  const giteaWebhookURL = (projectId: string) => {
-    const project = projectById.get(projectId);
-    if (!project?.giteaUrl || !project.repo) return "";
-    return `${project.giteaUrl.replace(/\/+$/, "")}/${project.repo}/settings/hooks`;
-  };
+
 
   const rows = history.data?.deliveries ?? [];
   const available = history.data?.available ?? false;
@@ -355,18 +352,11 @@ export function DeliveryHistoryTab() {
                   {t("deliveries.openMessageShort")}
                 </Button>
               ) : null}
-              {giteaWebhookURL(detailRecord.project) ? (
-                <Button
-                  size="small"
-                  icon={<ExportOutlined />}
-                  href={giteaWebhookURL(detailRecord.project)}
-                  target="_blank"
-                  rel="noreferrer"
-                  title={t("deliveries.openGiteaWebhookHint")}
-                >
-                  {t("deliveries.openGiteaWebhook")}
-                </Button>
-              ) : null}
+              <GiteaDeliveryModalButton
+                project={detailRecord.project}
+                delivery={detailRecord.delivery}
+                canOperator={canOperator}
+              />
               <Button
                 size="small"
                 icon={<PlayCircleOutlined />}

@@ -19,6 +19,7 @@ service DeliveryService {
   rpc ReplayDelivery(ReplayDeliveryRequest) returns (ReplayDeliveryResponse);
   rpc ListIgnoredReceipts(ListIgnoredReceiptsRequest) returns (ListIgnoredReceiptsResponse);
   rpc RedeliverIgnoredReceipt(RedeliverIgnoredReceiptRequest) returns (RedeliverIgnoredReceiptResponse);
+  rpc GetGiteaWebhookDelivery(GetGiteaWebhookDeliveryRequest) returns (GetGiteaWebhookDeliveryResponse);
 }
 
 message DeliveryAttempt {
@@ -139,6 +140,42 @@ message RedeliverIgnoredReceiptResponse {
   string delivery = 2;
   string subject = 3;
   Event event = 4;
+}
+
+message GiteaWebhookDeliveryRequest {
+  string url = 1;
+  string http_method = 2;
+  map<string, string> headers = 3;
+  string body = 4;
+}
+
+message GiteaWebhookDeliveryResponse {
+  int32 status = 1;
+  map<string, string> headers = 2;
+  string body = 3;
+}
+
+message GiteaWebhookDelivery {
+  string uuid = 1;
+  string event_type = 2;
+  bool is_delivered = 3;
+  bool is_succeeded = 4;
+  string delivered_at = 5;
+  GiteaWebhookDeliveryRequest request = 6;
+  GiteaWebhookDeliveryResponse response = 7;
+}
+
+message GetGiteaWebhookDeliveryRequest {
+  string project = 1;
+  string delivery = 2;
+}
+
+message GetGiteaWebhookDeliveryResponse {
+  bool available = 1;
+  string reason = 2;
+  int64 hook_id = 3;
+  string hook_url = 4;
+  GiteaWebhookDelivery delivery = 5;
 }
 
 // DLQService exposes dead-letter records and replay/delete operations.

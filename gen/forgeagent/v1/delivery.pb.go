@@ -1130,6 +1130,354 @@ func (x *RedeliverIgnoredReceiptResponse) GetEvent() *Event {
 	return nil
 }
 
+type GiteaWebhookDeliveryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	HttpMethod    string                 `protobuf:"bytes,2,opt,name=http_method,json=httpMethod,proto3" json:"http_method,omitempty"`
+	Headers       map[string]string      `protobuf:"bytes,3,rep,name=headers,proto3" json:"headers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Body          string                 `protobuf:"bytes,4,opt,name=body,proto3" json:"body,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GiteaWebhookDeliveryRequest) Reset() {
+	*x = GiteaWebhookDeliveryRequest{}
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GiteaWebhookDeliveryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GiteaWebhookDeliveryRequest) ProtoMessage() {}
+
+func (x *GiteaWebhookDeliveryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GiteaWebhookDeliveryRequest.ProtoReflect.Descriptor instead.
+func (*GiteaWebhookDeliveryRequest) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *GiteaWebhookDeliveryRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *GiteaWebhookDeliveryRequest) GetHttpMethod() string {
+	if x != nil {
+		return x.HttpMethod
+	}
+	return ""
+}
+
+func (x *GiteaWebhookDeliveryRequest) GetHeaders() map[string]string {
+	if x != nil {
+		return x.Headers
+	}
+	return nil
+}
+
+func (x *GiteaWebhookDeliveryRequest) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+type GiteaWebhookDeliveryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        int32                  `protobuf:"varint,1,opt,name=status,proto3" json:"status,omitempty"`
+	Headers       map[string]string      `protobuf:"bytes,2,rep,name=headers,proto3" json:"headers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Body          string                 `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GiteaWebhookDeliveryResponse) Reset() {
+	*x = GiteaWebhookDeliveryResponse{}
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GiteaWebhookDeliveryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GiteaWebhookDeliveryResponse) ProtoMessage() {}
+
+func (x *GiteaWebhookDeliveryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GiteaWebhookDeliveryResponse.ProtoReflect.Descriptor instead.
+func (*GiteaWebhookDeliveryResponse) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *GiteaWebhookDeliveryResponse) GetStatus() int32 {
+	if x != nil {
+		return x.Status
+	}
+	return 0
+}
+
+func (x *GiteaWebhookDeliveryResponse) GetHeaders() map[string]string {
+	if x != nil {
+		return x.Headers
+	}
+	return nil
+}
+
+func (x *GiteaWebhookDeliveryResponse) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+type GiteaWebhookDelivery struct {
+	state         protoimpl.MessageState        `protogen:"open.v1"`
+	Uuid          string                        `protobuf:"bytes,1,opt,name=uuid,proto3" json:"uuid,omitempty"`
+	EventType     string                        `protobuf:"bytes,2,opt,name=event_type,json=eventType,proto3" json:"event_type,omitempty"`
+	IsDelivered   bool                          `protobuf:"varint,3,opt,name=is_delivered,json=isDelivered,proto3" json:"is_delivered,omitempty"`
+	IsSucceeded   bool                          `protobuf:"varint,4,opt,name=is_succeeded,json=isSucceeded,proto3" json:"is_succeeded,omitempty"`
+	DeliveredAt   string                        `protobuf:"bytes,5,opt,name=delivered_at,json=deliveredAt,proto3" json:"delivered_at,omitempty"`
+	Request       *GiteaWebhookDeliveryRequest  `protobuf:"bytes,6,opt,name=request,proto3" json:"request,omitempty"`
+	Response      *GiteaWebhookDeliveryResponse `protobuf:"bytes,7,opt,name=response,proto3" json:"response,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GiteaWebhookDelivery) Reset() {
+	*x = GiteaWebhookDelivery{}
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GiteaWebhookDelivery) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GiteaWebhookDelivery) ProtoMessage() {}
+
+func (x *GiteaWebhookDelivery) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GiteaWebhookDelivery.ProtoReflect.Descriptor instead.
+func (*GiteaWebhookDelivery) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *GiteaWebhookDelivery) GetUuid() string {
+	if x != nil {
+		return x.Uuid
+	}
+	return ""
+}
+
+func (x *GiteaWebhookDelivery) GetEventType() string {
+	if x != nil {
+		return x.EventType
+	}
+	return ""
+}
+
+func (x *GiteaWebhookDelivery) GetIsDelivered() bool {
+	if x != nil {
+		return x.IsDelivered
+	}
+	return false
+}
+
+func (x *GiteaWebhookDelivery) GetIsSucceeded() bool {
+	if x != nil {
+		return x.IsSucceeded
+	}
+	return false
+}
+
+func (x *GiteaWebhookDelivery) GetDeliveredAt() string {
+	if x != nil {
+		return x.DeliveredAt
+	}
+	return ""
+}
+
+func (x *GiteaWebhookDelivery) GetRequest() *GiteaWebhookDeliveryRequest {
+	if x != nil {
+		return x.Request
+	}
+	return nil
+}
+
+func (x *GiteaWebhookDelivery) GetResponse() *GiteaWebhookDeliveryResponse {
+	if x != nil {
+		return x.Response
+	}
+	return nil
+}
+
+type GetGiteaWebhookDeliveryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Project       string                 `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	Delivery      string                 `protobuf:"bytes,2,opt,name=delivery,proto3" json:"delivery,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetGiteaWebhookDeliveryRequest) Reset() {
+	*x = GetGiteaWebhookDeliveryRequest{}
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetGiteaWebhookDeliveryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetGiteaWebhookDeliveryRequest) ProtoMessage() {}
+
+func (x *GetGiteaWebhookDeliveryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetGiteaWebhookDeliveryRequest.ProtoReflect.Descriptor instead.
+func (*GetGiteaWebhookDeliveryRequest) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *GetGiteaWebhookDeliveryRequest) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *GetGiteaWebhookDeliveryRequest) GetDelivery() string {
+	if x != nil {
+		return x.Delivery
+	}
+	return ""
+}
+
+type GetGiteaWebhookDeliveryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Available     bool                   `protobuf:"varint,1,opt,name=available,proto3" json:"available,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	HookId        int64                  `protobuf:"varint,3,opt,name=hook_id,json=hookId,proto3" json:"hook_id,omitempty"`
+	HookUrl       string                 `protobuf:"bytes,4,opt,name=hook_url,json=hookUrl,proto3" json:"hook_url,omitempty"`
+	Delivery      *GiteaWebhookDelivery  `protobuf:"bytes,5,opt,name=delivery,proto3" json:"delivery,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetGiteaWebhookDeliveryResponse) Reset() {
+	*x = GetGiteaWebhookDeliveryResponse{}
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetGiteaWebhookDeliveryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetGiteaWebhookDeliveryResponse) ProtoMessage() {}
+
+func (x *GetGiteaWebhookDeliveryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetGiteaWebhookDeliveryResponse.ProtoReflect.Descriptor instead.
+func (*GetGiteaWebhookDeliveryResponse) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *GetGiteaWebhookDeliveryResponse) GetAvailable() bool {
+	if x != nil {
+		return x.Available
+	}
+	return false
+}
+
+func (x *GetGiteaWebhookDeliveryResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *GetGiteaWebhookDeliveryResponse) GetHookId() int64 {
+	if x != nil {
+		return x.HookId
+	}
+	return 0
+}
+
+func (x *GetGiteaWebhookDeliveryResponse) GetHookUrl() string {
+	if x != nil {
+		return x.HookUrl
+	}
+	return ""
+}
+
+func (x *GetGiteaWebhookDeliveryResponse) GetDelivery() *GiteaWebhookDelivery {
+	if x != nil {
+		return x.Delivery
+	}
+	return nil
+}
+
 type Event struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Schema   string                 `protobuf:"bytes,1,opt,name=schema,proto3" json:"schema,omitempty"`
@@ -1161,7 +1509,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[13]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1173,7 +1521,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[13]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1186,7 +1534,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{13}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Event) GetSchema() string {
@@ -1346,7 +1694,7 @@ type HookEvent struct {
 
 func (x *HookEvent) Reset() {
 	*x = HookEvent{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[14]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1358,7 +1706,7 @@ func (x *HookEvent) String() string {
 func (*HookEvent) ProtoMessage() {}
 
 func (x *HookEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[14]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1371,7 +1719,7 @@ func (x *HookEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HookEvent.ProtoReflect.Descriptor instead.
 func (*HookEvent) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{14}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *HookEvent) GetTime() string {
@@ -1516,7 +1864,7 @@ type ListEventsRequest struct {
 
 func (x *ListEventsRequest) Reset() {
 	*x = ListEventsRequest{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[15]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1528,7 +1876,7 @@ func (x *ListEventsRequest) String() string {
 func (*ListEventsRequest) ProtoMessage() {}
 
 func (x *ListEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[15]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1541,7 +1889,7 @@ func (x *ListEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEventsRequest.ProtoReflect.Descriptor instead.
 func (*ListEventsRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{15}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListEventsRequest) GetLimit() int32 {
@@ -1560,7 +1908,7 @@ type ListEventsResponse struct {
 
 func (x *ListEventsResponse) Reset() {
 	*x = ListEventsResponse{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[16]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1572,7 +1920,7 @@ func (x *ListEventsResponse) String() string {
 func (*ListEventsResponse) ProtoMessage() {}
 
 func (x *ListEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[16]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1585,7 +1933,7 @@ func (x *ListEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEventsResponse.ProtoReflect.Descriptor instead.
 func (*ListEventsResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{16}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListEventsResponse) GetEvents() []*HookEvent {
@@ -1611,7 +1959,7 @@ type ReplayEventRequest struct {
 
 func (x *ReplayEventRequest) Reset() {
 	*x = ReplayEventRequest{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[17]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1623,7 +1971,7 @@ func (x *ReplayEventRequest) String() string {
 func (*ReplayEventRequest) ProtoMessage() {}
 
 func (x *ReplayEventRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[17]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1636,7 +1984,7 @@ func (x *ReplayEventRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplayEventRequest.ProtoReflect.Descriptor instead.
 func (*ReplayEventRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{17}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ReplayEventRequest) GetProject() string {
@@ -1707,7 +2055,7 @@ type ReplayEventResponse struct {
 
 func (x *ReplayEventResponse) Reset() {
 	*x = ReplayEventResponse{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[18]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1719,7 +2067,7 @@ func (x *ReplayEventResponse) String() string {
 func (*ReplayEventResponse) ProtoMessage() {}
 
 func (x *ReplayEventResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[18]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1732,7 +2080,7 @@ func (x *ReplayEventResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplayEventResponse.ProtoReflect.Descriptor instead.
 func (*ReplayEventResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{18}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ReplayEventResponse) GetStatus() string {
@@ -1789,7 +2137,7 @@ type DLQRecord struct {
 
 func (x *DLQRecord) Reset() {
 	*x = DLQRecord{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[19]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1801,7 +2149,7 @@ func (x *DLQRecord) String() string {
 func (*DLQRecord) ProtoMessage() {}
 
 func (x *DLQRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[19]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1814,7 +2162,7 @@ func (x *DLQRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DLQRecord.ProtoReflect.Descriptor instead.
 func (*DLQRecord) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{19}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *DLQRecord) GetId() string {
@@ -1952,7 +2300,7 @@ type ListDLQRequest struct {
 
 func (x *ListDLQRequest) Reset() {
 	*x = ListDLQRequest{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[20]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1964,7 +2312,7 @@ func (x *ListDLQRequest) String() string {
 func (*ListDLQRequest) ProtoMessage() {}
 
 func (x *ListDLQRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[20]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1977,7 +2325,7 @@ func (x *ListDLQRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDLQRequest.ProtoReflect.Descriptor instead.
 func (*ListDLQRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{20}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ListDLQRequest) GetLimit() int32 {
@@ -1997,7 +2345,7 @@ type ListDLQResponse struct {
 
 func (x *ListDLQResponse) Reset() {
 	*x = ListDLQResponse{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[21]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2009,7 +2357,7 @@ func (x *ListDLQResponse) String() string {
 func (*ListDLQResponse) ProtoMessage() {}
 
 func (x *ListDLQResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[21]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2022,7 +2370,7 @@ func (x *ListDLQResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDLQResponse.ProtoReflect.Descriptor instead.
 func (*ListDLQResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{21}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ListDLQResponse) GetRecords() []*DLQRecord {
@@ -2048,7 +2396,7 @@ type GetDLQRequest struct {
 
 func (x *GetDLQRequest) Reset() {
 	*x = GetDLQRequest{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[22]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2060,7 +2408,7 @@ func (x *GetDLQRequest) String() string {
 func (*GetDLQRequest) ProtoMessage() {}
 
 func (x *GetDLQRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[22]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2073,7 +2421,7 @@ func (x *GetDLQRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDLQRequest.ProtoReflect.Descriptor instead.
 func (*GetDLQRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{22}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *GetDLQRequest) GetId() string {
@@ -2092,7 +2440,7 @@ type GetDLQResponse struct {
 
 func (x *GetDLQResponse) Reset() {
 	*x = GetDLQResponse{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[23]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2104,7 +2452,7 @@ func (x *GetDLQResponse) String() string {
 func (*GetDLQResponse) ProtoMessage() {}
 
 func (x *GetDLQResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[23]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2117,7 +2465,7 @@ func (x *GetDLQResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDLQResponse.ProtoReflect.Descriptor instead.
 func (*GetDLQResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{23}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *GetDLQResponse) GetRecord() *DLQRecord {
@@ -2136,7 +2484,7 @@ type DeleteDLQRequest struct {
 
 func (x *DeleteDLQRequest) Reset() {
 	*x = DeleteDLQRequest{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[24]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2148,7 +2496,7 @@ func (x *DeleteDLQRequest) String() string {
 func (*DeleteDLQRequest) ProtoMessage() {}
 
 func (x *DeleteDLQRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[24]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2161,7 +2509,7 @@ func (x *DeleteDLQRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteDLQRequest.ProtoReflect.Descriptor instead.
 func (*DeleteDLQRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{24}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *DeleteDLQRequest) GetId() string {
@@ -2180,7 +2528,7 @@ type DeleteDLQResponse struct {
 
 func (x *DeleteDLQResponse) Reset() {
 	*x = DeleteDLQResponse{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[25]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2192,7 +2540,7 @@ func (x *DeleteDLQResponse) String() string {
 func (*DeleteDLQResponse) ProtoMessage() {}
 
 func (x *DeleteDLQResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[25]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2205,7 +2553,7 @@ func (x *DeleteDLQResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteDLQResponse.ProtoReflect.Descriptor instead.
 func (*DeleteDLQResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{25}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *DeleteDLQResponse) GetDeleted() string {
@@ -2224,7 +2572,7 @@ type ReplayDLQRequest struct {
 
 func (x *ReplayDLQRequest) Reset() {
 	*x = ReplayDLQRequest{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[26]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2236,7 +2584,7 @@ func (x *ReplayDLQRequest) String() string {
 func (*ReplayDLQRequest) ProtoMessage() {}
 
 func (x *ReplayDLQRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[26]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2249,7 +2597,7 @@ func (x *ReplayDLQRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplayDLQRequest.ProtoReflect.Descriptor instead.
 func (*ReplayDLQRequest) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{26}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ReplayDLQRequest) GetId() string {
@@ -2271,7 +2619,7 @@ type ReplayDLQResponse struct {
 
 func (x *ReplayDLQResponse) Reset() {
 	*x = ReplayDLQResponse{}
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[27]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2283,7 +2631,7 @@ func (x *ReplayDLQResponse) String() string {
 func (*ReplayDLQResponse) ProtoMessage() {}
 
 func (x *ReplayDLQResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_forgeagent_v1_delivery_proto_msgTypes[27]
+	mi := &file_forgeagent_v1_delivery_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2296,7 +2644,7 @@ func (x *ReplayDLQResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplayDLQResponse.ProtoReflect.Descriptor instead.
 func (*ReplayDLQResponse) Descriptor() ([]byte, []int) {
-	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{27}
+	return file_forgeagent_v1_delivery_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ReplayDLQResponse) GetStatus() string {
@@ -2439,7 +2787,41 @@ const file_forgeagent_v1_delivery_proto_rawDesc = "" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x1a\n" +
 	"\bdelivery\x18\x02 \x01(\tR\bdelivery\x12\x18\n" +
 	"\asubject\x18\x03 \x01(\tR\asubject\x12*\n" +
-	"\x05event\x18\x04 \x01(\v2\x14.forgeagent.v1.EventR\x05event\"\xbf\x03\n" +
+	"\x05event\x18\x04 \x01(\v2\x14.forgeagent.v1.EventR\x05event\"\xf3\x01\n" +
+	"\x1bGiteaWebhookDeliveryRequest\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x12\x1f\n" +
+	"\vhttp_method\x18\x02 \x01(\tR\n" +
+	"httpMethod\x12Q\n" +
+	"\aheaders\x18\x03 \x03(\v27.forgeagent.v1.GiteaWebhookDeliveryRequest.HeadersEntryR\aheaders\x12\x12\n" +
+	"\x04body\x18\x04 \x01(\tR\x04body\x1a:\n" +
+	"\fHeadersEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xda\x01\n" +
+	"\x1cGiteaWebhookDeliveryResponse\x12\x16\n" +
+	"\x06status\x18\x01 \x01(\x05R\x06status\x12R\n" +
+	"\aheaders\x18\x02 \x03(\v28.forgeagent.v1.GiteaWebhookDeliveryResponse.HeadersEntryR\aheaders\x12\x12\n" +
+	"\x04body\x18\x03 \x01(\tR\x04body\x1a:\n" +
+	"\fHeadersEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc1\x02\n" +
+	"\x14GiteaWebhookDelivery\x12\x12\n" +
+	"\x04uuid\x18\x01 \x01(\tR\x04uuid\x12\x1d\n" +
+	"\n" +
+	"event_type\x18\x02 \x01(\tR\teventType\x12!\n" +
+	"\fis_delivered\x18\x03 \x01(\bR\visDelivered\x12!\n" +
+	"\fis_succeeded\x18\x04 \x01(\bR\visSucceeded\x12!\n" +
+	"\fdelivered_at\x18\x05 \x01(\tR\vdeliveredAt\x12D\n" +
+	"\arequest\x18\x06 \x01(\v2*.forgeagent.v1.GiteaWebhookDeliveryRequestR\arequest\x12G\n" +
+	"\bresponse\x18\a \x01(\v2+.forgeagent.v1.GiteaWebhookDeliveryResponseR\bresponse\"V\n" +
+	"\x1eGetGiteaWebhookDeliveryRequest\x12\x18\n" +
+	"\aproject\x18\x01 \x01(\tR\aproject\x12\x1a\n" +
+	"\bdelivery\x18\x02 \x01(\tR\bdelivery\"\xcc\x01\n" +
+	"\x1fGetGiteaWebhookDeliveryResponse\x12\x1c\n" +
+	"\tavailable\x18\x01 \x01(\bR\tavailable\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x17\n" +
+	"\ahook_id\x18\x03 \x01(\x03R\x06hookId\x12\x19\n" +
+	"\bhook_url\x18\x04 \x01(\tR\ahookUrl\x12?\n" +
+	"\bdelivery\x18\x05 \x01(\v2#.forgeagent.v1.GiteaWebhookDeliveryR\bdelivery\"\xbf\x03\n" +
 	"\x05Event\x12\x16\n" +
 	"\x06schema\x18\x01 \x01(\tR\x06schema\x12\x1a\n" +
 	"\bdelivery\x18\x02 \x01(\tR\bdelivery\x12\x1a\n" +
@@ -2542,13 +2924,14 @@ const file_forgeagent_v1_delivery_proto_rawDesc = "" +
 	"\fEventService\x12Q\n" +
 	"\n" +
 	"ListEvents\x12 .forgeagent.v1.ListEventsRequest\x1a!.forgeagent.v1.ListEventsResponse\x12T\n" +
-	"\vReplayEvent\x12!.forgeagent.v1.ReplayEventRequest\x1a\".forgeagent.v1.ReplayEventResponse2\x8d\x04\n" +
+	"\vReplayEvent\x12!.forgeagent.v1.ReplayEventRequest\x1a\".forgeagent.v1.ReplayEventResponse2\x87\x05\n" +
 	"\x0fDeliveryService\x12]\n" +
 	"\x0eListDeliveries\x12$.forgeagent.v1.ListDeliveriesRequest\x1a%.forgeagent.v1.ListDeliveriesResponse\x12T\n" +
 	"\vGetDelivery\x12!.forgeagent.v1.GetDeliveryRequest\x1a\".forgeagent.v1.GetDeliveryResponse\x12]\n" +
 	"\x0eReplayDelivery\x12$.forgeagent.v1.ReplayDeliveryRequest\x1a%.forgeagent.v1.ReplayDeliveryResponse\x12l\n" +
 	"\x13ListIgnoredReceipts\x12).forgeagent.v1.ListIgnoredReceiptsRequest\x1a*.forgeagent.v1.ListIgnoredReceiptsResponse\x12x\n" +
-	"\x17RedeliverIgnoredReceipt\x12-.forgeagent.v1.RedeliverIgnoredReceiptRequest\x1a..forgeagent.v1.RedeliverIgnoredReceiptResponse2\xbd\x02\n" +
+	"\x17RedeliverIgnoredReceipt\x12-.forgeagent.v1.RedeliverIgnoredReceiptRequest\x1a..forgeagent.v1.RedeliverIgnoredReceiptResponse\x12x\n" +
+	"\x17GetGiteaWebhookDelivery\x12-.forgeagent.v1.GetGiteaWebhookDeliveryRequest\x1a..forgeagent.v1.GetGiteaWebhookDeliveryResponse2\xbd\x02\n" +
 	"\n" +
 	"DLQService\x12H\n" +
 	"\aListDLQ\x12\x1d.forgeagent.v1.ListDLQRequest\x1a\x1e.forgeagent.v1.ListDLQResponse\x12E\n" +
@@ -2568,7 +2951,7 @@ func file_forgeagent_v1_delivery_proto_rawDescGZIP() []byte {
 	return file_forgeagent_v1_delivery_proto_rawDescData
 }
 
-var file_forgeagent_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_forgeagent_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_forgeagent_v1_delivery_proto_goTypes = []any{
 	(*DeliveryAttempt)(nil),                 // 0: forgeagent.v1.DeliveryAttempt
 	(*DeliveryRecord)(nil),                  // 1: forgeagent.v1.DeliveryRecord
@@ -2583,62 +2966,76 @@ var file_forgeagent_v1_delivery_proto_goTypes = []any{
 	(*ListIgnoredReceiptsResponse)(nil),     // 10: forgeagent.v1.ListIgnoredReceiptsResponse
 	(*RedeliverIgnoredReceiptRequest)(nil),  // 11: forgeagent.v1.RedeliverIgnoredReceiptRequest
 	(*RedeliverIgnoredReceiptResponse)(nil), // 12: forgeagent.v1.RedeliverIgnoredReceiptResponse
-	(*Event)(nil),                           // 13: forgeagent.v1.Event
-	(*HookEvent)(nil),                       // 14: forgeagent.v1.HookEvent
-	(*ListEventsRequest)(nil),               // 15: forgeagent.v1.ListEventsRequest
-	(*ListEventsResponse)(nil),              // 16: forgeagent.v1.ListEventsResponse
-	(*ReplayEventRequest)(nil),              // 17: forgeagent.v1.ReplayEventRequest
-	(*ReplayEventResponse)(nil),             // 18: forgeagent.v1.ReplayEventResponse
-	(*DLQRecord)(nil),                       // 19: forgeagent.v1.DLQRecord
-	(*ListDLQRequest)(nil),                  // 20: forgeagent.v1.ListDLQRequest
-	(*ListDLQResponse)(nil),                 // 21: forgeagent.v1.ListDLQResponse
-	(*GetDLQRequest)(nil),                   // 22: forgeagent.v1.GetDLQRequest
-	(*GetDLQResponse)(nil),                  // 23: forgeagent.v1.GetDLQResponse
-	(*DeleteDLQRequest)(nil),                // 24: forgeagent.v1.DeleteDLQRequest
-	(*DeleteDLQResponse)(nil),               // 25: forgeagent.v1.DeleteDLQResponse
-	(*ReplayDLQRequest)(nil),                // 26: forgeagent.v1.ReplayDLQRequest
-	(*ReplayDLQResponse)(nil),               // 27: forgeagent.v1.ReplayDLQResponse
+	(*GiteaWebhookDeliveryRequest)(nil),     // 13: forgeagent.v1.GiteaWebhookDeliveryRequest
+	(*GiteaWebhookDeliveryResponse)(nil),    // 14: forgeagent.v1.GiteaWebhookDeliveryResponse
+	(*GiteaWebhookDelivery)(nil),            // 15: forgeagent.v1.GiteaWebhookDelivery
+	(*GetGiteaWebhookDeliveryRequest)(nil),  // 16: forgeagent.v1.GetGiteaWebhookDeliveryRequest
+	(*GetGiteaWebhookDeliveryResponse)(nil), // 17: forgeagent.v1.GetGiteaWebhookDeliveryResponse
+	(*Event)(nil),                           // 18: forgeagent.v1.Event
+	(*HookEvent)(nil),                       // 19: forgeagent.v1.HookEvent
+	(*ListEventsRequest)(nil),               // 20: forgeagent.v1.ListEventsRequest
+	(*ListEventsResponse)(nil),              // 21: forgeagent.v1.ListEventsResponse
+	(*ReplayEventRequest)(nil),              // 22: forgeagent.v1.ReplayEventRequest
+	(*ReplayEventResponse)(nil),             // 23: forgeagent.v1.ReplayEventResponse
+	(*DLQRecord)(nil),                       // 24: forgeagent.v1.DLQRecord
+	(*ListDLQRequest)(nil),                  // 25: forgeagent.v1.ListDLQRequest
+	(*ListDLQResponse)(nil),                 // 26: forgeagent.v1.ListDLQResponse
+	(*GetDLQRequest)(nil),                   // 27: forgeagent.v1.GetDLQRequest
+	(*GetDLQResponse)(nil),                  // 28: forgeagent.v1.GetDLQResponse
+	(*DeleteDLQRequest)(nil),                // 29: forgeagent.v1.DeleteDLQRequest
+	(*DeleteDLQResponse)(nil),               // 30: forgeagent.v1.DeleteDLQResponse
+	(*ReplayDLQRequest)(nil),                // 31: forgeagent.v1.ReplayDLQRequest
+	(*ReplayDLQResponse)(nil),               // 32: forgeagent.v1.ReplayDLQResponse
+	nil,                                     // 33: forgeagent.v1.GiteaWebhookDeliveryRequest.HeadersEntry
+	nil,                                     // 34: forgeagent.v1.GiteaWebhookDeliveryResponse.HeadersEntry
 }
 var file_forgeagent_v1_delivery_proto_depIdxs = []int32{
 	0,  // 0: forgeagent.v1.DeliveryRecord.attempts:type_name -> forgeagent.v1.DeliveryAttempt
 	1,  // 1: forgeagent.v1.ListDeliveriesResponse.deliveries:type_name -> forgeagent.v1.DeliveryRecord
 	1,  // 2: forgeagent.v1.GetDeliveryResponse.delivery:type_name -> forgeagent.v1.DeliveryRecord
-	13, // 3: forgeagent.v1.ReplayDeliveryResponse.event:type_name -> forgeagent.v1.Event
+	18, // 3: forgeagent.v1.ReplayDeliveryResponse.event:type_name -> forgeagent.v1.Event
 	8,  // 4: forgeagent.v1.ListIgnoredReceiptsResponse.receipts:type_name -> forgeagent.v1.IgnoredReceipt
-	13, // 5: forgeagent.v1.RedeliverIgnoredReceiptResponse.event:type_name -> forgeagent.v1.Event
-	14, // 6: forgeagent.v1.ListEventsResponse.events:type_name -> forgeagent.v1.HookEvent
-	13, // 7: forgeagent.v1.ReplayEventResponse.event:type_name -> forgeagent.v1.Event
-	13, // 8: forgeagent.v1.DLQRecord.event:type_name -> forgeagent.v1.Event
-	19, // 9: forgeagent.v1.ListDLQResponse.records:type_name -> forgeagent.v1.DLQRecord
-	19, // 10: forgeagent.v1.GetDLQResponse.record:type_name -> forgeagent.v1.DLQRecord
-	13, // 11: forgeagent.v1.ReplayDLQResponse.event:type_name -> forgeagent.v1.Event
-	15, // 12: forgeagent.v1.EventService.ListEvents:input_type -> forgeagent.v1.ListEventsRequest
-	17, // 13: forgeagent.v1.EventService.ReplayEvent:input_type -> forgeagent.v1.ReplayEventRequest
-	2,  // 14: forgeagent.v1.DeliveryService.ListDeliveries:input_type -> forgeagent.v1.ListDeliveriesRequest
-	4,  // 15: forgeagent.v1.DeliveryService.GetDelivery:input_type -> forgeagent.v1.GetDeliveryRequest
-	6,  // 16: forgeagent.v1.DeliveryService.ReplayDelivery:input_type -> forgeagent.v1.ReplayDeliveryRequest
-	9,  // 17: forgeagent.v1.DeliveryService.ListIgnoredReceipts:input_type -> forgeagent.v1.ListIgnoredReceiptsRequest
-	11, // 18: forgeagent.v1.DeliveryService.RedeliverIgnoredReceipt:input_type -> forgeagent.v1.RedeliverIgnoredReceiptRequest
-	20, // 19: forgeagent.v1.DLQService.ListDLQ:input_type -> forgeagent.v1.ListDLQRequest
-	22, // 20: forgeagent.v1.DLQService.GetDLQ:input_type -> forgeagent.v1.GetDLQRequest
-	24, // 21: forgeagent.v1.DLQService.DeleteDLQ:input_type -> forgeagent.v1.DeleteDLQRequest
-	26, // 22: forgeagent.v1.DLQService.ReplayDLQ:input_type -> forgeagent.v1.ReplayDLQRequest
-	16, // 23: forgeagent.v1.EventService.ListEvents:output_type -> forgeagent.v1.ListEventsResponse
-	18, // 24: forgeagent.v1.EventService.ReplayEvent:output_type -> forgeagent.v1.ReplayEventResponse
-	3,  // 25: forgeagent.v1.DeliveryService.ListDeliveries:output_type -> forgeagent.v1.ListDeliveriesResponse
-	5,  // 26: forgeagent.v1.DeliveryService.GetDelivery:output_type -> forgeagent.v1.GetDeliveryResponse
-	7,  // 27: forgeagent.v1.DeliveryService.ReplayDelivery:output_type -> forgeagent.v1.ReplayDeliveryResponse
-	10, // 28: forgeagent.v1.DeliveryService.ListIgnoredReceipts:output_type -> forgeagent.v1.ListIgnoredReceiptsResponse
-	12, // 29: forgeagent.v1.DeliveryService.RedeliverIgnoredReceipt:output_type -> forgeagent.v1.RedeliverIgnoredReceiptResponse
-	21, // 30: forgeagent.v1.DLQService.ListDLQ:output_type -> forgeagent.v1.ListDLQResponse
-	23, // 31: forgeagent.v1.DLQService.GetDLQ:output_type -> forgeagent.v1.GetDLQResponse
-	25, // 32: forgeagent.v1.DLQService.DeleteDLQ:output_type -> forgeagent.v1.DeleteDLQResponse
-	27, // 33: forgeagent.v1.DLQService.ReplayDLQ:output_type -> forgeagent.v1.ReplayDLQResponse
-	23, // [23:34] is the sub-list for method output_type
-	12, // [12:23] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	18, // 5: forgeagent.v1.RedeliverIgnoredReceiptResponse.event:type_name -> forgeagent.v1.Event
+	33, // 6: forgeagent.v1.GiteaWebhookDeliveryRequest.headers:type_name -> forgeagent.v1.GiteaWebhookDeliveryRequest.HeadersEntry
+	34, // 7: forgeagent.v1.GiteaWebhookDeliveryResponse.headers:type_name -> forgeagent.v1.GiteaWebhookDeliveryResponse.HeadersEntry
+	13, // 8: forgeagent.v1.GiteaWebhookDelivery.request:type_name -> forgeagent.v1.GiteaWebhookDeliveryRequest
+	14, // 9: forgeagent.v1.GiteaWebhookDelivery.response:type_name -> forgeagent.v1.GiteaWebhookDeliveryResponse
+	15, // 10: forgeagent.v1.GetGiteaWebhookDeliveryResponse.delivery:type_name -> forgeagent.v1.GiteaWebhookDelivery
+	19, // 11: forgeagent.v1.ListEventsResponse.events:type_name -> forgeagent.v1.HookEvent
+	18, // 12: forgeagent.v1.ReplayEventResponse.event:type_name -> forgeagent.v1.Event
+	18, // 13: forgeagent.v1.DLQRecord.event:type_name -> forgeagent.v1.Event
+	24, // 14: forgeagent.v1.ListDLQResponse.records:type_name -> forgeagent.v1.DLQRecord
+	24, // 15: forgeagent.v1.GetDLQResponse.record:type_name -> forgeagent.v1.DLQRecord
+	18, // 16: forgeagent.v1.ReplayDLQResponse.event:type_name -> forgeagent.v1.Event
+	20, // 17: forgeagent.v1.EventService.ListEvents:input_type -> forgeagent.v1.ListEventsRequest
+	22, // 18: forgeagent.v1.EventService.ReplayEvent:input_type -> forgeagent.v1.ReplayEventRequest
+	2,  // 19: forgeagent.v1.DeliveryService.ListDeliveries:input_type -> forgeagent.v1.ListDeliveriesRequest
+	4,  // 20: forgeagent.v1.DeliveryService.GetDelivery:input_type -> forgeagent.v1.GetDeliveryRequest
+	6,  // 21: forgeagent.v1.DeliveryService.ReplayDelivery:input_type -> forgeagent.v1.ReplayDeliveryRequest
+	9,  // 22: forgeagent.v1.DeliveryService.ListIgnoredReceipts:input_type -> forgeagent.v1.ListIgnoredReceiptsRequest
+	11, // 23: forgeagent.v1.DeliveryService.RedeliverIgnoredReceipt:input_type -> forgeagent.v1.RedeliverIgnoredReceiptRequest
+	16, // 24: forgeagent.v1.DeliveryService.GetGiteaWebhookDelivery:input_type -> forgeagent.v1.GetGiteaWebhookDeliveryRequest
+	25, // 25: forgeagent.v1.DLQService.ListDLQ:input_type -> forgeagent.v1.ListDLQRequest
+	27, // 26: forgeagent.v1.DLQService.GetDLQ:input_type -> forgeagent.v1.GetDLQRequest
+	29, // 27: forgeagent.v1.DLQService.DeleteDLQ:input_type -> forgeagent.v1.DeleteDLQRequest
+	31, // 28: forgeagent.v1.DLQService.ReplayDLQ:input_type -> forgeagent.v1.ReplayDLQRequest
+	21, // 29: forgeagent.v1.EventService.ListEvents:output_type -> forgeagent.v1.ListEventsResponse
+	23, // 30: forgeagent.v1.EventService.ReplayEvent:output_type -> forgeagent.v1.ReplayEventResponse
+	3,  // 31: forgeagent.v1.DeliveryService.ListDeliveries:output_type -> forgeagent.v1.ListDeliveriesResponse
+	5,  // 32: forgeagent.v1.DeliveryService.GetDelivery:output_type -> forgeagent.v1.GetDeliveryResponse
+	7,  // 33: forgeagent.v1.DeliveryService.ReplayDelivery:output_type -> forgeagent.v1.ReplayDeliveryResponse
+	10, // 34: forgeagent.v1.DeliveryService.ListIgnoredReceipts:output_type -> forgeagent.v1.ListIgnoredReceiptsResponse
+	12, // 35: forgeagent.v1.DeliveryService.RedeliverIgnoredReceipt:output_type -> forgeagent.v1.RedeliverIgnoredReceiptResponse
+	17, // 36: forgeagent.v1.DeliveryService.GetGiteaWebhookDelivery:output_type -> forgeagent.v1.GetGiteaWebhookDeliveryResponse
+	26, // 37: forgeagent.v1.DLQService.ListDLQ:output_type -> forgeagent.v1.ListDLQResponse
+	28, // 38: forgeagent.v1.DLQService.GetDLQ:output_type -> forgeagent.v1.GetDLQResponse
+	30, // 39: forgeagent.v1.DLQService.DeleteDLQ:output_type -> forgeagent.v1.DeleteDLQResponse
+	32, // 40: forgeagent.v1.DLQService.ReplayDLQ:output_type -> forgeagent.v1.ReplayDLQResponse
+	29, // [29:41] is the sub-list for method output_type
+	17, // [17:29] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_forgeagent_v1_delivery_proto_init() }
@@ -2652,7 +3049,7 @@ func file_forgeagent_v1_delivery_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_forgeagent_v1_delivery_proto_rawDesc), len(file_forgeagent_v1_delivery_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   28,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

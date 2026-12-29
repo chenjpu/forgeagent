@@ -14,6 +14,7 @@ import { matchesQuery, uniqueSorted } from "../lib/filter";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import { formatDateTime } from "../lib/time";
 import { DeliveryHistoryTab } from "./DeliveryHistoryTab";
+import { GiteaDeliveryModalButton } from "./GiteaDeliveryModalButton";
 import { IgnoredReceiptsPanel } from "./IgnoredReceiptsPanel";
 import type { HookEvent } from "../gen/forgeagent/v1/delivery_pb";
 
@@ -68,11 +69,7 @@ export function DeliveriesPage() {
     const path = ev.domain === "pr" ? `/pulls/${ev.number}` : `/issues/${ev.number}`;
     return `${base}${path}`;
   };
-  const giteaWebhookURL = (projectId: string) => {
-    const project = projectById.get(projectId);
-    if (!project?.giteaUrl || !project.repo) return "";
-    return `${project.giteaUrl.replace(/\/+$/, "")}/${project.repo}/settings/hooks`;
-  };
+
   const replay = useMutation({
     mutationFn: (ev: HookEvent) =>
       eventClient.replayEvent({
@@ -513,18 +510,11 @@ export function DeliveriesPage() {
                   {t("deliveries.openMessageShort")}
                 </Button>
               ) : null}
-              {giteaWebhookURL(detail.project) ? (
-                <Button
-                  size="small"
-                  icon={<ExportOutlined />}
-                  href={giteaWebhookURL(detail.project)}
-                  target="_blank"
-                  rel="noreferrer"
-                  title={t("deliveries.openGiteaWebhookHint")}
-                >
-                  {t("deliveries.openGiteaWebhook")}
-                </Button>
-              ) : null}
+              <GiteaDeliveryModalButton
+                project={detail.project}
+                delivery={detail.delivery}
+                canOperator={canOperator}
+              />
               <Button
                 size="small"
                 icon={<PlayCircleOutlined />}
@@ -600,24 +590,13 @@ export function DeliveriesPage() {
             </Descriptions.Item>
             <Descriptions.Item label={t("deliveries.actor")}>{detail.actor || "-"}</Descriptions.Item>
             <Descriptions.Item label={t("deliveries.giteaEntry")}>
-              <Space size={12} wrap>
-                {giteaMessageURL(detail) ? (
-                  <a href={giteaMessageURL(detail)} target="_blank" rel="noreferrer">
-                    {t("deliveries.openMessageShort")}
-                  </a>
-                ) : null}
-                {giteaWebhookURL(detail.project) ? (
-                  <a
-                    href={giteaWebhookURL(detail.project)}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={t("deliveries.openGiteaWebhookHint")}
-                  >
-                    {t("deliveries.openGiteaWebhook")}
-                  </a>
-                ) : null}
-                {!giteaMessageURL(detail) && !giteaWebhookURL(detail.project) ? "-" : null}
-              </Space>
+              {giteaMessageURL(detail) ? (
+                <a href={giteaMessageURL(detail)} target="_blank" rel="noreferrer">
+                  {t("deliveries.openMessageShort")}
+                </a>
+              ) : (
+                "-"
+              )}
             </Descriptions.Item>
           </Descriptions>
         ) : null}
