@@ -1,5 +1,5 @@
 import { SearchOutlined, UndoOutlined } from "@ant-design/icons";
-import { App, Button, Card, Input, Space, Table, Tag, Tooltip, Typography } from "antd";
+import { App, Button, Card, Input, Space, Table, Tabs, Tag, Tooltip, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,6 +22,7 @@ export function SessionsPage() {
   const role = me.data?.user?.role ?? "viewer";
   const canOperator = role === "owner" || role === "admin" || role === "operator";
   const [query, setQuery] = useState("");
+  const [activeTab, setActiveTab] = useState("resources");
   const state = useQuery({
     queryKey: ["state"],
     queryFn: () => stateClient.getState({}),
@@ -74,6 +75,7 @@ export function SessionsPage() {
     [pending, query],
   );
   const hasFilters = Boolean(query.trim());
+  const activeCount = activeTab === "pending" ? filteredPending.length : filteredResources.length;
 
   return (
     <div>
@@ -105,14 +107,22 @@ export function SessionsPage() {
                 {t("common.clearFilters")}
               </Button>
               <Typography.Text type="secondary">
-                {t("common.totalItems", { total: filteredResources.length + filteredPending.length })}
+                {t("common.totalItems", { total: activeCount })}
               </Typography.Text>
             </Space>
-            <Card title={t("sessions.resources")} style={{ marginBottom: 16 }}>
-              {resources.length === 0 ? (
-                <div className="page-subtitle">{t("sessions.emptyResources")}</div>
-              ) : (
-                <Table<Resource>
+            <Tabs
+              activeKey={activeTab}
+              onChange={setActiveTab}
+              items={[
+                {
+                  key: "resources",
+                  label: t("sessions.resourcesTab", { count: resources.length }),
+                  children: (
+                    <Card>
+                      {resources.length === 0 ? (
+                        <div className="page-subtitle">{t("sessions.emptyResources")}</div>
+                      ) : (
+                        <Table<Resource>
                   rowKey="key"
                   size="small"
                   pagination={{
@@ -220,46 +230,55 @@ export function SessionsPage() {
                         </Button>
                       ),
                     },
-                  ]}
-                />
-              )}
-            </Card>
-
-            <Card title={t("sessions.pending")}>
-              {pending.length === 0 ? (
-                <div className="page-subtitle">{t("sessions.emptyPending")}</div>
-              ) : (
-                <Table<Pending>
-                  rowKey={(p) => `${p.key}:${p.delivery}:${p.seq}`}
-                  size="small"
-                  pagination={{
-                    pageSize: 20,
-                    showSizeChanger: true,
-                    showTotal: (total) => t("common.totalItems", { total }),
-                  }}
-                  locale={{ emptyText: hasFilters ? t("sessions.emptyFilteredPending") : t("common.empty") }}
-                  dataSource={filteredPending}
-                  scroll={{ x: 1000 }}
-                  columns={[
-                    {
-                      title: t("sessions.key"),
-                      dataIndex: "key",
-                      render: (v: string) => <span className="mono">{v}</span>,
-                    },
-                    {
-                      title: t("sessions.delivery"),
-                      dataIndex: "delivery",
-                      render: (v: string) => <span className="mono">{v}</span>,
-                    },
-                    { title: t("sessions.kind"), dataIndex: "kind" },
-                    { title: t("sessions.action"), dataIndex: "action" },
-                    { title: t("sessions.actor"), dataIndex: "actor", render: (v) => v || "-" },
-                    { title: t("sessions.received"), dataIndex: "receivedAt", render: (v) => formatDateTime(v) },
-                    { title: t("sessions.seq"), dataIndex: "seq" },
-                  ]}
-                />
-              )}
-            </Card>
+                          ]}
+                        />
+                      )}
+                    </Card>
+                  ),
+                },
+                {
+                  key: "pending",
+                  label: t("sessions.pendingTab", { count: pending.length }),
+                  children: (
+                    <Card>
+                      {pending.length === 0 ? (
+                        <div className="page-subtitle">{t("sessions.emptyPending")}</div>
+                      ) : (
+                        <Table<Pending>
+                          rowKey={(p) => `${p.key}:${p.delivery}:${p.seq}`}
+                          size="small"
+                          pagination={{
+                            pageSize: 20,
+                            showSizeChanger: true,
+                            showTotal: (total) => t("common.totalItems", { total }),
+                          }}
+                          locale={{ emptyText: hasFilters ? t("sessions.emptyFilteredPending") : t("common.empty") }}
+                          dataSource={filteredPending}
+                          scroll={{ x: 1000 }}
+                          columns={[
+                            {
+                              title: t("sessions.key"),
+                              dataIndex: "key",
+                              render: (v: string) => <span className="mono">{v}</span>,
+                            },
+                            {
+                              title: t("sessions.delivery"),
+                              dataIndex: "delivery",
+                              render: (v: string) => <span className="mono">{v}</span>,
+                            },
+                            { title: t("sessions.kind"), dataIndex: "kind" },
+                            { title: t("sessions.action"), dataIndex: "action" },
+                            { title: t("sessions.actor"), dataIndex: "actor", render: (v) => v || "-" },
+                            { title: t("sessions.received"), dataIndex: "receivedAt", render: (v) => formatDateTime(v) },
+                            { title: t("sessions.seq"), dataIndex: "seq" },
+                          ]}
+                        />
+                      )}
+                    </Card>
+                  ),
+                },
+              ]}
+            />
           </>
         )}
       </AsyncView>
