@@ -33,7 +33,7 @@ func TestListWorkersShowsDisabledRegisteredAgentOffline(t *testing.T) {
 	mem.mu.Lock()
 	mem.workers = []state.WorkerStatus{{
 		WorkerHeartbeat: state.WorkerHeartbeat{
-			WorkerID: "0001", Hostname: "host1", Version: "0.2.0",
+			WorkerID: "0001", Hostname: "host1", Version: "0.3.0",
 			Summary: &state.WorkerSummary{RecentErrors: []state.WorkerError{{
 				Key: "gitea/zuoke/issue/21", Delivery: "d-1", Kind: "comment", Action: "created",
 				Error: "x509: certificate signed by unknown authority", At: "2026-12-28T07:57:28Z",

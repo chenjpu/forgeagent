@@ -12,11 +12,12 @@ import (
 
 	"github.com/chenjpu/forgeagent/internal/auth"
 	"github.com/chenjpu/forgeagent/internal/state"
+	"github.com/chenjpu/forgeagent/internal/version"
 )
 
 func heartbeatRequest(t *testing.T, workerID, token string) *http.Request {
 	t.Helper()
-	body := `{"worker_id":"` + workerID + `","hostname":"host","version":"test","interval_seconds":5}`
+	body := `{"worker_id":"` + workerID + `","hostname":"host","version":"` + version.Version + `","interval_seconds":5}`
 	req := httptest.NewRequest(http.MethodPost, "/api/workers/heartbeat", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {

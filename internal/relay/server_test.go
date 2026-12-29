@@ -17,6 +17,7 @@ import (
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
 	"github.com/chenjpu/forgeagent/internal/state"
+	"github.com/chenjpu/forgeagent/internal/version"
 )
 
 type fakePublisher struct {
@@ -215,6 +216,88 @@ func TestHookPublishFailureIsRetryable(t *testing.T) {
 	}
 }
 
+func TestWorkerHeartbeatVersionCompatibility(t *testing.T) {
+	cfg, err := ParseConfig([]byte(`{
+		"listen": "127.0.0.1:0",
+		"nats_url": "nats://127.0.0.1:4222",
+		"min_worker_version": "0.3.0-rc.0",
+		"projects": [{
+			"id": "demo", "gitea_url": "https://git.example", "repo": "chenjpu/demo",
+			"webhook_secret": "very-secret", "bot_username": "agent-bot"
+		}]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewServer(cfg, &fakePublisher{}, log.New(io.Discard, "", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	coord := s.coord.(*memoryCoord)
+	coord.putAgent(state.AgentRecord{WorkerID: "worker-old", TokenHash: auth.HashSessionToken("token-old")})
+	coord.putAgent(state.AgentRecord{WorkerID: "worker-bad", TokenHash: auth.HashSessionToken("token-bad")})
+	fixed := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return fixed }
+
+	post := func(workerID, token, workerVersion string) *httptest.ResponseRecorder {
+		t.Helper()
+		body := `{"worker_id":"` + workerID + `","hostname":"host","version":"` + workerVersion + `","interval_seconds":5}`
+		req := httptest.NewRequest(http.MethodPost, "/api/workers/heartbeat", bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rr := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rr, req)
+		return rr
+	}
+
+	// Outdated within the same compatibility line stays online/available with a
+	// warning returned to the worker.
+	rr := post("worker-old", "token-old", "0.3.0-rc.1")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("outdated heartbeat status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	var ack map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &ack); err != nil {
+		t.Fatal(err)
+	}
+	if ack["version_status"] != version.StatusOutdated || ack["version_warning"] == "" ||
+		ack["server_version"] != version.Version || ack["min_worker_version"] != "0.3.0-rc.0" {
+		t.Fatalf("outdated heartbeat response = %+v", ack)
+	}
+
+	// A different compatibility line is rejected with 403 so old workers stop,
+	// and a non-online snapshot is retained for console visibility.
+	rr = post("worker-bad", "token-bad", "0.4.0")
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("unsupported heartbeat status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	var errBody map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &errBody); err != nil {
+		t.Fatal(err)
+	}
+	if errBody["code"] != "unsupported_version" || errBody["server_version"] != version.Version ||
+		errBody["min_worker_version"] != "0.3.0-rc.0" || errBody["error"] == "" {
+		t.Fatalf("unsupported heartbeat body = %+v", errBody)
+	}
+
+	list, err := s.coord.ListWorkers(fixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]WorkerStatus{}
+	for _, w := range list {
+		byID[w.WorkerID] = w
+	}
+	old := byID["worker-old"]
+	if old.VersionStatus != version.StatusOutdated || !old.Online || !old.Compatible || !old.Available || old.VersionWarning == "" {
+		t.Fatalf("outdated worker status = %+v", old)
+	}
+	bad := byID["worker-bad"]
+	if bad.VersionStatus != version.StatusUnsupported || bad.Online || bad.Compatible || bad.Available ||
+		bad.VersionWarning == "" || bad.ServerVersion != version.Version {
+		t.Fatalf("unsupported worker status = %+v", bad)
+	}
+}
+
 func TestWorkerHeartbeatAndStatus(t *testing.T) {
 	s := newTestServer(t, &fakePublisher{})
 	s.coord.(*memoryCoord).putAgent(state.AgentRecord{
@@ -223,7 +306,7 @@ func TestWorkerHeartbeatAndStatus(t *testing.T) {
 	fixed := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return fixed }
 
-	body := `{"worker_id":"worker-a","hostname":"host1","version":"test","projects":["demo"],"interval_seconds":5}`
+	body := `{"worker_id":"worker-a","hostname":"host1","version":"` + version.Version + `","projects":["demo"],"interval_seconds":5}`
 	req := httptest.NewRequest(http.MethodPost, "/api/workers/heartbeat", bytes.NewBufferString(body))
 	req.Header.Set("Authorization", "Bearer worker-a-token")
 	rr := httptest.NewRecorder()

@@ -300,6 +300,15 @@ func (b *DBBackend) ListReplies(limit int) ([]state.ReplyRecord, error) {
 	return b.kv.ListReplies(limit)
 }
 
+// UpsertWorker records an incompatible bootstrap snapshot in the hot KV
+// worker registry when supported by the wrapped backend.
+func (b *DBBackend) UpsertWorker(hb state.WorkerHeartbeat, remote string, ttl time.Duration, now time.Time) error {
+	if wb, ok := b.kv.(WorkerSnapshotBackend); ok {
+		return wb.UpsertWorker(hb, remote, ttl, now)
+	}
+	return nil
+}
+
 // FindReplyByDelivery delegates replay reply lookup to the hot KV reply log.
 func (b *DBBackend) FindReplyByDelivery(delivery string) (state.ReplyRecord, bool, error) {
 	if lookup, ok := b.kv.(ReplyLookupBackend); ok {

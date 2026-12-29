@@ -347,6 +347,29 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if d := 3 * time.Duration(hb.IntervalSeconds) * time.Second; d > ttl {
 		ttl = d
 	}
+	compat := version.Check(version.Version, s.cfg.MinWorkerVersionValue(), hb.Version)
+	hb.VersionStatus = compat.Status
+	hb.VersionWarning = compat.Warning
+	hb.ServerVersion = compat.ServerVersion
+	hb.MinWorkerVersion = compat.MinWorkerVersion
+	if compat.Status == version.StatusUnsupported {
+		// Persist an incompatible snapshot so the console can show which
+		// worker needs an upgrade, but never mark it online/available. 403
+		// makes older workers stop their heartbeat loop instead of retrying
+		// and continuing to consume events.
+		if err := s.coord.UpsertWorker(hb, remoteHost(r), ttl, now); err != nil {
+			s.logf("relay: persist incompatible heartbeat worker_id=%s failed: %v", hb.WorkerID, err)
+		}
+		s.logf("relay: worker heartbeat rejected unsupported version worker_id=%s version=%s", hb.WorkerID, compat.WorkerVersion)
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error":              compat.Warning,
+			"code":               "unsupported_version",
+			"server_version":     compat.ServerVersion,
+			"min_worker_version": compat.MinWorkerVersion,
+			"worker_version":     compat.WorkerVersion,
+		})
+		return
+	}
 	if err := s.coord.UpsertWorker(hb, remoteHost(r), ttl, now); err != nil {
 		s.logf("relay: persist heartbeat worker_id=%s failed: %v", hb.WorkerID, err)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "failed to persist heartbeat"})
@@ -357,6 +380,10 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		"worker_id":             hb.WorkerID,
 		"server_time":           now.Format(time.RFC3339),
 		"interval_hint_seconds": 15,
+		"version_status":        compat.Status,
+		"version_warning":       compat.Warning,
+		"server_version":        compat.ServerVersion,
+		"min_worker_version":    compat.MinWorkerVersion,
 	})
 }
 

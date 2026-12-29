@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/chenjpu/forgeagent/internal/opencode"
 	"github.com/chenjpu/forgeagent/internal/settings"
 	"github.com/chenjpu/forgeagent/internal/state"
+	"github.com/chenjpu/forgeagent/internal/version"
 	"github.com/chenjpu/forgeagent/internal/worker"
 )
 
@@ -51,6 +53,12 @@ func run(configPath string) error {
 		cancel()
 		if err != nil {
 			return fmt.Errorf("worker bootstrap: %w", err)
+		}
+		if info.VersionStatus == version.StatusOutdated && strings.TrimSpace(info.VersionWarning) != "" {
+			logger.Printf("worker: WARNING %s", info.VersionWarning)
+		}
+		if err := info.CompatibilityError(); err != nil {
+			return fmt.Errorf("worker version rejected: %w", err)
 		}
 		if err := cfg.ApplyBootstrap(info); err != nil {
 			return fmt.Errorf("apply bootstrap settings: %w", err)

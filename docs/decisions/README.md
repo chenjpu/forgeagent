@@ -84,3 +84,4 @@ tests: [path/to/test]
 | [36](036-human-design-confirmation-approval.md) | 人类设计确认评论同步批准状态（修订决策 32） | active | security |
 | [37](037-workflow-kit-export.md) | 项目接入套件 Phase 1：workflow 模板导出与标签清单 | active | api |
 | [38](038-replay-edit-original-reply.md) | 手动重放覆盖原回复评论并保留投递关联 | active | architecture |
+| [39](039-worker-version-compatibility.md) | Worker 版本兼容检查、警告与自动不可用 | active | architecture |

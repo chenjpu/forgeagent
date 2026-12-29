@@ -67,15 +67,16 @@ func TestParseConfigAllowsEmptyProjects(t *testing.T) {
 
 func TestParseConfigRejectsBadEventStreamSettings(t *testing.T) {
 	for name, raw := range map[string]string{
-		"bad prefix":    `{"kv_prefix":"bad prefix","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
-		"bad publish":   `{"publish_timeout":"nope","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
-		"zero publish":  `{"publish_timeout":"0s","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
-		"bad event_ttl": `{"event_ttl":"-1s","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
-		"bad ack_wait":  `{"ack_wait":"nope","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
-		"negative max":  `{"max_deliver":-1,"projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
-		"huge max":      `{"max_deliver":1001,"projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
-		"bad dlq_ttl":   `{"dlq_ttl":"0s","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
-		"bad sweep":     `{"sweep_interval":"nope","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
+		"bad prefix":     `{"kv_prefix":"bad prefix","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
+		"bad publish":    `{"publish_timeout":"nope","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
+		"zero publish":   `{"publish_timeout":"0s","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
+		"bad event_ttl":  `{"event_ttl":"-1s","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
+		"bad ack_wait":   `{"ack_wait":"nope","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
+		"negative max":   `{"max_deliver":-1,"projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
+		"huge max":       `{"max_deliver":1001,"projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
+		"bad dlq_ttl":    `{"dlq_ttl":"0s","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
+		"bad sweep":      `{"sweep_interval":"nope","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
+		"bad min_worker": `{"min_worker_version":"nope","projects":[{"id":"demo","repo":"o/r","webhook_secret":"s"}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := ParseConfig([]byte(raw)); err == nil {

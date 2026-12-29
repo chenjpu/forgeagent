@@ -13,6 +13,7 @@ import (
 	"github.com/nats-io/nats.go"
 
 	"github.com/chenjpu/forgeagent/internal/event"
+	"github.com/chenjpu/forgeagent/internal/version"
 )
 
 // KVOptions configures the JetStream KV buckets used by the event platform.
@@ -502,9 +503,15 @@ func (s *KVStore) ListWorkers(now time.Time) ([]WorkerStatus, error) {
 		}
 		last, err := time.Parse(time.RFC3339, rec.LastSeen)
 		online := err == nil && now.Sub(last) <= ttl
+		compatible := rec.Heartbeat.VersionStatus != version.StatusUnsupported
+		if !compatible {
+			online = false
+		}
 		out = append(out, WorkerStatus{
 			WorkerHeartbeat: rec.Heartbeat,
 			Online:          online,
+			Compatible:      compatible,
+			Available:       online && compatible,
 			LastSeen:        rec.LastSeen,
 			RemoteAddr:      rec.RemoteAddr,
 			StaleAfterSecs:  int(ttl.Seconds()),

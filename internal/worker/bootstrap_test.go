@@ -11,17 +11,18 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/chenjpu/forgeagent/gen/forgeagent/v1"
+	"github.com/chenjpu/forgeagent/internal/version"
 )
 
 func TestBootstrapFetchesSharedSettingsWithBearerToken(t *testing.T) {
 	const token = "agent-bootstrap-token"
-	var gotAuth, gotPath, gotWorkerID string
+	var gotAuth, gotPath, gotWorkerID, gotClientVersion string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth, gotPath = r.Header.Get("Authorization"), r.URL.Path
 		body, _ := io.ReadAll(r.Body)
 		var req v1.BootstrapRequest
 		_ = proto.Unmarshal(body, &req)
-		gotWorkerID = req.GetWorkerId()
+		gotWorkerID, gotClientVersion = req.GetWorkerId(), req.GetClientVersion()
 		resp, _ := proto.Marshal(&v1.BootstrapResponse{
 			WorkerId:          "worker-1",
 			NatsUrl:           "nats://nats.example:4222",
@@ -34,6 +35,10 @@ func TestBootstrapFetchesSharedSettingsWithBearerToken(t *testing.T) {
 			SweepInterval:     "15s",
 			InflightTtl:       "26h0m0s",
 			GuardrailsBackend: "database",
+			ServerVersion:     version.Version,
+			MinWorkerVersion:  version.Version,
+			VersionStatus:     version.StatusOutdated,
+			VersionWarning:    "worker is outdated",
 		})
 		w.Header().Set("Content-Type", "application/proto")
 		_, _ = w.Write(resp)
@@ -47,11 +52,23 @@ func TestBootstrapFetchesSharedSettingsWithBearerToken(t *testing.T) {
 	if gotPath != "/forgeagent.v1.WorkerService/Bootstrap" || gotAuth != "Bearer "+token || gotWorkerID != "worker-1" {
 		t.Fatalf("request path=%q auth=%q worker=%q", gotPath, gotAuth, gotWorkerID)
 	}
+	if gotClientVersion != version.Version {
+		t.Fatalf("bootstrap client_version = %q, want %q", gotClientVersion, version.Version)
+	}
 	if info.WorkerID != "worker-1" || info.NATSURL != "nats://nats.example:4222" || info.KVPrefix != "demo_pfx" ||
 		info.RelayURL != "https://relay.example" || info.EventTTL != "2h0m0s" || info.AckWait != "45s" ||
 		info.MaxDeliver != 7 || info.DLQTTL != "72h0m0s" || info.SweepInterval != "15s" ||
-		info.InflightTTL != "26h0m0s" || info.GuardrailsBackend != "database" {
+		info.InflightTTL != "26h0m0s" || info.GuardrailsBackend != "database" ||
+		info.ServerVersion != version.Version || info.VersionStatus != version.StatusOutdated ||
+		info.VersionWarning != "worker is outdated" || info.MinWorkerVersion != version.Version {
 		t.Fatalf("bootstrap info = %+v", info)
+	}
+	if err := info.CompatibilityError(); err != nil {
+		t.Fatalf("outdated bootstrap must remain usable, got %v", err)
+	}
+	if err := (&BootstrapInfo{VersionStatus: version.StatusUnsupported, VersionWarning: "upgrade required"}).CompatibilityError(); err == nil ||
+		!strings.Contains(err.Error(), "upgrade required") {
+		t.Fatalf("unsupported bootstrap error = %v", err)
 	}
 }
 

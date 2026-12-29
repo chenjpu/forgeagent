@@ -159,6 +159,9 @@ type GetOverviewResponse struct {
 	LastReconcileAt        string                 `protobuf:"bytes,10,opt,name=last_reconcile_at,json=lastReconcileAt,proto3" json:"last_reconcile_at,omitempty"`
 	LastReconcileChecked   uint32                 `protobuf:"varint,11,opt,name=last_reconcile_checked,json=lastReconcileChecked,proto3" json:"last_reconcile_checked,omitempty"`
 	LastReconcileSubmitted uint32                 `protobuf:"varint,12,opt,name=last_reconcile_submitted,json=lastReconcileSubmitted,proto3" json:"last_reconcile_submitted,omitempty"`
+	MinWorkerVersion       string                 `protobuf:"bytes,13,opt,name=min_worker_version,json=minWorkerVersion,proto3" json:"min_worker_version,omitempty"`
+	WorkersOutdated        uint32                 `protobuf:"varint,14,opt,name=workers_outdated,json=workersOutdated,proto3" json:"workers_outdated,omitempty"`
+	WorkersIncompatible    uint32                 `protobuf:"varint,15,opt,name=workers_incompatible,json=workersIncompatible,proto3" json:"workers_incompatible,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -277,6 +280,27 @@ func (x *GetOverviewResponse) GetLastReconcileSubmitted() uint32 {
 	return 0
 }
 
+func (x *GetOverviewResponse) GetMinWorkerVersion() string {
+	if x != nil {
+		return x.MinWorkerVersion
+	}
+	return ""
+}
+
+func (x *GetOverviewResponse) GetWorkersOutdated() uint32 {
+	if x != nil {
+		return x.WorkersOutdated
+	}
+	return 0
+}
+
+func (x *GetOverviewResponse) GetWorkersIncompatible() uint32 {
+	if x != nil {
+		return x.WorkersIncompatible
+	}
+	return 0
+}
+
 var File_forgeagent_v1_system_proto protoreflect.FileDescriptor
 
 const file_forgeagent_v1_system_proto_rawDesc = "" +
@@ -286,7 +310,7 @@ const file_forgeagent_v1_system_proto_rawDesc = "" +
 	"\x0eHealthResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\"\x14\n" +
-	"\x12GetOverviewRequest\"\xd2\x03\n" +
+	"\x12GetOverviewRequest\"\xde\x04\n" +
 	"\x13GetOverviewResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x1a\n" +
 	"\bprojects\x18\x02 \x01(\rR\bprojects\x12'\n" +
@@ -300,7 +324,10 @@ const file_forgeagent_v1_system_proto_rawDesc = "" +
 	"\x11last_reconcile_at\x18\n" +
 	" \x01(\tR\x0flastReconcileAt\x124\n" +
 	"\x16last_reconcile_checked\x18\v \x01(\rR\x14lastReconcileChecked\x128\n" +
-	"\x18last_reconcile_submitted\x18\f \x01(\rR\x16lastReconcileSubmitted2\xac\x01\n" +
+	"\x18last_reconcile_submitted\x18\f \x01(\rR\x16lastReconcileSubmitted\x12,\n" +
+	"\x12min_worker_version\x18\r \x01(\tR\x10minWorkerVersion\x12)\n" +
+	"\x10workers_outdated\x18\x0e \x01(\rR\x0fworkersOutdated\x121\n" +
+	"\x14workers_incompatible\x18\x0f \x01(\rR\x13workersIncompatible2\xac\x01\n" +
 	"\rSystemService\x12E\n" +
 	"\x06Health\x12\x1c.forgeagent.v1.HealthRequest\x1a\x1d.forgeagent.v1.HealthResponse\x12T\n" +
 	"\vGetOverview\x12!.forgeagent.v1.GetOverviewRequest\x1a\".forgeagent.v1.GetOverviewResponseB>Z<github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv1b\x06proto3"

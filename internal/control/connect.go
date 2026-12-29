@@ -320,7 +320,13 @@ func protoWorker(w state.WorkerStatus) *v1.Worker {
 		ActiveProjects:  append([]string(nil), w.ActiveProjects...),
 		IntervalSeconds: int32(w.IntervalSeconds), Ts: w.TS, Online: w.Online,
 		LastSeen: w.LastSeen, RemoteAddr: w.RemoteAddr, StaleAfterSeconds: int32(w.StaleAfterSecs),
-		Summary: protoWorkerSummary(w.Summary),
+		Summary:          protoWorkerSummary(w.Summary),
+		VersionStatus:    w.VersionStatus,
+		VersionWarning:   w.VersionWarning,
+		ServerVersion:    w.ServerVersion,
+		MinWorkerVersion: w.MinWorkerVersion,
+		Compatible:       w.Compatible,
+		Available:        w.Available,
 	}
 }
 
@@ -381,11 +387,19 @@ func (h *connectService) GetOverview(ctx context.Context, _ *v1.GetOverviewReque
 		pendingTotal += len(list)
 	}
 	online := 0
+	outdated := 0
+	incompatible := 0
 	var lastReconcileAt string
 	var lastChecked, lastSubmitted int
 	for _, wk := range workers {
-		if wk.Online {
+		if wk.Available {
 			online++
+		}
+		switch wk.VersionStatus {
+		case version.StatusOutdated:
+			outdated++
+		case version.StatusUnsupported:
+			incompatible++
 		}
 		if wk.Summary != nil && wk.Summary.LastReconcileAt != "" && wk.Summary.LastReconcileAt > lastReconcileAt {
 			lastReconcileAt = wk.Summary.LastReconcileAt
@@ -405,6 +419,9 @@ func (h *connectService) GetOverview(ctx context.Context, _ *v1.GetOverviewReque
 		Resources: uint32(len(resources)), Pending: uint32(pendingTotal), Dlq: uint32(dlqTotal),
 		LastReconcileAt: lastReconcileAt, LastReconcileChecked: uint32(lastChecked),
 		LastReconcileSubmitted: uint32(lastSubmitted),
+		MinWorkerVersion:       h.s.cfg.MinWorkerVersionValue(),
+		WorkersOutdated:        uint32(outdated),
+		WorkersIncompatible:    uint32(incompatible),
 	}, nil
 }
 

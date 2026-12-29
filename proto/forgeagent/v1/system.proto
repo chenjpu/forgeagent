@@ -32,4 +32,7 @@ message GetOverviewResponse {
   string last_reconcile_at = 10;
   uint32 last_reconcile_checked = 11;
   uint32 last_reconcile_submitted = 12;
+  string min_worker_version = 13;
+  uint32 workers_outdated = 14;
+  uint32 workers_incompatible = 15;
 }

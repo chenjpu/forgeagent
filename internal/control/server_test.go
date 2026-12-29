@@ -20,6 +20,7 @@ import (
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/settings"
 	"github.com/chenjpu/forgeagent/internal/state"
+	"github.com/chenjpu/forgeagent/internal/version"
 )
 
 // ---- fakes ----
@@ -93,6 +94,28 @@ func (m *memBackend) ListWorkers(time.Time) ([]state.WorkerStatus, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return append([]state.WorkerStatus(nil), m.workers...), nil
+}
+
+func (m *memBackend) UpsertWorker(hb state.WorkerHeartbeat, remote string, ttl time.Duration, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	status := state.WorkerStatus{
+		WorkerHeartbeat: hb,
+		Online:          hb.VersionStatus != version.StatusUnsupported,
+		LastSeen:        now.UTC().Format(time.RFC3339),
+		RemoteAddr:      remote,
+		StaleAfterSecs:  int(ttl.Seconds()),
+	}
+	status.Compatible = hb.VersionStatus != version.StatusUnsupported
+	status.Available = status.Online && status.Compatible
+	for i := range m.workers {
+		if m.workers[i].WorkerID == hb.WorkerID {
+			m.workers[i] = status
+			return nil
+		}
+	}
+	m.workers = append(m.workers, status)
+	return nil
 }
 
 func (m *memBackend) DeleteWorker(id string) error {

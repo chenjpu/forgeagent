@@ -108,6 +108,14 @@ export function AgentsPage() {
     ...pollQuery(POLL_SLOW_MS),
   });
   const agentRows = useMemo(() => agents.data?.agents ?? [], [agents.data?.agents]);
+  const incompatAgents = useMemo(
+    () => agentRows.filter((a) => a.versionStatus === "unsupported" || (Boolean(a.version) && !a.compatible)),
+    [agentRows],
+  );
+  const outdatedAgents = useMemo(
+    () => agentRows.filter((a) => a.versionStatus === "outdated"),
+    [agentRows],
+  );
   const filteredAgents = useMemo(
     () =>
       agentRows.filter((a) =>
@@ -117,6 +125,8 @@ export function AgentsPage() {
           a.name,
           a.settings?.role,
           a.settings?.model,
+          a.version,
+          a.versionStatus,
           a.tokenEnv,
           a.createdBy,
           ...(a.settings?.projects ?? []),
@@ -387,6 +397,33 @@ export function AgentsPage() {
         </Space>
       </div>
 
+      {incompatAgents.length > 0 || outdatedAgents.length > 0 ? (
+        <Alert
+          type={incompatAgents.length > 0 ? "error" : "warning"}
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={t("agents.versionWarningTitle", {
+            server: agentRows[0]?.serverVersion || "-",
+            min: agentRows[0]?.minWorkerVersion || "-",
+          })}
+          description={
+            <Space direction="vertical" size={2}>
+              {incompatAgents.length > 0 ? (
+                <span>{t("agents.versionIncompatibleCount", { count: incompatAgents.length })}</span>
+              ) : null}
+              {outdatedAgents.length > 0 ? (
+                <span>{t("agents.versionOutdatedCount", { count: outdatedAgents.length })}</span>
+              ) : null}
+              {[...incompatAgents, ...outdatedAgents].slice(0, 5).map((a) => (
+                <span key={a.workerId} className="mono">
+                  {a.workerId} · {a.version || "-"} · {a.versionWarning || a.versionStatus}
+                </span>
+              ))}
+            </Space>
+          }
+        />
+      ) : null}
+
       <Card style={{ marginBottom: 16 }}>
         <Typography.Text strong>{t("agents.roleAdminHint")}</Typography.Text>
         <Typography.Paragraph style={{ margin: "8px 0 0", color: "rgba(0,0,0,.65)" }}>
@@ -430,7 +467,7 @@ export function AgentsPage() {
                 }}
                 locale={{ emptyText: hasFilters ? t("agents.emptyFiltered") : t("common.empty") }}
                 dataSource={filteredAgents}
-                scroll={{ x: 1400 }}
+                scroll={{ x: 1650 }}
               columns={[
                 {
                   title: t("agents.workerId"),
@@ -489,13 +526,53 @@ export function AgentsPage() {
                   },
                 },
                 {
+                  title: t("agents.version"),
+                  dataIndex: "version",
+                  render: (v: string, a) => (
+                    <Space direction="vertical" size={2}>
+                      <Space size={4} wrap>
+                        <span className="mono">{v || "-"}</span>
+                        {a.versionStatus === "unsupported" || (Boolean(v) && !a.compatible) ? (
+                          <Tag color="error">{t("agents.versionUnsupported")}</Tag>
+                        ) : null}
+                        {a.versionStatus === "outdated" ? (
+                          <Tag color="warning">{t("agents.versionOutdated")}</Tag>
+                        ) : null}
+                        {(!v || a.versionStatus === "unknown") && a.versionStatus !== "unsupported" ? (
+                          <Tag>{t("agents.versionUnknown")}</Tag>
+                        ) : null}
+                      </Space>
+                      {a.versionWarning ? (
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {a.versionWarning}
+                        </Typography.Text>
+                      ) : null}
+                    </Space>
+                  ),
+                },
+                {
                   title: t("agents.status"),
                   dataIndex: "disabled",
-                  render: (disabled: boolean) => (
-                    <Tag color={disabled ? "default" : "success"}>
-                      {disabled ? t("agents.statusOffline") : t("agents.statusEnabled")}
-                    </Tag>
-                  ),
+                  render: (_: unknown, a) => {
+                    const incompatible =
+                      a.versionStatus === "unsupported" || (Boolean(a.version) && !a.compatible);
+                    return (
+                      <Space size={4} wrap>
+                        {incompatible ? (
+                          <Tag color="error" title={a.versionWarning}>
+                            {t("agents.versionUnavailable")}
+                          </Tag>
+                        ) : null}
+                        {a.disabled ? (
+                          <Tag color="default">{t("agents.statusOffline")}</Tag>
+                        ) : !incompatible ? (
+                          <Tag color={a.online ? "success" : "default"}>
+                            {a.online ? t("agents.versionOnline") : t("agents.versionOffline")}
+                          </Tag>
+                        ) : null}
+                      </Space>
+                    );
+                  },
                 },
                 {
                   title: t("agents.tokenSet"),

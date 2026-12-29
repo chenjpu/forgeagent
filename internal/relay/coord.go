@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/chenjpu/forgeagent/internal/state"
+	"github.com/chenjpu/forgeagent/internal/version"
 )
 
 // Type aliases keep the relay API payloads shared with the worker and the
@@ -85,9 +86,16 @@ func (m *memoryCoord) ListWorkers(now time.Time) ([]state.WorkerStatus, error) {
 	defer m.mu.Unlock()
 	out := make([]state.WorkerStatus, 0, len(m.workers))
 	for _, rec := range m.workers {
+		online := now.Sub(rec.lastSeen) <= rec.ttl
+		compatible := rec.hb.VersionStatus != version.StatusUnsupported
+		if !compatible {
+			online = false
+		}
 		out = append(out, state.WorkerStatus{
 			WorkerHeartbeat: rec.hb,
-			Online:          now.Sub(rec.lastSeen) <= rec.ttl,
+			Online:          online,
+			Compatible:      compatible,
+			Available:       online && compatible,
 			LastSeen:        rec.lastSeen.UTC().Format(time.RFC3339),
 			RemoteAddr:      rec.remote,
 			StaleAfterSecs:  int(rec.ttl.Seconds()),

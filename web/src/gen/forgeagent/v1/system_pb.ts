@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file forgeagent/v1/system.proto.
  */
 export const file_forgeagent_v1_system: GenFile = /*@__PURE__*/
-  fileDesc("Chpmb3JnZWFnZW50L3YxL3N5c3RlbS5wcm90bxINZm9yZ2VhZ2VudC52MSIPCg1IZWFsdGhSZXF1ZXN0IjEKDkhlYWx0aFJlc3BvbnNlEg4KBnN0YXR1cxgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJIhQKEkdldE92ZXJ2aWV3UmVxdWVzdCKpAgoTR2V0T3ZlcnZpZXdSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgJEhAKCHByb2plY3RzGAIgASgNEhcKD2NvbmZpZ19yZXZpc2lvbhgDIAEoAxIZChFjb25maWdfdXBkYXRlZF9hdBgEIAEoCRIVCg13b3JrZXJzX3RvdGFsGAUgASgNEhYKDndvcmtlcnNfb25saW5lGAYgASgNEhEKCXJlc291cmNlcxgHIAEoDRIPCgdwZW5kaW5nGAggASgNEgsKA2RscRgJIAEoDRIZChFsYXN0X3JlY29uY2lsZV9hdBgKIAEoCRIeChZsYXN0X3JlY29uY2lsZV9jaGVja2VkGAsgASgNEiAKGGxhc3RfcmVjb25jaWxlX3N1Ym1pdHRlZBgMIAEoDTKsAQoNU3lzdGVtU2VydmljZRJFCgZIZWFsdGgSHC5mb3JnZWFnZW50LnYxLkhlYWx0aFJlcXVlc3QaHS5mb3JnZWFnZW50LnYxLkhlYWx0aFJlc3BvbnNlElQKC0dldE92ZXJ2aWV3EiEuZm9yZ2VhZ2VudC52MS5HZXRPdmVydmlld1JlcXVlc3QaIi5mb3JnZWFnZW50LnYxLkdldE92ZXJ2aWV3UmVzcG9uc2VCPlo8Z2l0aHViLmNvbS9jaGVuanB1L2ZvcmdlYWdlbnQvZ2VuL2ZvcmdlYWdlbnQvdjE7Zm9yZ2VhZ2VudHYxYgZwcm90bzM");
+  fileDesc("Chpmb3JnZWFnZW50L3YxL3N5c3RlbS5wcm90bxINZm9yZ2VhZ2VudC52MSIPCg1IZWFsdGhSZXF1ZXN0IjEKDkhlYWx0aFJlc3BvbnNlEg4KBnN0YXR1cxgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJIhQKEkdldE92ZXJ2aWV3UmVxdWVzdCL9AgoTR2V0T3ZlcnZpZXdSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgJEhAKCHByb2plY3RzGAIgASgNEhcKD2NvbmZpZ19yZXZpc2lvbhgDIAEoAxIZChFjb25maWdfdXBkYXRlZF9hdBgEIAEoCRIVCg13b3JrZXJzX3RvdGFsGAUgASgNEhYKDndvcmtlcnNfb25saW5lGAYgASgNEhEKCXJlc291cmNlcxgHIAEoDRIPCgdwZW5kaW5nGAggASgNEgsKA2RscRgJIAEoDRIZChFsYXN0X3JlY29uY2lsZV9hdBgKIAEoCRIeChZsYXN0X3JlY29uY2lsZV9jaGVja2VkGAsgASgNEiAKGGxhc3RfcmVjb25jaWxlX3N1Ym1pdHRlZBgMIAEoDRIaChJtaW5fd29ya2VyX3ZlcnNpb24YDSABKAkSGAoQd29ya2Vyc19vdXRkYXRlZBgOIAEoDRIcChR3b3JrZXJzX2luY29tcGF0aWJsZRgPIAEoDTKsAQoNU3lzdGVtU2VydmljZRJFCgZIZWFsdGgSHC5mb3JnZWFnZW50LnYxLkhlYWx0aFJlcXVlc3QaHS5mb3JnZWFnZW50LnYxLkhlYWx0aFJlc3BvbnNlElQKC0dldE92ZXJ2aWV3EiEuZm9yZ2VhZ2VudC52MS5HZXRPdmVydmlld1JlcXVlc3QaIi5mb3JnZWFnZW50LnYxLkdldE92ZXJ2aWV3UmVzcG9uc2VCPlo8Z2l0aHViLmNvbS9jaGVuanB1L2ZvcmdlYWdlbnQvZ2VuL2ZvcmdlYWdlbnQvdjE7Zm9yZ2VhZ2VudHYxYgZwcm90bzM");
 
 /**
  * @generated from message forgeagent.v1.HealthRequest
@@ -123,6 +123,21 @@ export type GetOverviewResponse = Message<"forgeagent.v1.GetOverviewResponse"> &
    * @generated from field: uint32 last_reconcile_submitted = 12;
    */
   lastReconcileSubmitted: number;
+
+  /**
+   * @generated from field: string min_worker_version = 13;
+   */
+  minWorkerVersion: string;
+
+  /**
+   * @generated from field: uint32 workers_outdated = 14;
+   */
+  workersOutdated: number;
+
+  /**
+   * @generated from field: uint32 workers_incompatible = 15;
+   */
+  workersIncompatible: number;
 };
 
 /**

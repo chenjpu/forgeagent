@@ -217,14 +217,20 @@ export function ProjectsPage() {
       [...workerRows]
         .sort((a, b) => a.workerId.localeCompare(b.workerId))
         .map((w) => {
-          const status = w.disabled
-            ? t("overview.manuallyOffline")
-            : w.online
-              ? t("overview.online")
-              : t("overview.offline");
+          const incompatible = w.versionStatus === "unsupported" || !w.compatible;
+          const status = incompatible
+            ? t("overview.versionUnsupportedTag")
+            : w.versionStatus === "outdated"
+              ? t("overview.versionOutdatedTag")
+              : w.disabled
+                ? t("overview.manuallyOffline")
+                : w.online
+                  ? t("overview.online")
+                  : t("overview.offline");
           return {
             value: w.workerId,
             label: `${w.workerId}${w.name ? ` · ${w.name}` : ""}${w.hostname ? ` · ${w.hostname}` : ""} · ${status}`,
+            disabled: incompatible,
           };
         }),
     [t, workerRows],
@@ -715,18 +721,23 @@ export function ProjectsPage() {
                           <Tag color="error">{t("projects.noWorker")}</Tag>
                         ) : (
                           assigned.map((w) => {
-                            const status = w.disabled
-                              ? t("overview.manuallyOffline")
-                              : w.online
-                                ? t("overview.online")
-                                : t("overview.offline");
+                            const incompatible = w.versionStatus === "unsupported" || !w.compatible;
+                            const status = incompatible
+                              ? t("overview.versionUnsupportedTag")
+                              : w.versionStatus === "outdated"
+                                ? t("overview.versionOutdatedTag")
+                                : w.disabled
+                                  ? t("overview.manuallyOffline")
+                                  : w.online
+                                    ? t("overview.online")
+                                    : t("overview.offline");
                             const isPrimary = Boolean(p.primaryWorker && p.primaryWorker === w.workerId);
                             return (
                               <Tooltip
                                 key={w.workerId}
-                                title={`${w.name || w.workerId} · ${status}${isPrimary ? ` · ${t("projects.primaryRole")}` : ""}${w.hostname ? ` · ${w.hostname}` : ""}`}
+                                title={`${w.name || w.workerId} · ${status}${isPrimary ? ` · ${t("projects.primaryRole")}` : ""}${w.hostname ? ` · ${w.hostname}` : ""}${w.versionWarning ? ` · ${w.versionWarning}` : ""}`}
                               >
-                                <Tag color={w.disabled ? "default" : w.online ? "success" : "warning"}>
+                                <Tag color={incompatible ? "error" : w.disabled ? "default" : w.online ? "success" : "warning"}>
                                   {isPrimary ? `${w.workerId} ★` : w.workerId}
                                 </Tag>
                               </Tooltip>

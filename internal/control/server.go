@@ -718,7 +718,51 @@ func (s *Server) listWorkersWithAgents() ([]state.WorkerStatus, map[string]state
 		})
 	}
 	sort.Slice(workers, func(i, j int) bool { return workers[i].WorkerID < workers[j].WorkerID })
+	for i := range workers {
+		disabled := false
+		if a, ok := byID[workers[i].WorkerID]; ok {
+			disabled = a.Disabled
+		}
+		s.applyWorkerCompatibility(&workers[i], disabled)
+	}
 	return workers, byID, nil
+}
+
+// applyWorkerCompatibility derives the version compatibility/availability
+// fields from the heartbeat version using the control plane's current server
+// and minimum supported worker versions. Manual disabled state is kept
+// separate from version compatibility; unsupported workers are never
+// available. A legacy/synthetic snapshot without any reported version stays
+// "unknown" and compatible until a heartbeat carries a real version.
+func (s *Server) applyWorkerCompatibility(w *state.WorkerStatus, disabled bool) {
+	if w == nil {
+		return
+	}
+	serverVersion := version.Version
+	minVersion := s.cfg.MinWorkerVersionValue()
+	rawVersion := strings.TrimSpace(w.Version)
+	storedStatus := strings.TrimSpace(w.VersionStatus)
+	if rawVersion == "" && storedStatus != version.StatusUnsupported {
+		w.VersionStatus = version.StatusUnknown
+		if storedStatus == "" {
+			w.VersionWarning = "worker has not reported a version yet"
+		}
+		w.ServerVersion = serverVersion
+		w.MinWorkerVersion = minVersion
+		w.Compatible = true
+		w.Available = w.Online && !disabled
+		return
+	}
+	compat := version.Check(serverVersion, minVersion, w.Version)
+	w.VersionStatus = compat.Status
+	w.VersionWarning = compat.Warning
+	w.ServerVersion = compat.ServerVersion
+	w.MinWorkerVersion = compat.MinWorkerVersion
+	w.Compatible = compat.Compatible
+	if !w.Compatible {
+		w.Online = false
+	}
+	w.Available = w.Online && !disabled && w.Compatible
 }
 
 type workerRESTView struct {
@@ -830,7 +874,7 @@ func (s *Server) projectWorkerStates() map[string]string {
 		}
 	}
 	for _, w := range workers {
-		if !w.Online {
+		if !w.Available {
 			continue
 		}
 		if agent, ok := agents[w.WorkerID]; ok && agent.Disabled {
@@ -1599,11 +1643,19 @@ func (s *Server) handleOverview(w http.ResponseWriter, _ *http.Request) {
 		pendingTotal += len(list)
 	}
 	online := 0
+	outdated := 0
+	incompatible := 0
 	var lastReconcileAt string
 	var lastChecked, lastSubmitted int
 	for _, wk := range workers {
-		if wk.Online {
+		if wk.Available {
 			online++
+		}
+		switch wk.VersionStatus {
+		case version.StatusOutdated:
+			outdated++
+		case version.StatusUnsupported:
+			incompatible++
 		}
 		if wk.Summary != nil && wk.Summary.LastReconcileAt != "" && wk.Summary.LastReconcileAt > lastReconcileAt {
 			lastReconcileAt = wk.Summary.LastReconcileAt
@@ -1630,5 +1682,8 @@ func (s *Server) handleOverview(w http.ResponseWriter, _ *http.Request) {
 		"last_reconcile_at":        lastReconcileAt,
 		"last_reconcile_checked":   lastChecked,
 		"last_reconcile_submitted": lastSubmitted,
+		"min_worker_version":       s.cfg.MinWorkerVersionValue(),
+		"workers_outdated":         outdated,
+		"workers_incompatible":     incompatible,
 	})
 }

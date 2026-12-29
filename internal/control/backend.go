@@ -49,6 +49,13 @@ type Publisher interface {
 	Publish(ctx context.Context, subject string, data []byte) error
 }
 
+// WorkerSnapshotBackend persists a bounded worker heartbeat snapshot. Bootstrap
+// uses it to surface workers rejected for an unsupported version in the
+// console even though they never connect.
+type WorkerSnapshotBackend interface {
+	UpsertWorker(hb state.WorkerHeartbeat, remote string, ttl time.Duration, now time.Time) error
+}
+
 // ReplyLookupBackend resolves the reply record produced by an original
 // delivery so manual replay events can edit the same bot comment in place.
 type ReplyLookupBackend interface {

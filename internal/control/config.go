@@ -16,6 +16,7 @@ import (
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/eventstream"
 	"github.com/chenjpu/forgeagent/internal/settings"
+	"github.com/chenjpu/forgeagent/internal/version"
 )
 
 // Config is the control plane JSON configuration.
@@ -38,6 +39,9 @@ type Config struct {
 	MaxDeliver       int    `json:"max_deliver,omitempty"`
 	DLQTTL           string `json:"dlq_ttl,omitempty"`
 	SweepInterval    string `json:"sweep_interval,omitempty"`
+	// MinWorkerVersion is the minimum worker version accepted by Bootstrap and
+	// heartbeat compatibility checks. Empty uses version.DefaultMinWorkerVersion.
+	MinWorkerVersion string `json:"min_worker_version,omitempty"`
 	// Database enables the optional relational control-plane store
 	// (PostgreSQL or SQLite). Empty driver keeps the NATS KV-only mode.
 	Database database.Config `json:"database,omitempty"`
@@ -50,6 +54,7 @@ type Config struct {
 	maxDeliver     int
 	dlqTTL         time.Duration
 	sweepInterval  time.Duration
+	minWorkerVer   string
 }
 
 // AdminPasswordValue returns the resolved admin password.
@@ -83,6 +88,14 @@ func (c *Config) DLQRetention() time.Duration { return c.dlqTTL }
 
 // SweepPeriod returns how often expired inflight events are swept to the DLQ.
 func (c *Config) SweepPeriod() time.Duration { return c.sweepInterval }
+
+// MinWorkerVersionValue returns the effective minimum supported worker version.
+func (c *Config) MinWorkerVersionValue() string {
+	if c != nil && strings.TrimSpace(c.minWorkerVer) != "" {
+		return strings.TrimSpace(c.minWorkerVer)
+	}
+	return version.DefaultMinWorkerVersion
+}
 
 func parsePositiveDuration(name, raw string, def time.Duration) (time.Duration, error) {
 	s := strings.TrimSpace(raw)
@@ -191,6 +204,14 @@ func (c *Config) validate() error {
 	if c.sweepInterval, err = parsePositiveDuration("sweep_interval", c.SweepInterval, 30*time.Second); err != nil {
 		return err
 	}
+	c.MinWorkerVersion = strings.TrimSpace(c.MinWorkerVersion)
+	if c.MinWorkerVersion == "" {
+		c.MinWorkerVersion = version.DefaultMinWorkerVersion
+	}
+	if !version.Valid(c.MinWorkerVersion) {
+		return fmt.Errorf("invalid min_worker_version %q", c.MinWorkerVersion)
+	}
+	c.minWorkerVer = c.MinWorkerVersion
 	if err := c.Database.Normalize(); err != nil {
 		return err
 	}

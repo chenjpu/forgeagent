@@ -15,6 +15,7 @@ import (
 	"github.com/chenjpu/forgeagent/internal/gitea"
 	"github.com/chenjpu/forgeagent/internal/settings"
 	"github.com/chenjpu/forgeagent/internal/state"
+	"github.com/chenjpu/forgeagent/internal/version"
 )
 
 // ---- AgentService (owner/admin only) ----
@@ -90,9 +91,10 @@ func settingsFromProto(in *v1.AgentSettings) settings.AgentSettings {
 }
 
 // protoAgentView converts a stored agent record into a secret-free view.
-// TokenHash is never copied into the response.
-func protoAgentView(a state.AgentRecord, ws settings.AgentSettings) *v1.Agent {
-	return &v1.Agent{
+// TokenHash is never copied into the response. w carries the latest worker
+// heartbeat version/compatibility snapshot when available.
+func protoAgentView(a state.AgentRecord, ws settings.AgentSettings, w *state.WorkerStatus) *v1.Agent {
+	out := &v1.Agent{
 		WorkerId:  a.WorkerID,
 		Name:      a.Name,
 		Disabled:  a.Disabled,
@@ -104,6 +106,56 @@ func protoAgentView(a state.AgentRecord, ws settings.AgentSettings) *v1.Agent {
 		RotatedAt: a.RotatedAt,
 		Settings:  protoAgentSettings(ws),
 	}
+	if w != nil {
+		out.Version = w.Version
+		out.Online = w.Online
+		out.VersionStatus = w.VersionStatus
+		out.VersionWarning = w.VersionWarning
+		out.ServerVersion = w.ServerVersion
+		out.MinWorkerVersion = w.MinWorkerVersion
+		out.Compatible = w.Compatible
+		out.Available = w.Available
+		out.LastSeen = w.LastSeen
+	}
+	return out
+}
+
+// unknownAgentWorker returns the synthetic compatibility view for an agent
+// that has not connected yet.
+func (s *Server) unknownAgentWorker(workerID string, disabled bool) *state.WorkerStatus {
+	minVersion := s.cfg.MinWorkerVersionValue()
+	return &state.WorkerStatus{
+		WorkerHeartbeat: state.WorkerHeartbeat{
+			WorkerID:         workerID,
+			VersionStatus:    version.StatusUnknown,
+			VersionWarning:   "worker has not reported a version yet",
+			ServerVersion:    version.Version,
+			MinWorkerVersion: minVersion,
+		},
+		Compatible: true,
+		Available:  false,
+	}
+}
+
+// agentViewWithWorker loads the latest worker snapshot for an agent mutation
+// response and enriches it with current compatibility fields.
+func (s *Server) agentViewWithWorker(a state.AgentRecord, ws settings.AgentSettings) *v1.Agent {
+	var snapshot *state.WorkerStatus
+	if workers, err := s.backend.ListWorkers(s.now()); err == nil {
+		for i := range workers {
+			if workers[i].WorkerID != a.WorkerID {
+				continue
+			}
+			s.applyWorkerCompatibility(&workers[i], a.Disabled)
+			cp := workers[i]
+			snapshot = &cp
+			break
+		}
+	}
+	if snapshot == nil {
+		snapshot = s.unknownAgentWorker(a.WorkerID, a.Disabled)
+	}
+	return protoAgentView(a, ws, snapshot)
 }
 
 func normalizeAgentName(raw, fallback string) (string, error) {
@@ -277,9 +329,21 @@ func (h *connectService) ListAgents(ctx context.Context, _ *v1.ListAgentsRequest
 		h.s.logf("control: load platform config failed: %v", err)
 		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
 	}
+	workers, _, werr := h.s.listWorkersWithAgents()
+	workerByID := make(map[string]*state.WorkerStatus, len(workers))
+	if werr == nil {
+		for i := range workers {
+			cp := workers[i]
+			workerByID[workers[i].WorkerID] = &cp
+		}
+	}
 	resp := &v1.ListAgentsResponse{}
 	for _, a := range agents {
-		resp.Agents = append(resp.Agents, protoAgentView(a, normalizedAgentSettings(doc, a.WorkerID)))
+		w := workerByID[a.WorkerID]
+		if w == nil {
+			w = h.s.unknownAgentWorker(a.WorkerID, a.Disabled)
+		}
+		resp.Agents = append(resp.Agents, protoAgentView(a, normalizedAgentSettings(doc, a.WorkerID), w))
 	}
 	return resp, nil
 }
@@ -340,7 +404,7 @@ func (h *connectService) CreateAgent(ctx context.Context, req *v1.CreateAgentReq
 	}
 	s.audit(ctx, "agent.create", "agent:"+workerID, fmt.Sprintf("role=%s projects=%d", ws.Role, len(ws.Projects)))
 	s.logf("control: agent %s created by=%s role=%s projects=%d", workerID, actor.Username, ws.Role, len(ws.Projects))
-	return &v1.CreateAgentResponse{Agent: protoAgentView(rec, ws), Token: token}, nil
+	return &v1.CreateAgentResponse{Agent: s.agentViewWithWorker(rec, ws), Token: token}, nil
 }
 
 func (h *connectService) UpdateAgent(ctx context.Context, req *v1.UpdateAgentRequest) (*v1.UpdateAgentResponse, error) {
@@ -410,7 +474,7 @@ func (h *connectService) UpdateAgent(ctx context.Context, req *v1.UpdateAgentReq
 	}
 	s.audit(ctx, "agent.update", "agent:"+workerID, fmt.Sprintf("role=%s projects=%d disabled=%t", ws.Role, len(ws.Projects), rec.Disabled))
 	s.logf("control: agent %s updated by=%s role=%s projects=%d", workerID, actor.Username, ws.Role, len(ws.Projects))
-	return &v1.UpdateAgentResponse{Agent: protoAgentView(rec, ws)}, nil
+	return &v1.UpdateAgentResponse{Agent: s.agentViewWithWorker(rec, ws)}, nil
 }
 
 func (h *connectService) RotateAgentToken(ctx context.Context, req *v1.RotateAgentTokenRequest) (*v1.RotateAgentTokenResponse, error) {
@@ -449,7 +513,7 @@ func (h *connectService) RotateAgentToken(ctx context.Context, req *v1.RotateAge
 	}
 	s.audit(ctx, "agent.rotate_token", "agent:"+workerID, "")
 	s.logf("control: agent %s token rotated by=%s", workerID, actor.Username)
-	return &v1.RotateAgentTokenResponse{Agent: protoAgentView(rec, normalizedAgentSettings(doc, workerID)), Token: token}, nil
+	return &v1.RotateAgentTokenResponse{Agent: s.agentViewWithWorker(rec, normalizedAgentSettings(doc, workerID)), Token: token}, nil
 }
 
 func (h *connectService) SetAgentDisabled(ctx context.Context, req *v1.SetAgentDisabledRequest) (*v1.SetAgentDisabledResponse, error) {
@@ -499,7 +563,7 @@ func (h *connectService) SetAgentDisabled(ctx context.Context, req *v1.SetAgentD
 		s.audit(ctx, "agent.set_disabled", "agent:"+workerID, fmt.Sprintf("disabled=%t", disabled))
 		s.logf("control: agent %s disabled=%t by=%s", workerID, disabled, actor.Username)
 	}
-	return &v1.SetAgentDisabledResponse{Agent: protoAgentView(rec, normalizedAgentSettings(doc, workerID))}, nil
+	return &v1.SetAgentDisabledResponse{Agent: s.agentViewWithWorker(rec, normalizedAgentSettings(doc, workerID))}, nil
 }
 
 func (h *connectService) DeleteAgent(ctx context.Context, req *v1.DeleteAgentRequest) (*v1.DeleteAgentResponse, error) {
@@ -614,7 +678,33 @@ func (h *connectService) Bootstrap(ctx context.Context, req *v1.BootstrapRequest
 	if b, ok := s.backend.(ProjectGuardBackend); ok && b.ProjectGuardsInDatabase() {
 		guardrailsBackend = "database"
 	}
-	s.logf("control: worker %s bootstrapped guardrails_backend=%s", rec.WorkerID, guardrailsBackend)
+	clientVersion := strings.TrimSpace(req.GetClientVersion())
+	compat := version.Check(version.Version, s.cfg.MinWorkerVersionValue(), clientVersion)
+	if compat.Status == version.StatusUnsupported {
+		// Keep a snapshot so the console can show which worker was rejected for
+		// an incompatible version, but never mark it online/available.
+		if wb, ok := s.backend.(WorkerSnapshotBackend); ok {
+			hb := state.WorkerHeartbeat{
+				WorkerID:         rec.WorkerID,
+				Version:          clientVersion,
+				VersionStatus:    compat.Status,
+				VersionWarning:   compat.Warning,
+				ServerVersion:    compat.ServerVersion,
+				MinWorkerVersion: compat.MinWorkerVersion,
+			}
+			if err := wb.UpsertWorker(hb, "", 60*time.Second, s.now()); err != nil {
+				s.logf("control: persist incompatible bootstrap snapshot worker=%s failed: %v", rec.WorkerID, err)
+			}
+		}
+		s.logf("control: worker %s bootstrap rejected unsupported version=%s min=%s",
+			rec.WorkerID, compat.WorkerVersion, compat.MinWorkerVersion)
+	} else {
+		if compat.Warning != "" {
+			s.logf("control: worker %s bootstrap version_status=%s warning=%s",
+				rec.WorkerID, compat.Status, compat.Warning)
+		}
+		s.logf("control: worker %s bootstrapped guardrails_backend=%s", rec.WorkerID, guardrailsBackend)
+	}
 	return &v1.BootstrapResponse{
 		WorkerId:          rec.WorkerID,
 		NatsUrl:           s.cfg.NATSURLDisplay(),
@@ -628,5 +718,9 @@ func (h *connectService) Bootstrap(ctx context.Context, req *v1.BootstrapRequest
 		InflightTtl:       s.cfg.InflightTTL().String(),
 		NatsUsername:      s.cfg.NATSUsernameValue(),
 		GuardrailsBackend: guardrailsBackend,
+		ServerVersion:     compat.ServerVersion,
+		MinWorkerVersion:  compat.MinWorkerVersion,
+		VersionStatus:     compat.Status,
+		VersionWarning:    compat.Warning,
 	}, nil
 }

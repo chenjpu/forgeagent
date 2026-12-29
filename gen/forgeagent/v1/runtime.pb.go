@@ -403,8 +403,17 @@ type Worker struct {
 	// active_projects are the projects currently leased/owned by this worker
 	// for sticky Phase 0 processing; standby workers report none.
 	ActiveProjects []string `protobuf:"bytes,16,rep,name=active_projects,json=activeProjects,proto3" json:"active_projects,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Version compatibility derived by the control plane. status is one of
+	// ok / outdated / unsupported / unknown; compatible is false only for
+	// unsupported; available = online && !disabled && compatible.
+	VersionStatus    string `protobuf:"bytes,17,opt,name=version_status,json=versionStatus,proto3" json:"version_status,omitempty"`
+	VersionWarning   string `protobuf:"bytes,18,opt,name=version_warning,json=versionWarning,proto3" json:"version_warning,omitempty"`
+	ServerVersion    string `protobuf:"bytes,19,opt,name=server_version,json=serverVersion,proto3" json:"server_version,omitempty"`
+	MinWorkerVersion string `protobuf:"bytes,20,opt,name=min_worker_version,json=minWorkerVersion,proto3" json:"min_worker_version,omitempty"`
+	Compatible       bool   `protobuf:"varint,21,opt,name=compatible,proto3" json:"compatible,omitempty"`
+	Available        bool   `protobuf:"varint,22,opt,name=available,proto3" json:"available,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Worker) Reset() {
@@ -547,6 +556,48 @@ func (x *Worker) GetActiveProjects() []string {
 		return x.ActiveProjects
 	}
 	return nil
+}
+
+func (x *Worker) GetVersionStatus() string {
+	if x != nil {
+		return x.VersionStatus
+	}
+	return ""
+}
+
+func (x *Worker) GetVersionWarning() string {
+	if x != nil {
+		return x.VersionWarning
+	}
+	return ""
+}
+
+func (x *Worker) GetServerVersion() string {
+	if x != nil {
+		return x.ServerVersion
+	}
+	return ""
+}
+
+func (x *Worker) GetMinWorkerVersion() string {
+	if x != nil {
+		return x.MinWorkerVersion
+	}
+	return ""
+}
+
+func (x *Worker) GetCompatible() bool {
+	if x != nil {
+		return x.Compatible
+	}
+	return false
+}
+
+func (x *Worker) GetAvailable() bool {
+	if x != nil {
+		return x.Available
+	}
+	return false
 }
 
 // ProjectLease is the project-level active-worker ownership record used by
@@ -1279,8 +1330,11 @@ func (x *UpdateWorkerSettingsResponse) GetUpdatedAt() string {
 }
 
 type BootstrapRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	WorkerId      string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	WorkerId string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	// client_version is the worker build version; the control plane compares it
+	// with the server version and min_worker_version and returns warnings/status.
+	ClientVersion string `protobuf:"bytes,2,opt,name=client_version,json=clientVersion,proto3" json:"client_version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1322,6 +1376,13 @@ func (x *BootstrapRequest) GetWorkerId() string {
 	return ""
 }
 
+func (x *BootstrapRequest) GetClientVersion() string {
+	if x != nil {
+		return x.ClientVersion
+	}
+	return ""
+}
+
 // BootstrapResponse carries the shared NATS/KV/relay settings a registered
 // worker needs. It never includes credentials.
 type BootstrapResponse struct {
@@ -1343,8 +1404,13 @@ type BootstrapResponse struct {
 	// project guardrails in its relational database (workers call the
 	// Admit/Release/RecordProjectGuard* RPCs), otherwise "kv".
 	GuardrailsBackend string `protobuf:"bytes,12,opt,name=guardrails_backend,json=guardrailsBackend,proto3" json:"guardrails_backend,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Version compatibility result for the bootstrap request.
+	ServerVersion    string `protobuf:"bytes,13,opt,name=server_version,json=serverVersion,proto3" json:"server_version,omitempty"`
+	MinWorkerVersion string `protobuf:"bytes,14,opt,name=min_worker_version,json=minWorkerVersion,proto3" json:"min_worker_version,omitempty"`
+	VersionStatus    string `protobuf:"bytes,15,opt,name=version_status,json=versionStatus,proto3" json:"version_status,omitempty"`
+	VersionWarning   string `protobuf:"bytes,16,opt,name=version_warning,json=versionWarning,proto3" json:"version_warning,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *BootstrapResponse) Reset() {
@@ -1457,6 +1523,34 @@ func (x *BootstrapResponse) GetNatsUsername() string {
 func (x *BootstrapResponse) GetGuardrailsBackend() string {
 	if x != nil {
 		return x.GuardrailsBackend
+	}
+	return ""
+}
+
+func (x *BootstrapResponse) GetServerVersion() string {
+	if x != nil {
+		return x.ServerVersion
+	}
+	return ""
+}
+
+func (x *BootstrapResponse) GetMinWorkerVersion() string {
+	if x != nil {
+		return x.MinWorkerVersion
+	}
+	return ""
+}
+
+func (x *BootstrapResponse) GetVersionStatus() string {
+	if x != nil {
+		return x.VersionStatus
+	}
+	return ""
+}
+
+func (x *BootstrapResponse) GetVersionWarning() string {
+	if x != nil {
+		return x.VersionWarning
 	}
 	return ""
 }
@@ -2091,19 +2185,29 @@ func (x *RecordProjectGuardFailureResponse) GetTripped() bool {
 // Token material is never returned after creation/rotation; token_set only
 // reports whether a hash is stored.
 type Agent struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	WorkerId      string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Disabled      bool                   `protobuf:"varint,3,opt,name=disabled,proto3" json:"disabled,omitempty"`
-	TokenSet      bool                   `protobuf:"varint,4,opt,name=token_set,json=tokenSet,proto3" json:"token_set,omitempty"`
-	TokenEnv      string                 `protobuf:"bytes,5,opt,name=token_env,json=tokenEnv,proto3" json:"token_env,omitempty"`
-	CreatedAt     string                 `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     string                 `protobuf:"bytes,7,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	CreatedBy     string                 `protobuf:"bytes,8,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
-	RotatedAt     string                 `protobuf:"bytes,9,opt,name=rotated_at,json=rotatedAt,proto3" json:"rotated_at,omitempty"`
-	Settings      *AgentSettings         `protobuf:"bytes,10,opt,name=settings,proto3" json:"settings,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	WorkerId  string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Disabled  bool                   `protobuf:"varint,3,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	TokenSet  bool                   `protobuf:"varint,4,opt,name=token_set,json=tokenSet,proto3" json:"token_set,omitempty"`
+	TokenEnv  string                 `protobuf:"bytes,5,opt,name=token_env,json=tokenEnv,proto3" json:"token_env,omitempty"`
+	CreatedAt string                 `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt string                 `protobuf:"bytes,7,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	CreatedBy string                 `protobuf:"bytes,8,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	RotatedAt string                 `protobuf:"bytes,9,opt,name=rotated_at,json=rotatedAt,proto3" json:"rotated_at,omitempty"`
+	Settings  *AgentSettings         `protobuf:"bytes,10,opt,name=settings,proto3" json:"settings,omitempty"`
+	// Latest worker heartbeat version/compatibility info (read-only).
+	Version          string `protobuf:"bytes,11,opt,name=version,proto3" json:"version,omitempty"`
+	Online           bool   `protobuf:"varint,12,opt,name=online,proto3" json:"online,omitempty"`
+	VersionStatus    string `protobuf:"bytes,13,opt,name=version_status,json=versionStatus,proto3" json:"version_status,omitempty"`
+	VersionWarning   string `protobuf:"bytes,14,opt,name=version_warning,json=versionWarning,proto3" json:"version_warning,omitempty"`
+	ServerVersion    string `protobuf:"bytes,15,opt,name=server_version,json=serverVersion,proto3" json:"server_version,omitempty"`
+	MinWorkerVersion string `protobuf:"bytes,16,opt,name=min_worker_version,json=minWorkerVersion,proto3" json:"min_worker_version,omitempty"`
+	Compatible       bool   `protobuf:"varint,17,opt,name=compatible,proto3" json:"compatible,omitempty"`
+	Available        bool   `protobuf:"varint,18,opt,name=available,proto3" json:"available,omitempty"`
+	LastSeen         string `protobuf:"bytes,19,opt,name=last_seen,json=lastSeen,proto3" json:"last_seen,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Agent) Reset() {
@@ -2204,6 +2308,69 @@ func (x *Agent) GetSettings() *AgentSettings {
 		return x.Settings
 	}
 	return nil
+}
+
+func (x *Agent) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *Agent) GetOnline() bool {
+	if x != nil {
+		return x.Online
+	}
+	return false
+}
+
+func (x *Agent) GetVersionStatus() string {
+	if x != nil {
+		return x.VersionStatus
+	}
+	return ""
+}
+
+func (x *Agent) GetVersionWarning() string {
+	if x != nil {
+		return x.VersionWarning
+	}
+	return ""
+}
+
+func (x *Agent) GetServerVersion() string {
+	if x != nil {
+		return x.ServerVersion
+	}
+	return ""
+}
+
+func (x *Agent) GetMinWorkerVersion() string {
+	if x != nil {
+		return x.MinWorkerVersion
+	}
+	return ""
+}
+
+func (x *Agent) GetCompatible() bool {
+	if x != nil {
+		return x.Compatible
+	}
+	return false
+}
+
+func (x *Agent) GetAvailable() bool {
+	if x != nil {
+		return x.Available
+	}
+	return false
+}
+
+func (x *Agent) GetLastSeen() string {
+	if x != nil {
+		return x.LastSeen
+	}
+	return ""
 }
 
 type ListAgentsRequest struct {
@@ -3771,7 +3938,7 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x16\n" +
 	"\x06action\x18\x04 \x01(\tR\x06action\x12\x14\n" +
 	"\x05error\x18\x05 \x01(\tR\x05error\x12\x0e\n" +
-	"\x02at\x18\x06 \x01(\tR\x02at\"\x88\x04\n" +
+	"\x02at\x18\x06 \x01(\tR\x02at\"\xeb\x05\n" +
 	"\x06Worker\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x18\n" +
@@ -3793,7 +3960,15 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"registered\x18\x0e \x01(\bR\n" +
 	"registered\x12\x12\n" +
 	"\x04name\x18\x0f \x01(\tR\x04name\x12'\n" +
-	"\x0factive_projects\x18\x10 \x03(\tR\x0eactiveProjects\"\xf8\x01\n" +
+	"\x0factive_projects\x18\x10 \x03(\tR\x0eactiveProjects\x12%\n" +
+	"\x0eversion_status\x18\x11 \x01(\tR\rversionStatus\x12'\n" +
+	"\x0fversion_warning\x18\x12 \x01(\tR\x0eversionWarning\x12%\n" +
+	"\x0eserver_version\x18\x13 \x01(\tR\rserverVersion\x12,\n" +
+	"\x12min_worker_version\x18\x14 \x01(\tR\x10minWorkerVersion\x12\x1e\n" +
+	"\n" +
+	"compatible\x18\x15 \x01(\bR\n" +
+	"compatible\x12\x1c\n" +
+	"\tavailable\x18\x16 \x01(\bR\tavailable\"\xf8\x01\n" +
 	"\fProjectLease\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1b\n" +
@@ -3855,9 +4030,10 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\bsettings\x18\x01 \x01(\v2\x1d.forgeagent.v1.WorkerSettingsR\bsettings\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x03R\brevision\x12\x1d\n" +
 	"\n" +
-	"updated_at\x18\x03 \x01(\tR\tupdatedAt\"/\n" +
+	"updated_at\x18\x03 \x01(\tR\tupdatedAt\"V\n" +
 	"\x10BootstrapRequest\x12\x1b\n" +
-	"\tworker_id\x18\x01 \x01(\tR\bworkerId\"\x95\x03\n" +
+	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12%\n" +
+	"\x0eclient_version\x18\x02 \x01(\tR\rclientVersion\"\xba\x04\n" +
 	"\x11BootstrapResponse\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x19\n" +
 	"\bnats_url\x18\x02 \x01(\tR\anatsUrl\x12\x1b\n" +
@@ -3872,7 +4048,11 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\finflight_ttl\x18\n" +
 	" \x01(\tR\vinflightTtl\x12#\n" +
 	"\rnats_username\x18\v \x01(\tR\fnatsUsername\x12-\n" +
-	"\x12guardrails_backend\x18\f \x01(\tR\x11guardrailsBackend\"\x85\x02\n" +
+	"\x12guardrails_backend\x18\f \x01(\tR\x11guardrailsBackend\x12%\n" +
+	"\x0eserver_version\x18\r \x01(\tR\rserverVersion\x12,\n" +
+	"\x12min_worker_version\x18\x0e \x01(\tR\x10minWorkerVersion\x12%\n" +
+	"\x0eversion_status\x18\x0f \x01(\tR\rversionStatus\x12'\n" +
+	"\x0fversion_warning\x18\x10 \x01(\tR\x0eversionWarning\"\x85\x02\n" +
 	"\x12ReportUsageRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x1a\n" +
@@ -3917,7 +4097,7 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"cooldownMs\"[\n" +
 	"!RecordProjectGuardFailureResponse\x12\x1c\n" +
 	"\tavailable\x18\x01 \x01(\bR\tavailable\x12\x18\n" +
-	"\atripped\x18\x02 \x01(\bR\atripped\"\xc4\x02\n" +
+	"\atripped\x18\x02 \x01(\bR\atripped\"\xf6\x04\n" +
 	"\x05Agent\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -3933,7 +4113,18 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\n" +
 	"rotated_at\x18\t \x01(\tR\trotatedAt\x128\n" +
 	"\bsettings\x18\n" +
-	" \x01(\v2\x1c.forgeagent.v1.AgentSettingsR\bsettings\"\x13\n" +
+	" \x01(\v2\x1c.forgeagent.v1.AgentSettingsR\bsettings\x12\x18\n" +
+	"\aversion\x18\v \x01(\tR\aversion\x12\x16\n" +
+	"\x06online\x18\f \x01(\bR\x06online\x12%\n" +
+	"\x0eversion_status\x18\r \x01(\tR\rversionStatus\x12'\n" +
+	"\x0fversion_warning\x18\x0e \x01(\tR\x0eversionWarning\x12%\n" +
+	"\x0eserver_version\x18\x0f \x01(\tR\rserverVersion\x12,\n" +
+	"\x12min_worker_version\x18\x10 \x01(\tR\x10minWorkerVersion\x12\x1e\n" +
+	"\n" +
+	"compatible\x18\x11 \x01(\bR\n" +
+	"compatible\x12\x1c\n" +
+	"\tavailable\x18\x12 \x01(\bR\tavailable\x12\x1b\n" +
+	"\tlast_seen\x18\x13 \x01(\tR\blastSeen\"\x13\n" +
 	"\x11ListAgentsRequest\"B\n" +
 	"\x12ListAgentsResponse\x12,\n" +
 	"\x06agents\x18\x01 \x03(\v2\x14.forgeagent.v1.AgentR\x06agents\"\x7f\n" +

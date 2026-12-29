@@ -54,6 +54,12 @@ type WorkerHeartbeat struct {
 	IntervalSeconds int            `json:"interval_seconds,omitempty"`
 	TS              string         `json:"ts,omitempty"`
 	Summary         *WorkerSummary `json:"summary,omitempty"`
+	// Version compatibility fields are filled by relay/control before the
+	// heartbeat snapshot is persisted; workers send only Version.
+	VersionStatus    string `json:"version_status,omitempty"`
+	VersionWarning   string `json:"version_warning,omitempty"`
+	ServerVersion    string `json:"server_version,omitempty"`
+	MinWorkerVersion string `json:"min_worker_version,omitempty"`
 }
 
 // SessionSummary is a compact view of a per-resource OpenCode session.
@@ -112,7 +118,11 @@ type WorkerRecord struct {
 // WorkerStatus is returned by GET /api/workers and the control API.
 type WorkerStatus struct {
 	WorkerHeartbeat
-	Online         bool   `json:"online"`
+	Online bool `json:"online"`
+	// Compatible is false only when version_status is unsupported; Available
+	// is true when the worker is online, not manually disabled, and compatible.
+	Compatible     bool   `json:"compatible"`
+	Available      bool   `json:"available"`
 	LastSeen       string `json:"last_seen"`
 	RemoteAddr     string `json:"remote_addr,omitempty"`
 	StaleAfterSecs int    `json:"stale_after_seconds"`

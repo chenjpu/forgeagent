@@ -212,6 +212,35 @@ func TestHeartbeatLoopStopsOnAuthRejection(t *testing.T) {
 	}
 }
 
+func TestHeartbeatLoopStopsOnUnsupportedVersion(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"code":"unsupported_version","error":"worker version 0.2.0 is below minimum supported version 0.3.0","server_version":"0.3.0","min_worker_version":"0.3.0","worker_version":"0.2.0"}`))
+	}))
+	defer ts.Close()
+	logs := &logBuffer{}
+	sup := newHeartbeatTestSupervisor(t, "secret-token", ts.URL, logs.logf)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		sup.heartbeatLoop(ctx, cancel)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("heartbeat loop did not stop on unsupported_version rejection")
+	}
+	if ctx.Err() == nil {
+		t.Fatal("unsupported_version heartbeat rejection must cancel the worker context")
+	}
+	got := logs.String()
+	if !strings.Contains(got, "upgrade required") || !strings.Contains(got, "stopping worker") || strings.Contains(got, "secret-token") {
+		t.Fatalf("unexpected unsupported version logs: %s", got)
+	}
+}
+
 type logBuffer struct {
 	mu    sync.Mutex
 	lines []string

@@ -110,8 +110,9 @@ func (s *Supervisor) heartbeatLoop(ctx context.Context, cancel context.CancelFun
 	registered := false
 	token := s.cfg.WorkerTokenValue()
 	var (
-		lastFailKey string
-		lastFailAt  time.Time
+		lastFailKey        string
+		lastFailAt         time.Time
+		lastVersionWarning string
 	)
 	// logFailure rate-limits repeated heartbeat failures (at most once per
 	// minute while the same failure repeats) without ever logging the token.
@@ -149,11 +150,22 @@ func (s *Supervisor) heartbeatLoop(ctx context.Context, cancel context.CancelFun
 			}
 			return
 		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 		_ = resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-				s.logf("worker: heartbeat rejected by %s: HTTP %d (credentials invalid/disabled); stopping worker", endpoint, resp.StatusCode)
+				var info struct {
+					Code             string `json:"code"`
+					ServerVersion    string `json:"server_version"`
+					MinWorkerVersion string `json:"min_worker_version"`
+				}
+				_ = json.Unmarshal(respBody, &info)
+				if info.Code == "unsupported_version" {
+					s.logf("worker: heartbeat rejected by %s: worker version %s is not supported by server %s (minimum %s); upgrade required; stopping worker",
+						endpoint, version.Version, info.ServerVersion, info.MinWorkerVersion)
+				} else {
+					s.logf("worker: heartbeat rejected by %s: HTTP %d (credentials invalid/disabled); stopping worker", endpoint, resp.StatusCode)
+				}
 				if cancel != nil {
 					cancel()
 				}
@@ -161,6 +173,15 @@ func (s *Supervisor) heartbeatLoop(ctx context.Context, cancel context.CancelFun
 			}
 			logFailure("http: "+resp.Status, "worker: heartbeat rejected by %s: HTTP %d", endpoint, resp.StatusCode)
 			return
+		}
+		var ack struct {
+			VersionStatus  string `json:"version_status"`
+			VersionWarning string `json:"version_warning"`
+		}
+		if len(respBody) > 0 && json.Unmarshal(respBody, &ack) == nil &&
+			ack.VersionStatus == version.StatusOutdated && ack.VersionWarning != "" && ack.VersionWarning != lastVersionWarning {
+			lastVersionWarning = ack.VersionWarning
+			s.logf("worker: WARNING version compatibility: %s", ack.VersionWarning)
 		}
 		if !registered || lastFailKey != "" {
 			registered = true

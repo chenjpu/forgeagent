@@ -13,6 +13,7 @@ import (
 
 	v1 "github.com/chenjpu/forgeagent/gen/forgeagent/v1"
 	"github.com/chenjpu/forgeagent/gen/forgeagent/v1/forgeagentv1connect"
+	"github.com/chenjpu/forgeagent/internal/version"
 )
 
 // BootstrapInfo is the shared connection configuration returned by the
@@ -30,6 +31,25 @@ type BootstrapInfo struct {
 	InflightTTL       string
 	NATSUser          string
 	GuardrailsBackend string
+	// Version compatibility returned by the control plane.
+	ServerVersion    string
+	MinWorkerVersion string
+	VersionStatus    string
+	VersionWarning   string
+}
+
+// CompatibilityError returns an upgrade-required error when the control plane
+// reports the worker version as unsupported. Outdated versions stay usable
+// with a warning.
+func (i *BootstrapInfo) CompatibilityError() error {
+	if i == nil || i.VersionStatus != version.StatusUnsupported {
+		return nil
+	}
+	warning := strings.TrimSpace(i.VersionWarning)
+	if warning == "" {
+		warning = fmt.Sprintf("worker version %s is not supported by server %s (minimum %s)", version.Version, i.ServerVersion, i.MinWorkerVersion)
+	}
+	return errors.New(warning)
 }
 
 // Bootstrap exchanges the worker bearer token for the shared connection
@@ -56,7 +76,7 @@ func Bootstrap(ctx context.Context, controlURL, workerID, token string, httpClie
 	)
 	ctx, callInfo := connect.NewClientContext(ctx)
 	callInfo.RequestHeader().Set("Authorization", "Bearer "+token)
-	resp, err := client.Bootstrap(ctx, &v1.BootstrapRequest{WorkerId: workerID})
+	resp, err := client.Bootstrap(ctx, &v1.BootstrapRequest{WorkerId: workerID, ClientVersion: version.Version})
 	if err != nil {
 		var cerr *connect.Error
 		if errors.As(err, &cerr) {
@@ -77,6 +97,10 @@ func Bootstrap(ctx context.Context, controlURL, workerID, token string, httpClie
 		InflightTTL:       resp.GetInflightTtl(),
 		NATSUser:          resp.GetNatsUsername(),
 		GuardrailsBackend: resp.GetGuardrailsBackend(),
+		ServerVersion:     resp.GetServerVersion(),
+		MinWorkerVersion:  resp.GetMinWorkerVersion(),
+		VersionStatus:     resp.GetVersionStatus(),
+		VersionWarning:    resp.GetVersionWarning(),
 	}, nil
 }
 

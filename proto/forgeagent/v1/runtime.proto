@@ -119,6 +119,15 @@ message Worker {
   // active_projects are the projects currently leased/owned by this worker
   // for sticky Phase 0 processing; standby workers report none.
   repeated string active_projects = 16;
+  // Version compatibility derived by the control plane. status is one of
+  // ok / outdated / unsupported / unknown; compatible is false only for
+  // unsupported; available = online && !disabled && compatible.
+  string version_status = 17;
+  string version_warning = 18;
+  string server_version = 19;
+  string min_worker_version = 20;
+  bool compatible = 21;
+  bool available = 22;
 }
 
 // ProjectLease is the project-level active-worker ownership record used by
@@ -203,6 +212,9 @@ message UpdateWorkerSettingsResponse {
 
 message BootstrapRequest {
   string worker_id = 1;
+  // client_version is the worker build version; the control plane compares it
+  // with the server version and min_worker_version and returns warnings/status.
+  string client_version = 2;
 }
 
 // BootstrapResponse carries the shared NATS/KV/relay settings a registered
@@ -225,6 +237,11 @@ message BootstrapResponse {
   // project guardrails in its relational database (workers call the
   // Admit/Release/RecordProjectGuard* RPCs), otherwise "kv".
   string guardrails_backend = 12;
+  // Version compatibility result for the bootstrap request.
+  string server_version = 13;
+  string min_worker_version = 14;
+  string version_status = 15;
+  string version_warning = 16;
 }
 
 // ReportUsageRequest carries per-turn usage metrics reported by a registered
@@ -313,6 +330,16 @@ message Agent {
   string created_by = 8;
   string rotated_at = 9;
   AgentSettings settings = 10;
+  // Latest worker heartbeat version/compatibility info (read-only).
+  string version = 11;
+  bool online = 12;
+  string version_status = 13;
+  string version_warning = 14;
+  string server_version = 15;
+  string min_worker_version = 16;
+  bool compatible = 17;
+  bool available = 18;
+  string last_seen = 19;
 }
 
 message ListAgentsRequest {}

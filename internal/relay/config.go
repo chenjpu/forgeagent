@@ -15,24 +15,28 @@ import (
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/eventstream"
 	"github.com/chenjpu/forgeagent/internal/settings"
+	"github.com/chenjpu/forgeagent/internal/version"
 )
 
 // Config is the relay JSON configuration.
 type Config struct {
-	Listen          string          `json:"listen"`
-	NATSURL         string          `json:"nats_url"`
-	NATSUsername    string          `json:"nats_username,omitempty"`
-	NATSPassword    string          `json:"nats_password,omitempty"`
-	NATSPasswordEnv string          `json:"nats_password_env,omitempty"`
-	KVPrefix        string          `json:"kv_prefix,omitempty"`
-	DedupeTTL       string          `json:"dedupe_ttl,omitempty"`
-	PublishTimeout  string          `json:"publish_timeout,omitempty"`
-	EventTTL        string          `json:"event_ttl,omitempty"`
-	AckWait         string          `json:"ack_wait,omitempty"`
-	MaxDeliver      int             `json:"max_deliver,omitempty"`
-	DLQTTL          string          `json:"dlq_ttl,omitempty"`
-	SweepInterval   string          `json:"sweep_interval,omitempty"`
-	Projects        []ProjectConfig `json:"projects"`
+	Listen          string `json:"listen"`
+	NATSURL         string `json:"nats_url"`
+	NATSUsername    string `json:"nats_username,omitempty"`
+	NATSPassword    string `json:"nats_password,omitempty"`
+	NATSPasswordEnv string `json:"nats_password_env,omitempty"`
+	KVPrefix        string `json:"kv_prefix,omitempty"`
+	DedupeTTL       string `json:"dedupe_ttl,omitempty"`
+	PublishTimeout  string `json:"publish_timeout,omitempty"`
+	EventTTL        string `json:"event_ttl,omitempty"`
+	AckWait         string `json:"ack_wait,omitempty"`
+	MaxDeliver      int    `json:"max_deliver,omitempty"`
+	DLQTTL          string `json:"dlq_ttl,omitempty"`
+	SweepInterval   string `json:"sweep_interval,omitempty"`
+	// MinWorkerVersion is the minimum worker version accepted by heartbeat
+	// compatibility checks. Empty uses version.DefaultMinWorkerVersion.
+	MinWorkerVersion string          `json:"min_worker_version,omitempty"`
+	Projects         []ProjectConfig `json:"projects"`
 
 	dedupeTTL      time.Duration
 	natsPassword   string
@@ -42,6 +46,7 @@ type Config struct {
 	maxDeliver     int
 	dlqTTL         time.Duration
 	sweepInterval  time.Duration
+	minWorkerVer   string
 }
 
 // ProjectConfig maps one project to one Gitea repository and webhook secret.
@@ -78,6 +83,14 @@ func (c *Config) DLQRetention() time.Duration { return c.dlqTTL }
 
 // SweepPeriod returns how often expired inflight events are swept to the DLQ.
 func (c *Config) SweepPeriod() time.Duration { return c.sweepInterval }
+
+// MinWorkerVersionValue returns the effective minimum supported worker version.
+func (c *Config) MinWorkerVersionValue() string {
+	if c != nil && strings.TrimSpace(c.minWorkerVer) != "" {
+		return strings.TrimSpace(c.minWorkerVer)
+	}
+	return version.DefaultMinWorkerVersion
+}
 
 func parsePositiveDuration(name, raw string, def time.Duration) (time.Duration, error) {
 	s := strings.TrimSpace(raw)
@@ -169,6 +182,14 @@ func (c *Config) validate() error {
 	if c.sweepInterval, err = parsePositiveDuration("sweep_interval", c.SweepInterval, 30*time.Second); err != nil {
 		return err
 	}
+	c.MinWorkerVersion = strings.TrimSpace(c.MinWorkerVersion)
+	if c.MinWorkerVersion == "" {
+		c.MinWorkerVersion = version.DefaultMinWorkerVersion
+	}
+	if !version.Valid(c.MinWorkerVersion) {
+		return fmt.Errorf("invalid min_worker_version %q", c.MinWorkerVersion)
+	}
+	c.minWorkerVer = c.MinWorkerVersion
 	seen := map[string]bool{}
 	for i := range c.Projects {
 		p := &c.Projects[i]

@@ -1,5 +1,6 @@
 import { CheckCircleOutlined, DeleteOutlined, StopOutlined, UnorderedListOutlined, WarningOutlined } from "@ant-design/icons";
 import {
+  Alert,
   App,
   Button,
   Card,
@@ -86,6 +87,9 @@ export function OverviewPage() {
   const detailWorkerErrors = errorWorker
     ? workers.data?.workers.find((w) => w.workerId === errorWorker.workerId) ?? errorWorker
     : null;
+  const versionWorkers = workers.data?.workers ?? [];
+  const incompatWorkers = versionWorkers.filter((w) => w.versionStatus === "unsupported" || !w.compatible);
+  const outdatedWorkers = versionWorkers.filter((w) => w.versionStatus === "outdated");
 
   return (
     <div>
@@ -107,6 +111,32 @@ export function OverviewPage() {
       <AsyncView query={overview} onRetry={() => void overview.refetch()} retrying={overview.isFetching}>
         {(o) => (
           <>
+            {incompatWorkers.length > 0 || outdatedWorkers.length > 0 ? (
+              <Alert
+                type={incompatWorkers.length > 0 ? "error" : "warning"}
+                showIcon
+                style={{ marginBottom: 16 }}
+                message={t("overview.versionWarningTitle", {
+                  server: o.version || "-",
+                  min: o.minWorkerVersion || "-",
+                })}
+                description={
+                  <Space direction="vertical" size={2}>
+                    {incompatWorkers.length > 0 ? (
+                      <span>{t("overview.versionIncompatible", { count: incompatWorkers.length })}</span>
+                    ) : null}
+                    {outdatedWorkers.length > 0 ? (
+                      <span>{t("overview.versionOutdated", { count: outdatedWorkers.length })}</span>
+                    ) : null}
+                    {[...incompatWorkers, ...outdatedWorkers].slice(0, 5).map((w) => (
+                      <span key={w.workerId} className="mono">
+                        {w.workerId} · {w.version || "-"} · {w.versionWarning || w.versionStatus}
+                      </span>
+                    ))}
+                  </Space>
+                }
+              />
+            ) : null}
             <Row className="overview-stats" gutter={[16, 16]}>
               <Col xs={12} sm={12} lg={8} xl={4}>
                 <Card><Statistic title={t("overview.projects")} value={o.projects} /></Card>
@@ -142,6 +172,7 @@ export function OverviewPage() {
                 <Descriptions.Item label={t("overview.lastReconcileChecked")}>{o.lastReconcileChecked}</Descriptions.Item>
                 <Descriptions.Item label={t("overview.lastReconcileSubmitted")}>{o.lastReconcileSubmitted}</Descriptions.Item>
                 <Descriptions.Item label={t("overview.version")}>{o.version || "-"}</Descriptions.Item>
+                <Descriptions.Item label={t("overview.minWorkerVersion")}>{o.minWorkerVersion || "-"}</Descriptions.Item>
               </Descriptions>
             </Card>
 
@@ -163,7 +194,7 @@ export function OverviewPage() {
                     size="small"
                     pagination={false}
                     dataSource={data.workers}
-                    scroll={{ x: 1120 }}
+                    scroll={{ x: 1280 }}
                     columns={[
                       {
                         title: t("overview.workerId"),
@@ -178,7 +209,24 @@ export function OverviewPage() {
                         ),
                       },
                       { title: t("overview.host"), dataIndex: "hostname", render: (v) => v || "-" },
-                      { title: t("overview.version"), dataIndex: "version", render: (v) => v || "-" },
+                      {
+                        title: t("overview.version"),
+                        dataIndex: "version",
+                        render: (v: string, w) => (
+                          <Space size={4} wrap>
+                            <span className="mono">{v || "-"}</span>
+                            {w.versionStatus === "unsupported" || !w.compatible ? (
+                              <Tag color="error">{t("overview.versionUnsupportedTag")}</Tag>
+                            ) : null}
+                            {w.versionStatus === "outdated" ? (
+                              <Tag color="warning">{t("overview.versionOutdatedTag")}</Tag>
+                            ) : null}
+                            {w.versionStatus === "unknown" && !v ? (
+                              <Tag>{t("overview.versionUnknownTag")}</Tag>
+                            ) : null}
+                          </Space>
+                        ),
+                      },
                       {
                         title: t("overview.projectsList"),
                         dataIndex: "projects",
@@ -211,15 +259,26 @@ export function OverviewPage() {
                         dataIndex: "online",
                         render: (_: unknown, w) => {
                           const errorCount = w.summary?.recentErrors?.length ?? 0;
+                          const incompatible = w.versionStatus === "unsupported" || !w.compatible;
                           return (
                             <Space size={4} wrap>
+                              {incompatible ? (
+                                <Tag color="error" title={w.versionWarning}>
+                                  {t("overview.versionUnsupportedTag")}
+                                </Tag>
+                              ) : null}
                               {w.disabled ? (
                                 <Tag color="default">{t("overview.manuallyOffline")}</Tag>
-                              ) : (
+                              ) : !incompatible ? (
                                 <Tag color={w.online ? "success" : "default"}>
                                   {w.online ? t("overview.online") : t("overview.offline")}
                                 </Tag>
-                              )}
+                              ) : null}
+                              {w.versionStatus === "outdated" ? (
+                                <Tag color="warning" title={w.versionWarning}>
+                                  {t("overview.versionOutdatedTag")}
+                                </Tag>
+                              ) : null}
                               {errorCount > 0 ? (
                                 <Button
                                   size="small"
