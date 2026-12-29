@@ -2965,8 +2965,15 @@ type Resource struct {
 	ContextRotatedAt   string              `protobuf:"bytes,18,opt,name=context_rotated_at,json=contextRotatedAt,proto3" json:"context_rotated_at,omitempty"`
 	LastRotationReason string              `protobuf:"bytes,19,opt,name=last_rotation_reason,json=lastRotationReason,proto3" json:"last_rotation_reason,omitempty"`
 	Checkpoint         *ResourceCheckpoint `protobuf:"bytes,20,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Design approval audit fields populated from human confirmation comments
+	// or manual approval label changes.
+	ApprovedBy              string `protobuf:"bytes,21,opt,name=approved_by,json=approvedBy,proto3" json:"approved_by,omitempty"`
+	ApprovedAt              string `protobuf:"bytes,22,opt,name=approved_at,json=approvedAt,proto3" json:"approved_at,omitempty"`
+	ApprovedRound           int32  `protobuf:"varint,23,opt,name=approved_round,json=approvedRound,proto3" json:"approved_round,omitempty"`
+	ApprovedCommentId       int64  `protobuf:"varint,24,opt,name=approved_comment_id,json=approvedCommentId,proto3" json:"approved_comment_id,omitempty"`
+	ApprovedDesignCommentId int64  `protobuf:"varint,25,opt,name=approved_design_comment_id,json=approvedDesignCommentId,proto3" json:"approved_design_comment_id,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *Resource) Reset() {
@@ -3137,6 +3144,41 @@ func (x *Resource) GetCheckpoint() *ResourceCheckpoint {
 		return x.Checkpoint
 	}
 	return nil
+}
+
+func (x *Resource) GetApprovedBy() string {
+	if x != nil {
+		return x.ApprovedBy
+	}
+	return ""
+}
+
+func (x *Resource) GetApprovedAt() string {
+	if x != nil {
+		return x.ApprovedAt
+	}
+	return ""
+}
+
+func (x *Resource) GetApprovedRound() int32 {
+	if x != nil {
+		return x.ApprovedRound
+	}
+	return 0
+}
+
+func (x *Resource) GetApprovedCommentId() int64 {
+	if x != nil {
+		return x.ApprovedCommentId
+	}
+	return 0
+}
+
+func (x *Resource) GetApprovedDesignCommentId() int64 {
+	if x != nil {
+		return x.ApprovedDesignCommentId
+	}
+	return 0
 }
 
 type Pending struct {
@@ -3921,7 +3963,7 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\n" +
 	"updated_at\x18\r \x01(\tR\tupdatedAt\x12.\n" +
 	"\x13updated_by_delivery\x18\x0e \x01(\tR\x11updatedByDelivery\x12\x16\n" +
-	"\x06source\x18\x0f \x01(\tR\x06source\"\xda\x05\n" +
+	"\x06source\x18\x0f \x01(\tR\x06source\"\xb0\a\n" +
 	"\bResource\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x16\n" +
@@ -3950,7 +3992,14 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\x14last_rotation_reason\x18\x13 \x01(\tR\x12lastRotationReason\x12A\n" +
 	"\n" +
 	"checkpoint\x18\x14 \x01(\v2!.forgeagent.v1.ResourceCheckpointR\n" +
-	"checkpoint\"\xf6\x01\n" +
+	"checkpoint\x12\x1f\n" +
+	"\vapproved_by\x18\x15 \x01(\tR\n" +
+	"approvedBy\x12\x1f\n" +
+	"\vapproved_at\x18\x16 \x01(\tR\n" +
+	"approvedAt\x12%\n" +
+	"\x0eapproved_round\x18\x17 \x01(\x05R\rapprovedRound\x12.\n" +
+	"\x13approved_comment_id\x18\x18 \x01(\x03R\x11approvedCommentId\x12;\n" +
+	"\x1aapproved_design_comment_id\x18\x19 \x01(\x03R\x17approvedDesignCommentId\"\xf6\x01\n" +
 	"\aPending\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x16\n" +

@@ -1051,24 +1051,29 @@ func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
 }
 
 type resourceView struct {
-	Key                string                    `json:"key"`
-	Project            string                    `json:"project"`
-	Domain             string                    `json:"domain"`
-	Number             int                       `json:"number"`
-	SessionID          string                    `json:"session_id"`
-	SessionWorkerID    string                    `json:"session_worker_id,omitempty"`
-	SessionInstanceID  string                    `json:"session_instance_id,omitempty"`
-	Title              string                    `json:"title,omitempty"`
-	Deliveries         int                       `json:"deliveries"`
-	LastCommentID      int64                     `json:"last_comment_id"`
-	CreatedAt          string                    `json:"created_at,omitempty"`
-	UpdatedAt          string                    `json:"updated_at,omitempty"`
-	ContextStartedAt   string                    `json:"context_started_at,omitempty"`
-	ContextTurns       int                       `json:"context_turns,omitempty"`
-	ContextStage       string                    `json:"context_stage,omitempty"`
-	ContextRotatedAt   string                    `json:"context_rotated_at,omitempty"`
-	LastRotationReason string                    `json:"last_rotation_reason,omitempty"`
-	Checkpoint         *state.ResourceCheckpoint `json:"checkpoint,omitempty"`
+	Key                     string                    `json:"key"`
+	Project                 string                    `json:"project"`
+	Domain                  string                    `json:"domain"`
+	Number                  int                       `json:"number"`
+	SessionID               string                    `json:"session_id"`
+	SessionWorkerID         string                    `json:"session_worker_id,omitempty"`
+	SessionInstanceID       string                    `json:"session_instance_id,omitempty"`
+	Title                   string                    `json:"title,omitempty"`
+	Deliveries              int                       `json:"deliveries"`
+	LastCommentID           int64                     `json:"last_comment_id"`
+	CreatedAt               string                    `json:"created_at,omitempty"`
+	UpdatedAt               string                    `json:"updated_at,omitempty"`
+	ContextStartedAt        string                    `json:"context_started_at,omitempty"`
+	ContextTurns            int                       `json:"context_turns,omitempty"`
+	ContextStage            string                    `json:"context_stage,omitempty"`
+	ContextRotatedAt        string                    `json:"context_rotated_at,omitempty"`
+	LastRotationReason      string                    `json:"last_rotation_reason,omitempty"`
+	Checkpoint              *state.ResourceCheckpoint `json:"checkpoint,omitempty"`
+	ApprovedBy              string                    `json:"approved_by,omitempty"`
+	ApprovedAt              string                    `json:"approved_at,omitempty"`
+	ApprovedRound           int                       `json:"approved_round,omitempty"`
+	ApprovedCommentID       int64                     `json:"approved_comment_id,omitempty"`
+	ApprovedDesignCommentID int64                     `json:"approved_design_comment_id,omitempty"`
 }
 
 type pendingView struct {
@@ -1113,6 +1118,8 @@ func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
 			ContextStartedAt: rec.ContextStartedAt, ContextTurns: rec.ContextTurns,
 			ContextStage: rec.ContextStage, ContextRotatedAt: rec.ContextRotatedAt,
 			LastRotationReason: rec.LastRotationReason, Checkpoint: rec.Checkpoint,
+			ApprovedBy: rec.ApprovedBy, ApprovedAt: rec.ApprovedAt, ApprovedRound: rec.ApprovedRound,
+			ApprovedCommentID: rec.ApprovedCommentID, ApprovedDesignCommentID: rec.ApprovedDesignCommentID,
 		}
 		rv.Project, rv.Domain, rv.Number, _ = splitResourceKey(key)
 		views = append(views, rv)

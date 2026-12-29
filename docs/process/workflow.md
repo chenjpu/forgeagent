@@ -28,7 +28,7 @@
 ```
 Issue（任务模板，写清验收标准）
   → 检查是否有有效设计：M/L 级先补设计说明；需要人工确认
-  → 人工确认设计（人类明确评论确认；AI 不得代确认）
+  → 人工确认设计（人类明确评论确认，或人工添加 `status/design-approved`；参与人确认评论由 worker 确定性同步批准标签，AI 不得自行推断批准）
   → 认领并锁定 Issue（assignee + status/in-progress 标签 + 认领评论；同一 Issue 同时只有一个认领人）
   → 建分支 feat/<issue号>-<slug>
   → 开发（提交引用 #<issue号>）

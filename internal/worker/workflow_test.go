@@ -478,6 +478,91 @@ func TestWorkflowDesignRoundsAndLabels(t *testing.T) {
 	}
 }
 
+func TestWorkflowHumanConfirmationCommentApprovesWithoutModelTurn(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	g.seedIssue(10, gitea.Issue{Title: "Design me", Body: "Need design", State: "open", User: gitea.User{Login: "alice"}})
+	g.addComment(10, "alice", "@agent please design")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "d1", 10, "alice")); err != nil {
+		t.Fatalf("handle d1: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 1 {
+		t.Fatalf("prompts after design start = %d, want 1", len(o.prompts("ses_1")))
+	}
+	rec, _, _ := store.Resource("gitea/demo/issue/10")
+	designCommentID := rec.DesignCommentID
+	if rec.DesignRound != 1 || designCommentID == 0 {
+		t.Fatalf("resource after design start = %+v", rec)
+	}
+	confirm := g.addComment(10, "alice", "@agent 确定，进入研发")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "d2", 10, "alice")); err != nil {
+		t.Fatalf("handle approval confirmation: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 1 {
+		t.Fatalf("human confirmation must not call model: prompts=%d", len(o.prompts("ses_1")))
+	}
+	issue := g.issue(10)
+	if !hasLabel(issue.Labels, "status/design-approved") || hasLabel(issue.Labels, "status/needs-design-review") ||
+		hasLabel(issue.Labels, "status/design-in-progress") {
+		t.Fatalf("labels after confirmation approval = %v", issue.Labels)
+	}
+	comments := g.commentsFor(10)
+	if len(comments) != 4 {
+		t.Fatalf("comments after confirmation = %d, want 4: %#v", len(comments), comments)
+	}
+	approval := comments[len(comments)-1]
+	if approval.User.Login != "botuser" || !strings.Contains(approval.Body, "<!-- forgeagent:v1 delivery=d2 ") ||
+		!strings.Contains(approval.Body, "已确认 @alice") || !strings.Contains(approval.Body, "status/design-approved") {
+		t.Fatalf("approval comment = %q", approval.Body)
+	}
+	if !strings.Contains(approval.Body, "不会自动认领") {
+		t.Fatalf("approval comment should state no auto-claim: %q", approval.Body)
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/10")
+	if rec.DesignPhase != "approved" || rec.ApprovedBy != "alice" || rec.ApprovedAt == "" ||
+		rec.ApprovedRound != 1 || rec.ApprovedCommentID != confirm.ID || rec.ApprovedDesignCommentID != designCommentID ||
+		rec.LastCommentID != confirm.ID || rec.Checkpoint == nil || rec.Checkpoint.Stage != "design:approved" {
+		t.Fatalf("state after confirmation approval = %+v", rec)
+	}
+	if ok, _ := store.IsProcessed("demo:d2"); !ok {
+		t.Fatal("approval delivery was not marked processed")
+	}
+	if issue.Assignees != nil && len(issue.Assignees) > 0 {
+		t.Fatalf("approval must not auto-assign issue: %+v", issue.Assignees)
+	}
+	if hasLabel(issue.Labels, "status/in-progress") {
+		t.Fatalf("approval must not claim in-progress: %v", issue.Labels)
+	}
+}
+
+func TestDesignConfirmationIntentDetection(t *testing.T) {
+	cases := []struct {
+		body string
+		want bool
+	}{
+		{"@opencode 确定，进入研发", true},
+		{"确认，进入研发", true},
+		{"LGTM", true},
+		{"approved", true},
+		{"没问题，按此实现", true},
+		{"确认，无需修改", true},
+		{"不确定，再想想", false},
+		{"未确认", false},
+		{"需要修改失败回滚", false},
+		{"设计确认了但还需要修改", false},
+		{"确认？", false},
+		{"请确认以下问题", false},
+		{"request changes", false},
+		{"not approved", false},
+		{"同意", true},
+	}
+	for _, tc := range cases {
+		if got := isDesignConfirmation(tc.body); got != tc.want {
+			t.Errorf("isDesignConfirmation(%q) = %v, want %v", tc.body, got, tc.want)
+		}
+	}
+}
+
 func TestWorkflowHumanReviewMergeAndCleanup(t *testing.T) {
 	g, o, sup, store := newWorkflowFixture(t)
 	ctx := context.Background()

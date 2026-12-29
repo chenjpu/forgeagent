@@ -2,13 +2,15 @@
 id: 32
 title: "确定性评审闭环：标签驱动 Issue 设计多轮、PR 修复、守卫合并与收尾（workflow 配置）"
 area: security
-status: active
+status: amended
 tags: [workflow, review, merge, labels, design, participants, cleanup, gitea, guardrails]
 related: [9, 10, 19, 20, 31]
-changed_by: []
+changed_by: [36]
 code: [internal/settings/settings.go, internal/worker/workflow.go, internal/worker/supervisor.go, internal/worker/publish.go, internal/gitea/client.go, internal/control/connect.go, internal/control/backend.go, internal/state/store.go, proto/forgeagent/v1/project.proto]
 tests: [internal/worker/workflow_test.go, internal/gitea/client_review_test.go, internal/settings/settings_test.go, internal/control/project_workspace_test.go]
 ---
+
+> 变更说明（由决策 36 修订）：`status/design-approved` 除人类手动添加外，也可由 worker 根据项目参与人人类的明确设计确认评论确定性同步；AI 仍不得自行推断或自动批准，其余流程不变。
 
 # 32. 确定性评审闭环：标签驱动 Issue 设计多轮、PR 修复、守卫合并与收尾（workflow 配置）
 

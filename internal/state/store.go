@@ -67,6 +67,14 @@ type ResourceState struct {
 	ContextRotatedAt   string              `json:"context_rotated_at,omitempty"`
 	LastRotationReason string              `json:"last_rotation_reason,omitempty"`
 	Checkpoint         *ResourceCheckpoint `json:"checkpoint,omitempty"`
+	// Design approval audit (design workflow): populated when a human
+	// confirmation comment is recognized (worker syncs the approval label) or
+	// when a human adds status/design-approved manually.
+	ApprovedBy              string `json:"approved_by,omitempty"`
+	ApprovedAt              string `json:"approved_at,omitempty"`
+	ApprovedRound           int    `json:"approved_round,omitempty"`
+	ApprovedCommentID       int64  `json:"approved_comment_id,omitempty"`
+	ApprovedDesignCommentID int64  `json:"approved_design_comment_id,omitempty"`
 	// Branch / PullRequestURL record the last published change for this
 	// resource when publish.enabled is turned on.
 	Branch         string `json:"branch,omitempty"`

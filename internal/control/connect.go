@@ -1078,6 +1078,8 @@ func (h *connectService) GetState(ctx context.Context, _ *v1.GetStateRequest) (*
 			ContextStartedAt: rec.ContextStartedAt, ContextTurns: int32(rec.ContextTurns),
 			ContextStage: rec.ContextStage, ContextRotatedAt: rec.ContextRotatedAt,
 			LastRotationReason: rec.LastRotationReason, Checkpoint: protoResourceCheckpoint(rec.Checkpoint),
+			ApprovedBy: rec.ApprovedBy, ApprovedAt: rec.ApprovedAt, ApprovedRound: int32(rec.ApprovedRound),
+			ApprovedCommentId: rec.ApprovedCommentID, ApprovedDesignCommentId: rec.ApprovedDesignCommentID,
 		})
 	}
 	for i := 1; i < len(resp.Resources); i++ {

@@ -412,6 +412,13 @@ message Resource {
   string context_rotated_at = 18;
   string last_rotation_reason = 19;
   ResourceCheckpoint checkpoint = 20;
+  // Design approval audit fields populated from human confirmation comments
+  // or manual approval label changes.
+  string approved_by = 21;
+  string approved_at = 22;
+  int32 approved_round = 23;
+  int64 approved_comment_id = 24;
+  int64 approved_design_comment_id = 25;
 }
 
 message Pending {

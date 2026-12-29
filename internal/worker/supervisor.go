@@ -1315,6 +1315,9 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			wf = &workflowDecision{}
 		}
 		if wf.Handled && !wf.Triggered {
+			if wf.Action == "design_approve" {
+				return s.handleDesignApproval(ctx, gc, project, b, res, &rec, wf, recID)
+			}
 			nowStr := s.now().UTC().Format(time.RFC3339)
 			rec.UpdatedAt = nowStr
 			updateCheckpoint(&rec, resourceDisplayTitle(res), currentContextStage(project, b, wf, &rec), 0, "", b.Delivery, "workflow", nowStr)

@@ -21,11 +21,15 @@ const implementationInProgressLabel = "status/in-progress"
 type workflowDecision struct {
 	Handled      bool
 	Triggered    bool
-	Action       string // design_start / design_review / pr_repair
+	Action       string // design_start / design_review / design_approve / pr_repair
 	Round        int
 	Instructions []string
 	NewComments  []gitea.Comment
 	MaxCommentID int64
+	// ApprovalCommentID/Actor identify the human confirmation comment that
+	// deterministically approves the current design round.
+	ApprovalCommentID int64
+	ApprovalActor     string
 
 	PreLabelsAdd     []string
 	PreLabelsRemove  []string
@@ -229,6 +233,12 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 			rec.LastCommentID = maxID
 		}
 		rec.DesignPhase = "approved"
+		if approved && rec.ApprovedAt == "" {
+			rec.ApprovedBy = strings.TrimSpace(b.Actor)
+			rec.ApprovedAt = s.now().UTC().Format(time.RFC3339)
+			rec.ApprovedRound = rec.DesignRound
+			rec.ApprovedDesignCommentID = rec.DesignCommentID
+		}
 		return dec, nil
 	}
 	if inProgress && !review {
@@ -276,6 +286,7 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 		dec.Placeholder = true
 		dec.EditPlaceholder = true
 		dec.NewComments = newHuman
+		clearApprovalState(rec)
 		dec.PreLabelsAdd = []string{cfg.InProgressLabel}
 		dec.PostLabelsAdd = []string{cfg.ReviewLabel}
 		dec.PostLabelsRemove = []string{cfg.InProgressLabel}
@@ -288,6 +299,19 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 		if b.Kind == "label" && b.Action != "label_cleared" && hasTriggerLabel(project, labels) {
 			// explicit label re-trigger while waiting for review is ignored
 		}
+		return dec, nil
+	}
+	// Human confirmation in the review phase is deterministic approval: worker
+	// syncs status/design-approved on the human's behalf (recording actor,
+	// comment and design round) and posts a short confirmation without a
+	// model call. Negative/change-request comments still enter design_review.
+	if confirm, ok := designConfirmationComment(newHuman); ok {
+		dec.Action = "design_approve"
+		dec.NewComments = newHuman
+		dec.ApprovalCommentID = confirm.ID
+		dec.ApprovalActor = confirm.User.Login
+		dec.PreLabelsAdd = []string{cfg.ApprovedLabel}
+		dec.PreLabelsRemove = []string{cfg.ReviewLabel, cfg.InProgressLabel}
 		return dec, nil
 	}
 	round := rec.DesignRound + 1
@@ -304,12 +328,163 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 	dec.Placeholder = true
 	dec.EditPlaceholder = true
 	dec.NewComments = newHuman
+	clearApprovalState(rec)
 	dec.PreLabelsRemove = []string{cfg.ReviewLabel}
 	dec.PreLabelsAdd = []string{cfg.InProgressLabel}
 	dec.PostLabelsAdd = []string{cfg.ReviewLabel}
 	dec.PostLabelsRemove = []string{cfg.InProgressLabel}
 	dec.Instructions = designInstructions(project, cfg, prompt, round, labels, assigneeNames(issue, nil), newHuman, nil)
 	return dec, nil
+}
+
+func clearApprovalState(rec *stateResource) {
+	if rec == nil {
+		return
+	}
+	rec.ApprovedBy = ""
+	rec.ApprovedAt = ""
+	rec.ApprovedRound = 0
+	rec.ApprovedCommentID = 0
+	rec.ApprovedDesignCommentID = 0
+}
+
+// handleDesignApproval deterministically synces the approval label and posts a
+// short confirmation when a human explicitly confirmed the current design in a
+// review-phase comment. No model session turn or implementation claim occurs.
+func (s *Supervisor) handleDesignApproval(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData, rec *stateResource, wf *workflowDecision, recID string) error {
+	if rec == nil || wf == nil {
+		return errors.New("invalid design approval state")
+	}
+	_ = project
+	if err := s.applyWorkflowLabels(ctx, gc, b, wf.PreLabelsAdd, wf.PreLabelsRemove); err != nil {
+		return fmt.Errorf("apply design approval labels: %w", err)
+	}
+	now := s.now().UTC().Format(time.RFC3339)
+	rec.ApprovedBy = strings.TrimSpace(wf.ApprovalActor)
+	rec.ApprovedAt = now
+	rec.ApprovedRound = rec.DesignRound
+	rec.ApprovedCommentID = wf.ApprovalCommentID
+	rec.ApprovedDesignCommentID = rec.DesignCommentID
+	rec.DesignPhase = "approved"
+	rec.DesignPlaceholderID = 0
+	rec.ContextStage = "design:approved"
+	if wf.MaxCommentID > rec.LastCommentID {
+		rec.LastCommentID = wf.MaxCommentID
+	}
+	rec.UpdatedAt = now
+	updateCheckpoint(rec, resourceDisplayTitle(res), "design:approved", 0, "", b.Delivery, "workflow", now)
+	if !hasCommentWithDelivery(res.comments, b.Delivery) {
+		actor := rec.ApprovedBy
+		if actor == "" {
+			actor = "项目参与人"
+		} else {
+			actor = "@" + actor
+		}
+		roundText := fmt.Sprintf("r%d", rec.DesignRound)
+		if rec.DesignRound <= 0 {
+			roundText = "当前设计"
+		}
+		designText := ""
+		if rec.DesignCommentID > 0 {
+			designText = fmt.Sprintf("（设计评论 #%d）", rec.DesignCommentID)
+		}
+		added := strings.Join(wf.PreLabelsAdd, ", ")
+		removed := strings.Join(wf.PreLabelsRemove, ", ")
+		reply := fmt.Sprintf("已确认 %s 在评论 #%d 对 %s%s 的设计确认。已同步 `%s` 并移除 `%s`。下一步由认领人按流程设置 assignee 与 `status/in-progress` 后启动实现；虚拟员工不会自动认领。",
+			actor, wf.ApprovalCommentID, roundText, designText, added, removed)
+		body := buildReplyBody(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, "approval-"+b.Delivery)
+		created, err := gc.CreateComment(ctx, b.Number, body)
+		if err != nil {
+			return fmt.Errorf("post design approval comment: %w", err)
+		}
+		s.logf("worker: design approval comment posted key=%s delivery=%s comment=%d by=%s round=%d",
+			b.Key(), b.Delivery, created.ID, rec.ApprovedBy, rec.DesignRound)
+		if err := s.store.AddReply(state.ReplyRecord{
+			Time: now, WorkerID: s.cfg.WorkerID, Project: b.Project, Key: b.Key(),
+			Domain: b.Domain, Number: b.Number, Delivery: b.Delivery,
+			SessionID: rec.SessionID, Bytes: len(body), Excerpt: excerpt(reply, 240),
+		}); err != nil {
+			s.logf("worker: record approval reply audit failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
+		}
+	} else {
+		s.logf("worker: design approval comment already posted key=%s delivery=%s; skipping duplicate", b.Key(), b.Delivery)
+	}
+	if err := s.store.PutResource(b.Key(), *rec); err != nil {
+		return fmt.Errorf("persist design approval state: %w", err)
+	}
+	if err := s.finish(b, recID); err != nil {
+		return err
+	}
+	s.logf("worker: design approved key=%s by=%s comment=%d round=%d design_comment=%d delivery=%s",
+		b.Key(), rec.ApprovedBy, rec.ApprovedCommentID, rec.ApprovedRound, rec.ApprovedDesignCommentID, b.Delivery)
+	return nil
+}
+
+func designConfirmationComment(comments []gitea.Comment) (gitea.Comment, bool) {
+	if len(comments) == 0 {
+		return gitea.Comment{}, false
+	}
+	for _, c := range comments {
+		if !isDesignConfirmation(c.Body) {
+			return gitea.Comment{}, false
+		}
+	}
+	return comments[len(comments)-1], true
+}
+
+// isDesignConfirmation detects an explicit human approval of the current
+// design in a review-phase comment. It rejects negations, questions and
+// change-request wording so ambiguous comments still go through design_review.
+func isDesignConfirmation(body string) bool {
+	s := strings.ToLower(strings.TrimSpace(stripHiddenMarkers(body)))
+	if s == "" {
+		return false
+	}
+	// "没问题" is a confirmation phrase, not a question/problem marker.
+	s = strings.ReplaceAll(s, "没问题", "确认")
+	if strings.ContainsAny(s, "?？") || strings.Contains(s, "吗") {
+		return false
+	}
+	negatives := []string{
+		"不确认", "不确定", "未确认", "不同意", "不批准", "不通过", "暂不", "先不", "先别",
+		"别开始", "不要开始", "不能开始", "还不能", "不进入", "不研发", "不开发", "不实现",
+		"请确认", "确认一下", "是否", "能否", "可不可以", "行不行", "疑问", "问题",
+		"not approved", "not confirmed", "disapprove", "needs changes", "request changes",
+		"do not", "don't", "not yet", "hold on", "wait ",
+	}
+	for _, n := range negatives {
+		if strings.Contains(s, n) {
+			return false
+		}
+	}
+	noChange := []string{"无需修改", "不用修改", "不需要修改", "不需修改", "不做修改", "no changes", "no change needed"}
+	hasNoChange := false
+	for _, n := range noChange {
+		if strings.Contains(s, n) {
+			hasNoChange = true
+			break
+		}
+	}
+	changeWords := []string{"修改", "调整", "补充", "重做", "重新设计", "重新评审", "需要改", "请改", "还得改", "要改", "revise", "rework", "change"}
+	if !hasNoChange {
+		for _, w := range changeWords {
+			if strings.Contains(s, w) {
+				return false
+			}
+		}
+	}
+	confirmWords := []string{
+		"确认", "确定", "同意", "批准", "进入研发", "进入开发", "开始研发", "开始开发",
+		"开始实现", "启动研发", "启动实现", "可以开始", "可以进入", "按此设计", "照此设计",
+		"按此实现", "照此实现", "设计通过", "lgtm", "looks good", "approved", "approve",
+		"confirm", "confirmed", "go ahead", "proceed", "ship it",
+	}
+	for _, w := range confirmWords {
+		if strings.Contains(s, w) {
+			return true
+		}
+	}
+	return false
 }
 
 type stateResource = state.ResourceState
