@@ -42,6 +42,7 @@ message DeliveryAttempt {
   int64 reply_comment_id = 15;
   string reply_action = 16;
   string usage_delivery = 17;
+  string reason = 18;
 }
 
 message DeliveryRecord {
@@ -67,6 +68,7 @@ message DeliveryRecord {
   string last_replayed_at = 20;
   bool replay_in_progress = 21;
   repeated DeliveryAttempt attempts = 22;
+  string reason = 23;
 }
 
 message ListDeliveriesRequest {

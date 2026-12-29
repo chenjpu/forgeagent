@@ -101,6 +101,26 @@ export function DeliveryHistoryTab() {
         return status || "-";
     }
   };
+  const skipReasonLabel = (reason: string) => {
+    switch (reason) {
+      case "not_triggered":
+        return t("deliveries.reasonNotTriggered");
+      case "project_paused":
+        return t("deliveries.reasonProjectPaused");
+      case "repo_mismatch":
+        return t("deliveries.reasonRepoMismatch");
+      case "resource_not_found":
+        return t("deliveries.reasonResourceNotFound");
+      case "unconfigured_project":
+        return t("deliveries.reasonUnconfiguredProject");
+      case "workflow_handled":
+        return t("deliveries.reasonWorkflowHandled");
+      case "handled_without_reply":
+        return t("deliveries.reasonHandledWithoutReply");
+      default:
+        return reason || "-";
+    }
+  };
   const triggerLabel = (trigger: string) => {
     switch (trigger) {
       case "initial":
@@ -263,6 +283,11 @@ export function DeliveryHistoryTab() {
                     render: (v: string, rec) => (
                       <Space size={4} wrap>
                         <Tag color={historyStatusColor(v)}>{statusLabel(v)}</Tag>
+                        {rec.reason ? (
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            {skipReasonLabel(rec.reason)}
+                          </Typography.Text>
+                        ) : null}
                         {rec.replayInProgress ? (
                           <Tag color="processing">{t("deliveries.replayInProgress")}</Tag>
                         ) : null}
@@ -393,6 +418,11 @@ export function DeliveryHistoryTab() {
                 </Space>
               </Descriptions.Item>
               <Descriptions.Item label={t("deliveries.actor")}>{detailRecord.actor || "-"}</Descriptions.Item>
+              {detailRecord.reason ? (
+                <Descriptions.Item label={t("deliveries.skipReason")}>
+                  {skipReasonLabel(detailRecord.reason)}
+                </Descriptions.Item>
+              ) : null}
               <Descriptions.Item label={t("deliveries.triggerComment")}>
                 {detailRecord.triggerCommentId ? (
                   detailRecord.url ? (
@@ -459,6 +489,12 @@ export function DeliveryHistoryTab() {
                   dataIndex: "status",
                   width: 100,
                   render: (v: string) => <Tag color={historyStatusColor(v)}>{statusLabel(v)}</Tag>,
+                },
+                {
+                  title: t("deliveries.skipReason"),
+                  dataIndex: "reason",
+                  width: 170,
+                  render: (v: string) => (v ? skipReasonLabel(v) : "-"),
                 },
                 {
                   title: t("deliveries.worker"),

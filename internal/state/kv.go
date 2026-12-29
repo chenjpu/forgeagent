@@ -404,9 +404,18 @@ func (s *KVStore) MarkProcessed(delivery string) error {
 
 // MarkProcessedBy stores the processed marker with the handling worker ID.
 func (s *KVStore) MarkProcessedBy(delivery, workerID string) error {
+	return s.MarkProcessedByReason(delivery, workerID, "")
+}
+
+// MarkProcessedByReason stores the processed marker with worker attribution
+// and an optional skip/drop reason code.
+func (s *KVStore) MarkProcessedByReason(delivery, workerID, reason string) error {
 	payload := map[string]string{"finished_at": s.now().Format(time.RFC3339Nano)}
 	if workerID = strings.TrimSpace(workerID); workerID != "" {
 		payload["worker_id"] = workerID
+	}
+	if reason = strings.TrimSpace(reason); reason != "" {
+		payload["reason"] = reason
 	}
 	data, _ := json.Marshal(payload)
 	_, err := s.deliveries.Create(processedKVKey(delivery), data)

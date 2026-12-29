@@ -147,6 +147,7 @@ func (s *Store) UpsertDeliveryAttempt(record DeliveryRecord, attempt DeliveryAtt
 				ant.Set(&DeliveryAttempts.StartedAt, updated.StartedAt),
 				ant.Set(&DeliveryAttempts.FinishedAt, updated.FinishedAt),
 				ant.Set(&DeliveryAttempts.DurationMS, updated.DurationMS),
+				ant.Set(&DeliveryAttempts.Reason, updated.Reason),
 				ant.Set(&DeliveryAttempts.ErrorCode, updated.ErrorCode),
 				ant.Set(&DeliveryAttempts.ErrorSummary, updated.ErrorSummary),
 				ant.Set(&DeliveryAttempts.ReplyCommentID, updated.ReplyCommentID),
@@ -309,6 +310,7 @@ func ensureDeliveryRootTx(tx *AppDB, record DeliveryRecord, now time.Time) (*Del
 	row.ReplayCount = 0
 	row.LatestAttemptNo = 0
 	row.LatestStatus = ""
+	row.LatestReason = ""
 	row.LatestWorkerID = ""
 	row.LatestSessionID = ""
 	row.CurrentReplyCommentID = 0
@@ -350,6 +352,7 @@ func refreshDeliveryRootTx(tx *AppDB, root *DeliveryRecord, now time.Time) error
 	replayCount := 0
 	latestAttemptNo := 0
 	latestStatus := ""
+	latestReason := ""
 	latestWorkerID := ""
 	latestSessionID := ""
 	var lastProcessedAt *time.Time
@@ -375,6 +378,7 @@ func refreshDeliveryRootTx(tx *AppDB, root *DeliveryRecord, now time.Time) error
 		if a.AttemptNo >= latestAttemptNo {
 			latestAttemptNo = a.AttemptNo
 			latestStatus = a.Status
+			latestReason = a.Reason
 			latestWorkerID = a.WorkerID
 			latestSessionID = a.SessionID
 		}
@@ -401,6 +405,7 @@ func refreshDeliveryRootTx(tx *AppDB, root *DeliveryRecord, now time.Time) error
 		ant.Set(&DeliveryRecords.ReplayCount, replayCount),
 		ant.Set(&DeliveryRecords.LatestAttemptNo, latestAttemptNo),
 		ant.Set(&DeliveryRecords.LatestStatus, latestStatus),
+		ant.Set(&DeliveryRecords.LatestReason, latestReason),
 		ant.Set(&DeliveryRecords.LatestWorkerID, latestWorkerID),
 		ant.Set(&DeliveryRecords.LatestSessionID, latestSessionID),
 		ant.Set(&DeliveryRecords.CurrentReplyCommentID, currentReplyID),

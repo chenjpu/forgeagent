@@ -1126,8 +1126,16 @@ func (s *Supervisor) processedID(b event.Event) string {
 // finish marks a delivery as fully handled (or intentionally dropped) and
 // clears its pending outbox entry (plus any older coalesced ones).
 func (s *Supervisor) finish(b event.Event, recID string) error {
+	return s.finishWithReason(b, recID, "")
+}
+
+func (s *Supervisor) finishWithReason(b event.Event, recID, reason string) error {
 	var markErr error
 	if attributed, ok := s.store.(interface {
+		MarkProcessedByReason(delivery, workerID, reason string) error
+	}); ok {
+		markErr = attributed.MarkProcessedByReason(recID, s.cfg.WorkerID, reason)
+	} else if attributed, ok := s.store.(interface {
 		MarkProcessedBy(delivery, workerID string) error
 	}); ok {
 		markErr = attributed.MarkProcessedBy(recID, s.cfg.WorkerID)
@@ -1309,7 +1317,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	project, gc := s.project(b.Project)
 	if project == nil || gc == nil {
 		s.logf("worker: dropping event for unconfigured project=%q delivery=%s", b.Project, b.Delivery)
-		return s.finish(b, recID)
+		return s.finishWithReason(b, recID, "unconfigured_project")
 	}
 	if !s.projectOwned(project.ID) {
 		return fmt.Errorf("project %q is not owned by worker %s", project.ID, s.cfg.WorkerID)
@@ -1317,11 +1325,11 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	if b.Repo != "" && !strings.EqualFold(b.Repo, project.Repo) {
 		s.logf("worker: dropping event repository=%q (project %q is bound to %q) delivery=%s",
 			b.Repo, project.ID, project.Repo, b.Delivery)
-		return s.finish(b, recID)
+		return s.finishWithReason(b, recID, "repo_mismatch")
 	}
 	if project.Paused {
 		s.logf("worker: project paused key=%s delivery=%s; dropping without model call", b.Key(), b.Delivery)
-		return s.finish(b, recID)
+		return s.finishWithReason(b, recID, "project_paused")
 	}
 
 	// Persist the event before doing any work so a crash or failed attempt is
@@ -1334,7 +1342,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	if err != nil {
 		if gitea.IsNotFound(err) {
 			s.logf("worker: dropping event, resource not found key=%s delivery=%s", b.Key(), b.Delivery)
-			return s.finish(b, recID)
+			return s.finishWithReason(b, recID, "resource_not_found")
 		}
 		return fmt.Errorf("fetch gitea resource: %w", err)
 	}
@@ -1392,7 +1400,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			}
 			s.logf("worker: workflow handled without model turn key=%s delivery=%s kind=%s action=%s actor=%s",
 				b.Key(), b.Delivery, b.Kind, b.Action, b.Actor)
-			return s.finish(b, recID)
+			return s.finishWithReason(b, recID, "workflow_handled")
 		}
 		if wf.Handled && wf.Triggered {
 			decision = Decision{
@@ -1407,7 +1415,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	if !decision.Triggered {
 		s.logf("worker: not triggered key=%s delivery=%s kind=%s action=%s actor=%s",
 			b.Key(), b.Delivery, b.Kind, b.Action, b.Actor)
-		return s.finish(b, recID)
+		return s.finishWithReason(b, recID, "not_triggered")
 	}
 	s.logf("worker: triggered key=%s delivery=%s reasons=%v new_human_comments=%d",
 		b.Key(), b.Delivery, decision.Reasons, len(decision.NewComments))

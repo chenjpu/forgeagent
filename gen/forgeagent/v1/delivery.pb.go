@@ -40,6 +40,7 @@ type DeliveryAttempt struct {
 	ReplyCommentId  int64                  `protobuf:"varint,15,opt,name=reply_comment_id,json=replyCommentId,proto3" json:"reply_comment_id,omitempty"`
 	ReplyAction     string                 `protobuf:"bytes,16,opt,name=reply_action,json=replyAction,proto3" json:"reply_action,omitempty"`
 	UsageDelivery   string                 `protobuf:"bytes,17,opt,name=usage_delivery,json=usageDelivery,proto3" json:"usage_delivery,omitempty"`
+	Reason          string                 `protobuf:"bytes,18,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -193,6 +194,13 @@ func (x *DeliveryAttempt) GetUsageDelivery() string {
 	return ""
 }
 
+func (x *DeliveryAttempt) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 type DeliveryRecord struct {
 	state                  protoimpl.MessageState `protogen:"open.v1"`
 	Project                string                 `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
@@ -217,6 +225,7 @@ type DeliveryRecord struct {
 	LastReplayedAt         string                 `protobuf:"bytes,20,opt,name=last_replayed_at,json=lastReplayedAt,proto3" json:"last_replayed_at,omitempty"`
 	ReplayInProgress       bool                   `protobuf:"varint,21,opt,name=replay_in_progress,json=replayInProgress,proto3" json:"replay_in_progress,omitempty"`
 	Attempts               []*DeliveryAttempt     `protobuf:"bytes,22,rep,name=attempts,proto3" json:"attempts,omitempty"`
+	Reason                 string                 `protobuf:"bytes,23,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -403,6 +412,13 @@ func (x *DeliveryRecord) GetAttempts() []*DeliveryAttempt {
 		return x.Attempts
 	}
 	return nil
+}
+
+func (x *DeliveryRecord) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
 }
 
 type ListDeliveriesRequest struct {
@@ -2679,7 +2695,7 @@ var File_forgeagent_v1_delivery_proto protoreflect.FileDescriptor
 
 const file_forgeagent_v1_delivery_proto_rawDesc = "" +
 	"\n" +
-	"\x1cforgeagent/v1/delivery.proto\x12\rforgeagent.v1\"\xc5\x04\n" +
+	"\x1cforgeagent/v1/delivery.proto\x12\rforgeagent.v1\"\xdd\x04\n" +
 	"\x0fDeliveryAttempt\x12\x1d\n" +
 	"\n" +
 	"attempt_no\x18\x01 \x01(\x05R\tattemptNo\x12)\n" +
@@ -2704,7 +2720,8 @@ const file_forgeagent_v1_delivery_proto_rawDesc = "" +
 	"\rerror_summary\x18\x0e \x01(\tR\ferrorSummary\x12(\n" +
 	"\x10reply_comment_id\x18\x0f \x01(\x03R\x0ereplyCommentId\x12!\n" +
 	"\freply_action\x18\x10 \x01(\tR\vreplyAction\x12%\n" +
-	"\x0eusage_delivery\x18\x11 \x01(\tR\rusageDelivery\"\xf5\x05\n" +
+	"\x0eusage_delivery\x18\x11 \x01(\tR\rusageDelivery\x12\x16\n" +
+	"\x06reason\x18\x12 \x01(\tR\x06reason\"\x8d\x06\n" +
 	"\x0eDeliveryRecord\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\x12\x1a\n" +
 	"\bdelivery\x18\x02 \x01(\tR\bdelivery\x12\x12\n" +
@@ -2730,7 +2747,8 @@ const file_forgeagent_v1_delivery_proto_rawDesc = "" +
 	"\x11last_processed_at\x18\x13 \x01(\tR\x0flastProcessedAt\x12(\n" +
 	"\x10last_replayed_at\x18\x14 \x01(\tR\x0elastReplayedAt\x12,\n" +
 	"\x12replay_in_progress\x18\x15 \x01(\bR\x10replayInProgress\x12:\n" +
-	"\battempts\x18\x16 \x03(\v2\x1e.forgeagent.v1.DeliveryAttemptR\battempts\"|\n" +
+	"\battempts\x18\x16 \x03(\v2\x1e.forgeagent.v1.DeliveryAttemptR\battempts\x12\x16\n" +
+	"\x06reason\x18\x17 \x01(\tR\x06reason\"|\n" +
 	"\x15ListDeliveriesRequest\x12\x14\n" +
 	"\x05limit\x18\x01 \x01(\x05R\x05limit\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x16\n" +

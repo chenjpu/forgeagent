@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dialect": "sqlite",
-  "latest": "0009_ignored_receipts",
+  "latest": "0010_delivery_skip_reason",
   "tables": [
     {
       "name": "agent_configs",
@@ -238,6 +238,10 @@
           "type": "integer"
         },
         {
+          "name": "reason",
+          "type": "text"
+        },
+        {
           "name": "error_code",
           "type": "text"
         },
@@ -364,6 +368,10 @@
         },
         {
           "name": "latest_status",
+          "type": "text"
+        },
+        {
+          "name": "latest_reason",
           "type": "text"
         },
         {

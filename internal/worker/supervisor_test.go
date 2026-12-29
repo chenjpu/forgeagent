@@ -867,6 +867,13 @@ func TestSupervisorProjectPausedSkipsModel(t *testing.T) {
 	if !f.processed("demo:paused-1") || f.pendingCount() != 0 {
 		t.Fatalf("paused delivery should settle safely: processed=%v pending=%d", f.processed("demo:paused-1"), f.pendingCount())
 	}
+	if lookup, ok := f.store.(interface {
+		GetProcessedDelivery(string) (state.ProcessedDelivery, bool, error)
+	}); ok {
+		if rec, found, err := lookup.GetProcessedDelivery("demo:paused-1"); err != nil || !found || rec.Reason != "project_paused" {
+			t.Fatalf("paused processed reason = %+v found=%v err=%v", rec, found, err)
+		}
+	}
 }
 
 func TestSupervisorGuardrailsBlockRapidRepeatedTriggers(t *testing.T) {

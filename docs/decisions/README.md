@@ -90,3 +90,4 @@ tests: [path/to/test]
 | [42](042-current-state-replay-and-trigger-comment-refs.md) | 重放语义为 Gitea 当前状态重评：不存 webhook body，仅记录定位元数据与触发评论 ID | active | architecture |
 | [43](043-gitea-webhook-delivery-debug-rpc.md) | 调测入口：operator 通过 control 按需读取 Gitea Webhook 投递原文，不落 ForgeAgent 存储 | superseded | api |
 | [44](044-remove-gitea-delivery-debug-entry.md) | 移除 Gitea 投递原文调试入口，只保留原始消息链接 | active | frontend |
+| [45](045-delivery-skip-reason.md) | 投递历史跳过原因：worker 在 processed marker 记录确定性原因并在历史展示 | active | storage |

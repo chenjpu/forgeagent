@@ -218,6 +218,10 @@ func (a FileAdapter) MarkProcessedBy(delivery, workerID string) error {
 	return a.F.MarkProcessedBy(delivery, workerID)
 }
 
+func (a FileAdapter) MarkProcessedByReason(delivery, workerID, reason string) error {
+	return a.F.MarkProcessedByReason(delivery, workerID, reason)
+}
+
 func (a FileAdapter) GetProcessedDelivery(delivery string) (ProcessedDelivery, bool, error) {
 	rec, ok := a.F.GetProcessedDelivery(delivery)
 	return rec, ok, nil

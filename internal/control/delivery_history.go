@@ -30,6 +30,7 @@ type DeliveryHistoryRecord struct {
 	ReplayCount            int
 	LatestAttemptNo        int
 	LatestStatus           string
+	LatestReason           string
 	LatestWorkerID         string
 	LatestSessionID        string
 	CurrentReplyCommentID  int64
@@ -56,6 +57,7 @@ type DeliveryAttemptRecord struct {
 	StartedAt       *time.Time
 	FinishedAt      *time.Time
 	DurationMS      int64
+	Reason          string
 	ErrorCode       string
 	ErrorSummary    string
 	ReplyCommentID  int64
@@ -85,7 +87,7 @@ func deliveryHistoryRecordFromDB(r database.DeliveryRecord) DeliveryHistoryRecor
 		Project: r.ProjectID, Delivery: r.Delivery, Repo: r.Repo, Domain: r.Domain, Number: r.Number,
 		Kind: r.Kind, Action: r.Action, Actor: r.Actor, URL: r.URL, TriggerCommentID: r.TriggerCommentID,
 		ReceivedAt: r.ReceivedAt, ReplayCount: r.ReplayCount, LatestAttemptNo: r.LatestAttemptNo,
-		LatestStatus: r.LatestStatus, LatestWorkerID: r.LatestWorkerID, LatestSessionID: r.LatestSessionID,
+		LatestStatus: r.LatestStatus, LatestReason: r.LatestReason, LatestWorkerID: r.LatestWorkerID, LatestSessionID: r.LatestSessionID,
 		CurrentReplyCommentID: r.CurrentReplyCommentID, OriginalReplyCommentID: r.OriginalReplyCommentID,
 		ReplayInProgress: r.ReplayInProgress, LastProcessedAt: r.LastProcessedAt, LastReplayedAt: r.LastReplayedAt,
 	}
@@ -96,7 +98,7 @@ func deliveryRecordToDB(r DeliveryHistoryRecord) database.DeliveryRecord {
 		ProjectID: r.Project, Delivery: r.Delivery, Repo: r.Repo, Domain: r.Domain, Number: r.Number,
 		Kind: r.Kind, Action: r.Action, Actor: r.Actor, URL: r.URL, TriggerCommentID: r.TriggerCommentID,
 		ReceivedAt: r.ReceivedAt, ReplayCount: r.ReplayCount, LatestAttemptNo: r.LatestAttemptNo,
-		LatestStatus: r.LatestStatus, LatestWorkerID: r.LatestWorkerID, LatestSessionID: r.LatestSessionID,
+		LatestStatus: r.LatestStatus, LatestReason: r.LatestReason, LatestWorkerID: r.LatestWorkerID, LatestSessionID: r.LatestSessionID,
 		CurrentReplyCommentID: r.CurrentReplyCommentID, OriginalReplyCommentID: r.OriginalReplyCommentID,
 		ReplayInProgress: r.ReplayInProgress, LastProcessedAt: r.LastProcessedAt, LastReplayedAt: r.LastReplayedAt,
 	}
@@ -108,7 +110,7 @@ func deliveryAttemptToDB(a DeliveryAttemptRecord) database.DeliveryAttempt {
 		AttemptDelivery: a.AttemptDelivery, Trigger: a.Trigger, ReplayOf: a.ReplayOf,
 		RequestedBy: a.RequestedBy, RequestedAt: a.RequestedAt, WorkerID: a.WorkerID,
 		SessionID: a.SessionID, Status: a.Status, StartedAt: a.StartedAt, FinishedAt: a.FinishedAt,
-		DurationMS: a.DurationMS, ErrorCode: a.ErrorCode, ErrorSummary: a.ErrorSummary,
+		DurationMS: a.DurationMS, Reason: a.Reason, ErrorCode: a.ErrorCode, ErrorSummary: a.ErrorSummary,
 		ReplyCommentID: a.ReplyCommentID, ReplyAction: a.ReplyAction, UsageDelivery: a.UsageDelivery,
 	}
 }
@@ -119,7 +121,7 @@ func deliveryAttemptFromDB(a database.DeliveryAttempt) DeliveryAttemptRecord {
 		AttemptDelivery: a.AttemptDelivery, Trigger: a.Trigger, ReplayOf: a.ReplayOf,
 		RequestedBy: a.RequestedBy, RequestedAt: a.RequestedAt, WorkerID: a.WorkerID,
 		SessionID: a.SessionID, Status: a.Status, StartedAt: a.StartedAt, FinishedAt: a.FinishedAt,
-		DurationMS: a.DurationMS, ErrorCode: a.ErrorCode, ErrorSummary: a.ErrorSummary,
+		DurationMS: a.DurationMS, Reason: a.Reason, ErrorCode: a.ErrorCode, ErrorSummary: a.ErrorSummary,
 		ReplyCommentID: a.ReplyCommentID, ReplyAction: a.ReplyAction, UsageDelivery: a.UsageDelivery,
 	}
 }
@@ -336,6 +338,7 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 			}
 		}
 		attemptStatus := ""
+		reason := ""
 		errorCode := ""
 		var startedAt, finishedAt *time.Time
 		startedAt = parseHistoryTime(ev.Time)
@@ -391,6 +394,13 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 						finishedAt = parseHistoryTime(processed.FinishedAt)
 					}
 				}
+				if hasProcessedRec {
+					reason = strings.TrimSpace(processed.Reason)
+				}
+				if attemptStatus == "skipped" && reason == "" {
+					// Older workers only wrote processed markers without a reason.
+					reason = "handled_without_reply"
+				}
 				if finishedAt == nil {
 					finishedAt = startedAt
 				}
@@ -420,7 +430,7 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 			ProjectID: project, RootDelivery: rootDelivery, AttemptDelivery: delivery,
 			Trigger: trigger, ReplayOf: rootDelivery, WorkerID: workerID, SessionID: sessionID,
 			Status: attemptStatus, StartedAt: startedAt, FinishedAt: finishedAt, DurationMS: durationMS,
-			ErrorCode: errorCode, ErrorSummary: "", ReplyCommentID: replyCommentID,
+			Reason: reason, ErrorCode: errorCode, ErrorSummary: "", ReplyCommentID: replyCommentID,
 			ReplyAction: replyAction, UsageDelivery: delivery,
 		}
 		if trigger != "initial" {

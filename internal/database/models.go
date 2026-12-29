@@ -198,6 +198,7 @@ type DeliveryRecord struct {
 	ReplayCount            int
 	LatestAttemptNo        int
 	LatestStatus           string
+	LatestReason           string
 	LatestWorkerID         string
 	LatestSessionID        string
 	CurrentReplyCommentID  int64
@@ -230,6 +231,7 @@ type DeliveryAttempt struct {
 	StartedAt       *time.Time
 	FinishedAt      *time.Time
 	DurationMS      int64
+	Reason          string
 	ErrorCode       string
 	ErrorSummary    string
 	ReplyCommentID  int64

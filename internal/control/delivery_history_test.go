@@ -252,6 +252,52 @@ func TestIgnoredReceiptsProjectionAndRedelivery(t *testing.T) {
 	expectConnectCode(t, resp, body, "failed_precondition")
 }
 
+func TestDeliveryHistorySkippedReason(t *testing.T) {
+	dsn := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "skip.db")) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
+	dbStore, err := database.Open(context.Background(), database.Config{Driver: "sqlite", DSN: dsn})
+	if err != nil {
+		t.Fatalf("database.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = dbStore.Close() })
+	kv := newMemBackend()
+	kv.hasDoc = true
+	kv.doc = settings.Document{Revision: 1, Projects: []settings.Project{{
+		ID: "demo", Name: "Demo", GiteaURL: "https://git.example", Repo: "o/r",
+		BotUsername: "bot", Token: "t", WebhookSecret: "s",
+	}}}
+	backend, err := NewDBBackend(kv, dbStore, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.MigrateFromKV(); err != nil {
+		t.Fatalf("MigrateFromKV: %v", err)
+	}
+	srv, err := NewServer(&Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}, backend, &fakePublisher{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	ownerAuth := "Bearer " + loginTestUser(t, ts.URL, "admin", "test-password")
+
+	_ = kv.AddEvent(state.HookEvent{
+		Time: "2026-12-29T12:00:00Z", Project: "demo", Delivery: "skip-1", Event: "issue_comment",
+		Status: "accepted", Actor: "alice", Kind: "comment", Action: "created", Domain: "issue", Number: 7,
+		URL: "https://git.example/o/r/issues/7#issuecomment-55",
+	})
+	kv.processed["demo:skip-1"] = state.ProcessedDelivery{
+		Delivery: "demo:skip-1", WorkerID: "0001", FinishedAt: "2026-12-29T12:00:01Z", Reason: "not_triggered",
+	}
+	if err := srv.SyncDeliveryHistory(context.Background()); err != nil {
+		t.Fatalf("SyncDeliveryHistory: %v", err)
+	}
+	resp, body := rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/GetDelivery", ownerAuth, map[string]any{"project": "demo", "delivery": "skip-1"})
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"status":"skipped"`) ||
+		!strings.Contains(string(body), `"reason":"not_triggered"`) {
+		t.Fatalf("skipped history = %d %s", resp.StatusCode, body)
+	}
+}
+
 func TestDeliveryHistoryUnavailableWithoutDB(t *testing.T) {
 	mem := newMemBackend()
 	srv, err := NewServer(&Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}, mem, &fakePublisher{}, nil)

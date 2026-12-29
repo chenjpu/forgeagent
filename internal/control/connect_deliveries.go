@@ -35,7 +35,7 @@ func protoDeliveryAttempt(a DeliveryAttemptRecord) *v1.DeliveryAttempt {
 		ReplayOf: a.ReplayOf, RequestedBy: a.RequestedBy, RequestedAt: formatHistoryTime(a.RequestedAt),
 		WorkerId: a.WorkerID, SessionId: a.SessionID, Status: a.Status,
 		StartedAt: formatHistoryTime(a.StartedAt), FinishedAt: formatHistoryTime(a.FinishedAt),
-		DurationMs: a.DurationMS, ErrorCode: a.ErrorCode, ErrorSummary: a.ErrorSummary,
+		DurationMs: a.DurationMS, Reason: a.Reason, ErrorCode: a.ErrorCode, ErrorSummary: a.ErrorSummary,
 		ReplyCommentId: a.ReplyCommentID, ReplyAction: a.ReplyAction, UsageDelivery: a.UsageDelivery,
 	}
 }
@@ -57,6 +57,7 @@ func protoDeliveryRecord(rec DeliveryHistoryRecord, attempts []DeliveryAttemptRe
 		Number: int32(rec.Number), Kind: rec.Kind, Action: rec.Action, Actor: rec.Actor,
 		Url: rec.URL, TriggerCommentId: rec.TriggerCommentID,
 		ReceivedAt: formatHistoryTimeValue(rec.ReceivedAt), Status: rec.LatestStatus,
+		Reason:   rec.LatestReason,
 		WorkerId: rec.LatestWorkerID, SessionId: rec.LatestSessionID,
 		ReplyCommentId: rec.CurrentReplyCommentID, OriginalReplyCommentId: rec.OriginalReplyCommentID,
 		ReplayCount: int32(rec.ReplayCount), LatestAttemptNo: int32(rec.LatestAttemptNo),

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -113,6 +114,9 @@ type ProcessedDelivery struct {
 	Delivery   string `json:"delivery"`
 	FinishedAt string `json:"finished_at"`
 	WorkerID   string `json:"worker_id,omitempty"`
+	// Reason is a small deterministic code explaining why a delivery finished
+	// without a model reply (for example not_triggered or project_paused).
+	Reason string `json:"reason,omitempty"`
 }
 
 type diskState struct {
@@ -322,13 +326,27 @@ func (s *FileStore) MarkProcessed(delivery string) error {
 // MarkProcessedBy records a delivery as finished/dropped together with the
 // worker that handled it. Existing records without attribution are upgraded.
 func (s *FileStore) MarkProcessedBy(delivery, workerID string) error {
+	return s.MarkProcessedByReason(delivery, workerID, "")
+}
+
+// MarkProcessedByReason records the processed marker with worker attribution
+// and an optional skip/drop reason code.
+func (s *FileStore) MarkProcessedByReason(delivery, workerID, reason string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.state.Processed {
 		p := &s.state.Processed[i]
 		if p.Delivery == delivery {
+			changed := false
 			if p.WorkerID == "" && workerID != "" {
 				p.WorkerID = workerID
+				changed = true
+			}
+			if p.Reason == "" && strings.TrimSpace(reason) != "" {
+				p.Reason = strings.TrimSpace(reason)
+				changed = true
+			}
+			if changed {
 				return s.saveLocked()
 			}
 			return nil
@@ -338,6 +356,7 @@ func (s *FileStore) MarkProcessedBy(delivery, workerID string) error {
 		Delivery:   delivery,
 		FinishedAt: s.now().Format(time.RFC3339Nano),
 		WorkerID:   workerID,
+		Reason:     strings.TrimSpace(reason),
 	})
 	if n := len(s.state.Processed); n > maxProcessedDeliveries {
 		s.state.Processed = append([]ProcessedDelivery(nil), s.state.Processed[n-maxProcessedDeliveries:]...)
