@@ -4,7 +4,6 @@ import {
   BarChartOutlined,
   BugOutlined,
   CommentOutlined,
-  GithubOutlined,
   HistoryOutlined,
   InboxOutlined,
   LogoutOutlined,
@@ -94,7 +93,7 @@ export function AppLayout() {
 
   const aboutFooter = (
     <div className="app-sider-about">
-      <Space size={8} wrap>
+      <Space size={8} wrap align="center">
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           {t("about.version")} <span className="mono">{health.data?.version || "-"}</span>
         </Typography.Text>
@@ -107,19 +106,11 @@ export function AppLayout() {
           target="_blank"
           rel="noreferrer"
           title={t("about.starHint")}
+          aria-label={t("about.starHint")}
         >
           {t("about.star")}
         </Button>
       </Space>
-      <Typography.Link
-        href={REPO_URL}
-        target="_blank"
-        rel="noreferrer"
-        className="mono app-sider-repo"
-        title={REPO_URL}
-      >
-        <GithubOutlined /> github.com/chenjpu/forgeagent
-      </Typography.Link>
     </div>
   );
 
