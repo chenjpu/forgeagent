@@ -126,6 +126,7 @@ func run(configPath string) error {
 			return fmt.Errorf("worker single-instance lock: %w", err)
 		}
 		defer lease.Release()
+		sup.SetProjectLeaseStore(kv, lease.InstanceID())
 		go lease.RunRenew(ctx, stop, logger.Printf)
 		logger.Printf("worker: single-instance lease acquired worker_id=%s", cfg.WorkerID)
 	}

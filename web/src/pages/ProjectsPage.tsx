@@ -1,5 +1,5 @@
 import { CheckCircleOutlined, DeleteOutlined, EditOutlined, LinkOutlined, PlusOutlined, SearchOutlined } from "@ant-design/icons";
-import { Alert, App, Button, Card, Checkbox, Collapse, Form, Grid, Input, InputNumber, Modal, Select, Space, Table, Tabs, Tag, Typography } from "antd";
+import { Alert, App, AutoComplete, Button, Card, Checkbox, Collapse, Form, Grid, Input, InputNumber, Modal, Select, Space, Table, Tabs, Tag, Tooltip, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "@bufbuild/protobuf";
 import { useEffect, useMemo, useState } from "react";
@@ -8,10 +8,10 @@ import { useTranslation } from "react-i18next";
 import { AsyncView } from "../components/AsyncView";
 import { AutoRefresh } from "../components/AutoRefresh";
 import { overviewQueryKey, useMe } from "../features/auth/hooks";
-import { projectClient, webhookClient } from "../lib/clients";
+import { projectClient, webhookClient, workerClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import { matchesQuery } from "../lib/filter";
-import { POLL_SLOW_MS, pollQuery } from "../lib/polling";
+import { POLL_MEDIUM_MS, POLL_SLOW_MS, pollQuery } from "../lib/polling";
 import {
   DesignWorkflowConfigSchema,
   PermissionRuleSchema,
@@ -23,6 +23,7 @@ import {
   type PermissionRule,
   type Project,
 } from "../gen/forgeagent/v1/project_pb";
+import type { Worker } from "../gen/forgeagent/v1/runtime_pb";
 
 interface ProjectFormValues {
   id: string;
@@ -34,6 +35,8 @@ interface ProjectFormValues {
   agent?: string;
   model?: string;
   workdir?: string;
+  primary_worker?: string;
+  standby_workers?: string[];
   tool_profile?: string;
   permissions?: string;
   publish_enabled?: boolean;
@@ -178,6 +181,7 @@ export function ProjectsPage() {
   const workflowEnabled = Form.useWatch("workflow_enabled", form);
   const workflowPRAutoMerge = Form.useWatch("workflow_pr_auto_merge", form);
   const workflowPRSkipChecks = Form.useWatch("workflow_pr_skip_checks", form);
+  const primaryWorkerValue = Form.useWatch("primary_worker", form);
   const screens = Grid.useBreakpoint();
   const modalTabPosition = screens.md ? "left" : "top";
   const me = useMe();
@@ -191,7 +195,68 @@ export function ProjectsPage() {
     queryFn: () => projectClient.listProjects({}),
     ...pollQuery(POLL_SLOW_MS),
   });
+  const workersQuery = useQuery({
+    queryKey: ["workers"],
+    queryFn: () => workerClient.listWorkers({}),
+    ...pollQuery(POLL_MEDIUM_MS),
+  });
+  const workerData = workersQuery.data;
+  const workerRows = useMemo(() => workerData?.workers ?? [], [workerData]);
+  const workerOptions = useMemo(
+    () =>
+      [...workerRows]
+        .sort((a, b) => a.workerId.localeCompare(b.workerId))
+        .map((w) => {
+          const status = w.disabled
+            ? t("overview.manuallyOffline")
+            : w.online
+              ? t("overview.online")
+              : t("overview.offline");
+          return {
+            value: w.workerId,
+            label: `${w.workerId}${w.name ? ` · ${w.name}` : ""}${w.hostname ? ` · ${w.hostname}` : ""} · ${status}`,
+          };
+        }),
+    [t, workerRows],
+  );
+  const standbyWorkerOptions = useMemo(
+    () => workerOptions.filter((o) => o.value !== (primaryWorkerValue ?? "").trim()),
+    [primaryWorkerValue, workerOptions],
+  );
   const projectRows = useMemo(() => projects.data?.projects ?? [], [projects.data?.projects]);
+  const projectLeases = useMemo(() => {
+    const map = new Map<string, { workerId: string; active: boolean; expiresAt: string }>();
+    for (const lease of workerData?.projectLeases ?? []) {
+      map.set(lease.projectId, { workerId: lease.workerId, active: lease.active, expiresAt: lease.expiresAt });
+    }
+    return map;
+  }, [workerData]);
+  const releaseLease = useMutation({
+    mutationFn: (id: string) => workerClient.releaseProjectLease({ projectId: id }),
+    onSuccess: async (_res, id) => {
+      message.success(t("projects.releaseLeaseDone", { id }));
+      await queryClient.invalidateQueries({ queryKey: ["workers"] });
+    },
+    onError: (err) => message.error(t(errorMessageKey(err))),
+  });
+  const projectWorkers = useMemo(() => {
+    const map = new Map<string, Worker[]>();
+    const settings = workerData?.settings ?? {};
+    for (const project of projectRows) {
+      map.set(
+        project.id,
+        workerRows.filter((worker) => {
+          const ws = settings[worker.workerId];
+          if (ws) {
+            const projects = ws.projects ?? [];
+            return projects.length === 0 || projects.includes(project.id);
+          }
+          return (worker.projects ?? []).includes(project.id);
+        }),
+      );
+    }
+    return map;
+  }, [projectRows, workerData, workerRows]);
   const filteredProjects = useMemo(
     () =>
       projectRows.filter((p) =>
@@ -295,6 +360,8 @@ export function ProjectsPage() {
       agent: p?.agent ?? "",
       model: p?.model ?? "",
       workdir: p?.workdir ?? "",
+      primary_worker: p?.primaryWorker ?? "",
+      standby_workers: [...(p?.standbyWorkers ?? [])],
       tool_profile: p?.toolProfile ?? "",
       permissions: formatPermissions(p?.permissions),
       publish_enabled: p?.publish?.enabled ?? false,
@@ -391,7 +458,7 @@ export function ProjectsPage() {
     } catch (err) {
       const first = (err as { errorFields?: { name: (string | number)[] }[] })?.errorFields?.[0]?.name?.[0];
       if (typeof first === "string") {
-        if (["id", "name", "gitea_url", "repo", "bot_username", "agent", "model", "workdir"].includes(first)) {
+        if (["id", "name", "gitea_url", "repo", "bot_username", "agent", "model", "workdir", "primary_worker", "standby_workers"].includes(first)) {
           setFormTab("basic");
         } else if (["bot_token", "webhook_secret"].includes(first)) {
           setFormTab("credentials");
@@ -436,6 +503,8 @@ export function ProjectsPage() {
       agent: (values.agent ?? "").trim(),
       model: (values.model ?? "").trim(),
       workdir: (values.workdir ?? "").trim(),
+      primaryWorker: (values.primary_worker ?? "").trim(),
+      standbyWorkers: cleanList(values.standby_workers),
       toolProfile: (values.tool_profile ?? "").trim(),
       permissions,
       publish: create(PublishConfigSchema, {
@@ -499,9 +568,9 @@ export function ProjectsPage() {
         <Space align="center" size={12} className="page-header-actions">
           <AutoRefresh
             intervalMs={POLL_SLOW_MS}
-            updatedAt={projects.dataUpdatedAt}
-            loading={projects.isFetching}
-            onRefresh={() => projects.refetch()}
+            updatedAt={Math.max(projects.dataUpdatedAt, workersQuery.dataUpdatedAt)}
+            loading={projects.isFetching || workersQuery.isFetching}
+            onRefresh={() => Promise.all([projects.refetch(), workersQuery.refetch()])}
           />
           <Button type="primary" icon={<PlusOutlined />} disabled={!canAdmin} onClick={openCreate}>
             {t("projects.newProject")}
@@ -546,7 +615,7 @@ export function ProjectsPage() {
                 pagination={false}
                 locale={{ emptyText: hasFilters ? t("projects.emptyFiltered") : t("common.empty") }}
                 dataSource={filteredProjects}
-                scroll={{ x: 1200 }}
+                scroll={{ x: 1490 }}
               columns={[
                 {
                   title: t("projects.project"),
@@ -594,6 +663,67 @@ export function ProjectsPage() {
                       </div>
                     </div>
                   ),
+                },
+                {
+                  title: t("projects.workers"),
+                  key: "workers",
+                  width: 240,
+                  render: (_: unknown, p) => {
+                    const assigned = projectWorkers.get(p.id) ?? [];
+                    const lease = projectLeases.get(p.id);
+                    const activeLease = lease?.active ? lease : undefined;
+                    const canClaimPrimary = Boolean(
+                      activeLease && p.primaryWorker && activeLease.workerId !== p.primaryWorker && canOperator,
+                    );
+                    return (
+                      <Space size={[4, 4]} wrap>
+                        {assigned.length === 0 ? (
+                          <Tag color="error">{t("projects.noWorker")}</Tag>
+                        ) : (
+                          assigned.map((w) => {
+                            const status = w.disabled
+                              ? t("overview.manuallyOffline")
+                              : w.online
+                                ? t("overview.online")
+                                : t("overview.offline");
+                            const isPrimary = Boolean(p.primaryWorker && p.primaryWorker === w.workerId);
+                            return (
+                              <Tooltip
+                                key={w.workerId}
+                                title={`${w.name || w.workerId} · ${status}${isPrimary ? ` · ${t("projects.primaryRole")}` : ""}${w.hostname ? ` · ${w.hostname}` : ""}`}
+                              >
+                                <Tag color={w.disabled ? "default" : w.online ? "success" : "warning"}>
+                                  {isPrimary ? `${w.workerId} ★` : w.workerId}
+                                </Tag>
+                              </Tooltip>
+                            );
+                          })
+                        )}
+                        {activeLease ? (
+                          <Tooltip title={activeLease.expiresAt}>
+                            <Tag color="processing">
+                              {t("projects.activeLeaseOwner", { worker: activeLease.workerId })}
+                            </Tag>
+                          </Tooltip>
+                        ) : null}
+                        {canClaimPrimary ? (
+                          <Button
+                            size="small"
+                            loading={releaseLease.isPending}
+                            onClick={() => {
+                              modal.confirm({
+                                title: t("projects.releaseLease"),
+                                content: t("projects.releaseLeaseConfirm", { id: p.id }),
+                                onOk: () => releaseLease.mutateAsync(p.id),
+                              });
+                            }}
+                          >
+                            {t("projects.releaseLease")}
+                          </Button>
+                        ) : null}
+                      </Space>
+                    );
+                  },
                 },
                 {
                   title: t("projects.rules"),
@@ -736,6 +866,40 @@ export function ProjectsPage() {
                     <Form.Item label={t("projects.workdir")} name="workdir">
                       <Input placeholder={t("projects.workdirPlaceholder")} />
                     </Form.Item>
+                    <Space style={{ width: "100%" }} size={16} align="start" wrap>
+                      <Form.Item
+                        label={t("projects.primaryWorker")}
+                        name="primary_worker"
+                        extra={t("projects.primaryWorkerHint")}
+                        style={{ width: 360 }}
+                      >
+                        <AutoComplete
+                          options={workerOptions}
+                          placeholder={t("projects.primaryWorkerPlaceholder")}
+                          filterOption={(input, option) =>
+                            String(option?.value ?? "").toLowerCase().includes(input.toLowerCase()) ||
+                            String(option?.label ?? "").toLowerCase().includes(input.toLowerCase())
+                          }
+                          allowClear
+                        />
+                      </Form.Item>
+                      <Form.Item
+                        label={t("projects.standbyWorkers")}
+                        name="standby_workers"
+                        extra={t("projects.standbyWorkersHint")}
+                        style={{ width: 360 }}
+                      >
+                        <Select
+                          mode="tags"
+                          options={standbyWorkerOptions}
+                          showSearch
+                          optionFilterProp="label"
+                          tokenSeparators={[",", " "]}
+                          placeholder={t("projects.standbyWorkersPlaceholder")}
+                          allowClear
+                        />
+                      </Form.Item>
+                    </Space>
                   </>
                 ),
               },

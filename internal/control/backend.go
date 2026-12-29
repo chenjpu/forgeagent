@@ -49,6 +49,19 @@ type Publisher interface {
 	Publish(ctx context.Context, subject string, data []byte) error
 }
 
+// ProjectLeaseLister is the optional project-level active-worker ownership
+// surface (sticky Phase 0) exposed by KV-backed control planes.
+type ProjectLeaseLister interface {
+	ListProjectLeases() ([]state.ProjectLeaseRecord, error)
+}
+
+// ProjectLeaseAdminBackend supports manual failback by force-releasing a
+// project lease; the next eligible worker (normally the configured primary)
+// reclaims it through the normal lease loop.
+type ProjectLeaseAdminBackend interface {
+	ForceReleaseProjectLease(projectID string) error
+}
+
 // DLQBackend is the optional dead-letter surface of a backend. Backends that
 // do not implement it still serve the rest of the control API; DLQ list
 // responses then report an empty, unsupported view.
@@ -288,6 +301,11 @@ func validateProject(p *settings.Project) error {
 		return fmt.Errorf("project %q: %w", p.ID, err)
 	}
 	p.Workflow = workflow
+	primaryWorker, standbyWorkers, err := settings.NormalizeProjectRouting(p.PrimaryWorker, p.StandbyWorkers)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	p.PrimaryWorker, p.StandbyWorkers = primaryWorker, standbyWorkers
 	if publish.Enabled && (profile == settings.ToolProfileReadOnly || profile == settings.ToolProfileDenyAll) {
 		return fmt.Errorf("project %q: publish.enabled requires tool_profile read_write or custom (or an inheritable worker policy with edit permission)", p.ID)
 	}

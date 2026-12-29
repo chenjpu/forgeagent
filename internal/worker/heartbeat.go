@@ -56,6 +56,7 @@ func (s *Supervisor) snapshotSummary() *state.WorkerSummary {
 	sum.LastReconcileChecked = s.reconcile.checked
 	sum.LastReconcileSubmitted = s.reconcile.submitted
 	s.statsMu.Unlock()
+	sum.RecentErrors = s.snapshotRecentErrors()
 	if s.sched != nil {
 		active := s.sched.ActiveKeys()
 		n := len(active)
@@ -126,6 +127,7 @@ func (s *Supervisor) heartbeatLoop(ctx context.Context, cancel context.CancelFun
 	send := func() {
 		payload := base
 		payload.Projects = s.projectIDs()
+		payload.ActiveProjects = s.activeProjectIDs()
 		payload.TS = s.now().UTC().Format(time.RFC3339)
 		payload.Summary = s.snapshotSummary()
 		body, err := json.Marshal(payload)

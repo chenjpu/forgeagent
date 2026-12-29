@@ -336,6 +336,50 @@ type Project struct {
 	Triggers Triggers      `json:"triggers"`
 	// Workflow enables deterministic Issue design/PR review lifecycle actions.
 	Workflow *WorkflowConfig `json:"workflow,omitempty"`
+	// PrimaryWorker is the preferred active worker for sticky Phase 0 project
+	// ownership. Empty keeps the legacy automatic lease behavior among all
+	// bound workers. StandbyWorkers restricts which other bound workers may
+	// take over an expired/free lease; empty means any other bound worker may
+	// act as standby.
+	PrimaryWorker  string   `json:"primary_worker,omitempty"`
+	StandbyWorkers []string `json:"standby_workers,omitempty"`
+}
+
+// NormalizeProjectRouting trims and validates primary/standby worker ids.
+// StandbyWorkers must not contain the primary worker and is deduplicated.
+func NormalizeProjectRouting(primary string, standbys []string) (string, []string, error) {
+	primary = strings.TrimSpace(primary)
+	if primary != "" {
+		id, err := NormalizeWorkerID(primary)
+		if err != nil {
+			return "", nil, fmt.Errorf("primary_worker: %w", err)
+		}
+		primary = id
+	}
+	out := make([]string, 0, len(standbys))
+	seen := map[string]bool{}
+	for _, raw := range standbys {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		id, err := NormalizeWorkerID(id)
+		if err != nil {
+			return "", nil, fmt.Errorf("standby_workers: %w", err)
+		}
+		if primary != "" && id == primary {
+			return "", nil, fmt.Errorf("standby_workers must not include primary_worker %q", primary)
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	if len(out) > 0 && primary == "" {
+		return "", nil, errors.New("primary_worker is required when standby_workers is set")
+	}
+	return primary, out, nil
 }
 
 // NormalizeProvider validates and normalizes the upstream Git platform type.

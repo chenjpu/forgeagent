@@ -49,6 +49,21 @@ message HookEvent {
   string action = 10;
   string domain = 11;
   int32 number = 12;
+  // worker_state is computed on read for accepted events: "online" when at
+  // least one online worker manages the project, "offline" when workers are
+  // assigned but none are online, and "unassigned" when no worker manages it.
+  string worker_state = 13;
+  // worker_error is the latest known processing error (from a DLQ record or
+  // worker recent-error heartbeat), shown in the delivery list/detail.
+  string worker_error = 14;
+  string worker_error_at = 15;
+  // "dlq" for terminal dead-letter errors, "worker" for in-flight retry errors.
+  string worker_error_source = 16;
+  // processing_state is computed on read for accepted events: "processing",
+  // "success", "error", "queued", "offline" or "unassigned".
+  string processing_state = 17;
+  // url is the Gitea resource (issue/PR) URL for this delivery event.
+  string url = 18;
 }
 
 message ListEventsRequest {

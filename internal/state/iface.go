@@ -44,6 +44,7 @@ type WorkerHeartbeat struct {
 	Hostname        string         `json:"hostname,omitempty"`
 	Version         string         `json:"version,omitempty"`
 	Projects        []string       `json:"projects,omitempty"`
+	ActiveProjects  []string       `json:"active_projects,omitempty"`
 	StartedAt       string         `json:"started_at,omitempty"`
 	IntervalSeconds int            `json:"interval_seconds,omitempty"`
 	TS              string         `json:"ts,omitempty"`
@@ -69,6 +70,17 @@ type PendingSummary struct {
 	Deliveries []string `json:"deliveries,omitempty"`
 }
 
+// WorkerError is one recent processing failure reported by a worker for
+// console diagnostics. It is bounded and kept in worker memory.
+type WorkerError struct {
+	Key      string `json:"key"`
+	Delivery string `json:"delivery"`
+	Kind     string `json:"kind,omitempty"`
+	Action   string `json:"action,omitempty"`
+	Error    string `json:"error"`
+	At       string `json:"at"`
+}
+
 // WorkerSummary is reported with each heartbeat for the control plane.
 type WorkerSummary struct {
 	Sessions     []SessionSummary `json:"sessions,omitempty"`
@@ -76,11 +88,12 @@ type WorkerSummary struct {
 	PendingTotal int              `json:"pending_total"`
 	// Processing is the number of resource keys currently executing a turn.
 	// Nil means an older worker did not report processing state.
-	Processing             *int     `json:"processing,omitempty"`
-	ProcessingKeys         []string `json:"processing_keys,omitempty"`
-	LastReconcileAt        string   `json:"last_reconcile_at,omitempty"`
-	LastReconcileChecked   int      `json:"last_reconcile_checked"`
-	LastReconcileSubmitted int      `json:"last_reconcile_submitted"`
+	Processing             *int          `json:"processing,omitempty"`
+	ProcessingKeys         []string      `json:"processing_keys,omitempty"`
+	LastReconcileAt        string        `json:"last_reconcile_at,omitempty"`
+	LastReconcileChecked   int           `json:"last_reconcile_checked"`
+	LastReconcileSubmitted int           `json:"last_reconcile_submitted"`
+	RecentErrors           []WorkerError `json:"recent_errors,omitempty"`
 }
 
 // WorkerRecord is what is persisted per worker id in KV.
@@ -114,6 +127,14 @@ type HookEvent struct {
 	Action   string `json:"action,omitempty"`
 	Domain   string `json:"domain,omitempty"`
 	Number   int    `json:"number,omitempty"`
+	URL      string `json:"url,omitempty"`
+	// WorkerState and WorkerError* are computed when listing events for the
+	// console and are not persisted with the audit entry.
+	WorkerState       string `json:"worker_state,omitempty"`
+	WorkerError       string `json:"worker_error,omitempty"`
+	WorkerErrorAt     string `json:"worker_error_at,omitempty"`
+	WorkerErrorSource string `json:"worker_error_source,omitempty"`
+	ProcessingState   string `json:"processing_state,omitempty"`
 }
 
 // FileAdapter makes the file-backed FileStore satisfy Store. KV is the
@@ -212,6 +233,8 @@ func (s *FileStore) ResetSession(key string) error {
 	rec.SessionID = ""
 	rec.Title = ""
 	rec.CreatedAt = ""
+	rec.SessionWorkerID = ""
+	rec.SessionInstanceID = ""
 	rec.UpdatedAt = s.now().Format(time.RFC3339)
 	return s.saveLocked()
 }

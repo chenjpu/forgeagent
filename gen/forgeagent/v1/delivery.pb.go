@@ -170,19 +170,34 @@ func (x *Event) GetReplay() bool {
 }
 
 type HookEvent struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Time          string                 `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
-	Project       string                 `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
-	Delivery      string                 `protobuf:"bytes,3,opt,name=delivery,proto3" json:"delivery,omitempty"`
-	Event         string                 `protobuf:"bytes,4,opt,name=event,proto3" json:"event,omitempty"`
-	Status        string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
-	Reason        string                 `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
-	Subject       string                 `protobuf:"bytes,7,opt,name=subject,proto3" json:"subject,omitempty"`
-	Actor         string                 `protobuf:"bytes,8,opt,name=actor,proto3" json:"actor,omitempty"`
-	Kind          string                 `protobuf:"bytes,9,opt,name=kind,proto3" json:"kind,omitempty"`
-	Action        string                 `protobuf:"bytes,10,opt,name=action,proto3" json:"action,omitempty"`
-	Domain        string                 `protobuf:"bytes,11,opt,name=domain,proto3" json:"domain,omitempty"`
-	Number        int32                  `protobuf:"varint,12,opt,name=number,proto3" json:"number,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Time     string                 `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
+	Project  string                 `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
+	Delivery string                 `protobuf:"bytes,3,opt,name=delivery,proto3" json:"delivery,omitempty"`
+	Event    string                 `protobuf:"bytes,4,opt,name=event,proto3" json:"event,omitempty"`
+	Status   string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
+	Reason   string                 `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	Subject  string                 `protobuf:"bytes,7,opt,name=subject,proto3" json:"subject,omitempty"`
+	Actor    string                 `protobuf:"bytes,8,opt,name=actor,proto3" json:"actor,omitempty"`
+	Kind     string                 `protobuf:"bytes,9,opt,name=kind,proto3" json:"kind,omitempty"`
+	Action   string                 `protobuf:"bytes,10,opt,name=action,proto3" json:"action,omitempty"`
+	Domain   string                 `protobuf:"bytes,11,opt,name=domain,proto3" json:"domain,omitempty"`
+	Number   int32                  `protobuf:"varint,12,opt,name=number,proto3" json:"number,omitempty"`
+	// worker_state is computed on read for accepted events: "online" when at
+	// least one online worker manages the project, "offline" when workers are
+	// assigned but none are online, and "unassigned" when no worker manages it.
+	WorkerState string `protobuf:"bytes,13,opt,name=worker_state,json=workerState,proto3" json:"worker_state,omitempty"`
+	// worker_error is the latest known processing error (from a DLQ record or
+	// worker recent-error heartbeat), shown in the delivery list/detail.
+	WorkerError   string `protobuf:"bytes,14,opt,name=worker_error,json=workerError,proto3" json:"worker_error,omitempty"`
+	WorkerErrorAt string `protobuf:"bytes,15,opt,name=worker_error_at,json=workerErrorAt,proto3" json:"worker_error_at,omitempty"`
+	// "dlq" for terminal dead-letter errors, "worker" for in-flight retry errors.
+	WorkerErrorSource string `protobuf:"bytes,16,opt,name=worker_error_source,json=workerErrorSource,proto3" json:"worker_error_source,omitempty"`
+	// processing_state is computed on read for accepted events: "processing",
+	// "success", "error", "queued", "offline" or "unassigned".
+	ProcessingState string `protobuf:"bytes,17,opt,name=processing_state,json=processingState,proto3" json:"processing_state,omitempty"`
+	// url is the Gitea resource (issue/PR) URL for this delivery event.
+	Url           string `protobuf:"bytes,18,opt,name=url,proto3" json:"url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -299,6 +314,48 @@ func (x *HookEvent) GetNumber() int32 {
 		return x.Number
 	}
 	return 0
+}
+
+func (x *HookEvent) GetWorkerState() string {
+	if x != nil {
+		return x.WorkerState
+	}
+	return ""
+}
+
+func (x *HookEvent) GetWorkerError() string {
+	if x != nil {
+		return x.WorkerError
+	}
+	return ""
+}
+
+func (x *HookEvent) GetWorkerErrorAt() string {
+	if x != nil {
+		return x.WorkerErrorAt
+	}
+	return ""
+}
+
+func (x *HookEvent) GetWorkerErrorSource() string {
+	if x != nil {
+		return x.WorkerErrorSource
+	}
+	return ""
+}
+
+func (x *HookEvent) GetProcessingState() string {
+	if x != nil {
+		return x.ProcessingState
+	}
+	return ""
+}
+
+func (x *HookEvent) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
 }
 
 type ListEventsRequest struct {
@@ -1141,7 +1198,7 @@ const file_forgeagent_v1_delivery_proto_rawDesc = "" +
 	"\x05actor\x18\v \x01(\tR\x05actor\x12\x10\n" +
 	"\x03url\x18\f \x01(\tR\x03url\x12\x0e\n" +
 	"\x02ts\x18\r \x01(\tR\x02ts\x12\x16\n" +
-	"\x06replay\x18\x0e \x01(\bR\x06replay\"\xa7\x02\n" +
+	"\x06replay\x18\x0e \x01(\bR\x06replay\"\x82\x04\n" +
 	"\tHookEvent\x12\x12\n" +
 	"\x04time\x18\x01 \x01(\tR\x04time\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x1a\n" +
@@ -1155,7 +1212,13 @@ const file_forgeagent_v1_delivery_proto_rawDesc = "" +
 	"\x06action\x18\n" +
 	" \x01(\tR\x06action\x12\x16\n" +
 	"\x06domain\x18\v \x01(\tR\x06domain\x12\x16\n" +
-	"\x06number\x18\f \x01(\x05R\x06number\")\n" +
+	"\x06number\x18\f \x01(\x05R\x06number\x12!\n" +
+	"\fworker_state\x18\r \x01(\tR\vworkerState\x12!\n" +
+	"\fworker_error\x18\x0e \x01(\tR\vworkerError\x12&\n" +
+	"\x0fworker_error_at\x18\x0f \x01(\tR\rworkerErrorAt\x12.\n" +
+	"\x13worker_error_source\x18\x10 \x01(\tR\x11workerErrorSource\x12)\n" +
+	"\x10processing_state\x18\x11 \x01(\tR\x0fprocessingState\x12\x10\n" +
+	"\x03url\x18\x12 \x01(\tR\x03url\")\n" +
 	"\x11ListEventsRequest\x12\x14\n" +
 	"\x05limit\x18\x01 \x01(\x05R\x05limit\"F\n" +
 	"\x12ListEventsResponse\x120\n" +

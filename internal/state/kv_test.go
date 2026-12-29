@@ -80,7 +80,11 @@ func TestKVResourcesPendingProcessedAndSessionReset(t *testing.T) {
 	if _, ok, err := kv.Resource(key); err != nil || ok {
 		t.Fatalf("missing resource = ok:%v err:%v", ok, err)
 	}
-	rec := ResourceState{SessionID: "ses_1", Title: "T", CreatedAt: "c", UpdatedAt: "u", LastCommentID: 5, Deliveries: 2}
+	rec := ResourceState{
+		SessionID: "ses_1", Title: "T", CreatedAt: "c", UpdatedAt: "u",
+		LastCommentID: 5, Deliveries: 2,
+		SessionWorkerID: "worker-1", SessionInstanceID: "oc-inst",
+	}
 	if err := kv.PutResource(key, rec); err != nil {
 		t.Fatalf("PutResource: %v", err)
 	}
@@ -166,7 +170,8 @@ func TestKVResourcesPendingProcessedAndSessionReset(t *testing.T) {
 		t.Fatalf("ResetSession: %v", err)
 	}
 	got, _, _ = kv.Resource(key)
-	if got.SessionID != "" || got.Title != "" || got.CreatedAt != "" || got.LastCommentID != 5 || got.Deliveries != 2 {
+	if got.SessionID != "" || got.Title != "" || got.CreatedAt != "" || got.SessionWorkerID != "" ||
+		got.SessionInstanceID != "" || got.LastCommentID != 5 || got.Deliveries != 2 {
 		t.Fatalf("resource after ResetSession = %+v", got)
 	}
 	if err := kv.ResetSession("gitea/demo/issue/404"); err != nil {

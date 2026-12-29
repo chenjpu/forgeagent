@@ -246,20 +246,22 @@ func TestSupervisorUsesInjectedProjectGuardStore(t *testing.T) {
 		t.Fatalf("guard policy = %+v", policies[0])
 	}
 
-	// A denied shared admission settles the delivery without calling OpenCode.
+	// A denied shared admission fails the delivery (retryable/visible error)
+	// without calling OpenCode and without marking it processed.
 	stub.mu.Lock()
 	stub.allow = false
 	stub.reason = "minute_limit"
 	stub.mu.Unlock()
 	f.g.addHumanComment(40, "bob", "@agent second")
-	if err := f.sup.handle(ctx, issueCommentEvent("pg-2", 40)); err != nil {
-		t.Fatalf("second handle: %v", err)
+	err := f.sup.handle(ctx, issueCommentEvent("pg-2", 40))
+	if err == nil || !strings.Contains(err.Error(), "guardrails blocked: minute_limit") {
+		t.Fatalf("second handle error = %v, want guardrails blocked: minute_limit", err)
 	}
 	if got := len(f.o.prompts("ses_1")); got != 1 {
 		t.Fatalf("blocked delivery should not call OpenCode; prompts=%d", got)
 	}
-	if !f.processed("demo:pg-2") || f.pendingCount() != 0 {
-		t.Fatalf("blocked delivery should be settled: processed=%v pending=%d", f.processed("demo:pg-2"), f.pendingCount())
+	if f.processed("demo:pg-2") {
+		t.Fatal("blocked delivery must not be marked processed/successful")
 	}
 	stub.mu.Lock()
 	if len(stub.released) != 1 || stub.successes != 1 || len(stub.admitKeys) != 2 {

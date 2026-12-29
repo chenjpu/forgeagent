@@ -46,6 +46,15 @@ func AcquireInstanceLease(kv *state.KVStore, workerID string) (*InstanceLease, e
 	return lease, nil
 }
 
+// InstanceID returns the random per-process instance identifier used to fence
+// single-instance and project-level leases.
+func (l *InstanceLease) InstanceID() string {
+	if l == nil {
+		return ""
+	}
+	return l.instanceID
+}
+
 // RunRenew keeps renewing the lease until ctx is canceled or the lease is
 // lost. On loss it calls cancel so the supervisor stops consuming events.
 func (l *InstanceLease) RunRenew(ctx context.Context, cancel context.CancelFunc, logf func(string, ...any)) {

@@ -53,6 +53,9 @@ const (
 	// WorkerServiceRecordProjectGuardFailureProcedure is the procedure name of the WorkerService's
 	// RecordProjectGuardFailure RPC.
 	WorkerServiceRecordProjectGuardFailureProcedure = "/forgeagent.v1.WorkerService/RecordProjectGuardFailure"
+	// WorkerServiceReleaseProjectLeaseProcedure is the procedure name of the WorkerService's
+	// ReleaseProjectLease RPC.
+	WorkerServiceReleaseProjectLeaseProcedure = "/forgeagent.v1.WorkerService/ReleaseProjectLease"
 	// AgentServiceListAgentsProcedure is the procedure name of the AgentService's ListAgents RPC.
 	AgentServiceListAgentsProcedure = "/forgeagent.v1.AgentService/ListAgents"
 	// AgentServiceCreateAgentProcedure is the procedure name of the AgentService's CreateAgent RPC.
@@ -139,6 +142,13 @@ var (
 			Procedure:  WorkerServiceRecordProjectGuardFailureProcedure,
 		}
 	})
+	workerServiceReleaseProjectLeaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("WorkerService").Methods().ByName("ReleaseProjectLease"),
+			Procedure:  WorkerServiceReleaseProjectLeaseProcedure,
+		}
+	})
 )
 
 // WorkerServiceClient is a client for the forgeagent.v1.WorkerService service.
@@ -159,6 +169,10 @@ type WorkerServiceClient interface {
 	ReleaseProjectGuard(context.Context, *v1.ReleaseProjectGuardRequest) (*v1.ReleaseProjectGuardResponse, error)
 	RecordProjectGuardSuccess(context.Context, *v1.RecordProjectGuardSuccessRequest) (*v1.RecordProjectGuardSuccessResponse, error)
 	RecordProjectGuardFailure(context.Context, *v1.RecordProjectGuardFailureRequest) (*v1.RecordProjectGuardFailureResponse, error)
+	// ReleaseProjectLease force-releases a project's active-worker lease so the
+	// configured primary worker can reclaim it (manual failback). Requires an
+	// authenticated operator/admin/owner session.
+	ReleaseProjectLease(context.Context, *v1.ReleaseProjectLeaseRequest) (*v1.ReleaseProjectLeaseResponse, error)
 }
 
 // NewWorkerServiceClient constructs a client for the forgeagent.v1.WorkerService service. Multiple
@@ -185,6 +199,10 @@ type WorkerServiceHandler interface {
 	ReleaseProjectGuard(context.Context, *v1.ReleaseProjectGuardRequest) (*v1.ReleaseProjectGuardResponse, error)
 	RecordProjectGuardSuccess(context.Context, *v1.RecordProjectGuardSuccessRequest) (*v1.RecordProjectGuardSuccessResponse, error)
 	RecordProjectGuardFailure(context.Context, *v1.RecordProjectGuardFailureRequest) (*v1.RecordProjectGuardFailureResponse, error)
+	// ReleaseProjectLease force-releases a project's active-worker lease so the
+	// configured primary worker can reclaim it (manual failback). Requires an
+	// authenticated operator/admin/owner session.
+	ReleaseProjectLease(context.Context, *v1.ReleaseProjectLeaseRequest) (*v1.ReleaseProjectLeaseResponse, error)
 }
 
 // RegisterWorkerServiceHandler registers svc as the forgeagent.v1.WorkerService implementation on
@@ -201,6 +219,7 @@ func RegisterWorkerServiceHandler(server *connect.Server, svc WorkerServiceHandl
 		connect.Method{Spec: workerServiceReleaseProjectGuardSpec(), Handler: adapter.releaseProjectGuard},
 		connect.Method{Spec: workerServiceRecordProjectGuardSuccessSpec(), Handler: adapter.recordProjectGuardSuccess},
 		connect.Method{Spec: workerServiceRecordProjectGuardFailureSpec(), Handler: adapter.recordProjectGuardFailure},
+		connect.Method{Spec: workerServiceReleaseProjectLeaseSpec(), Handler: adapter.releaseProjectLease},
 	)
 }
 
@@ -241,6 +260,10 @@ func (UnimplementedWorkerServiceHandler) RecordProjectGuardSuccess(context.Conte
 
 func (UnimplementedWorkerServiceHandler) RecordProjectGuardFailure(context.Context, *v1.RecordProjectGuardFailureRequest) (*v1.RecordProjectGuardFailureResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.WorkerService.RecordProjectGuardFailure is not implemented")
+}
+
+func (UnimplementedWorkerServiceHandler) ReleaseProjectLease(context.Context, *v1.ReleaseProjectLeaseRequest) (*v1.ReleaseProjectLeaseResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.WorkerService.ReleaseProjectLease is not implemented")
 }
 
 type workerServiceClient struct {
@@ -314,6 +337,14 @@ func (c *workerServiceClient) RecordProjectGuardSuccess(ctx context.Context, req
 func (c *workerServiceClient) RecordProjectGuardFailure(ctx context.Context, req *v1.RecordProjectGuardFailureRequest) (*v1.RecordProjectGuardFailureResponse, error) {
 	var res v1.RecordProjectGuardFailureResponse
 	if err := c.client.CallUnary(ctx, workerServiceRecordProjectGuardFailureSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workerServiceClient) ReleaseProjectLease(ctx context.Context, req *v1.ReleaseProjectLeaseRequest) (*v1.ReleaseProjectLeaseResponse, error) {
+	var res v1.ReleaseProjectLeaseResponse
+	if err := c.client.CallUnary(ctx, workerServiceReleaseProjectLeaseSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -423,6 +454,18 @@ func (h workerServiceHandler) recordProjectGuardFailure(ctx context.Context, _ c
 		return err
 	}
 	res, err := h.svc.RecordProjectGuardFailure(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workerServiceHandler) releaseProjectLease(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReleaseProjectLeaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReleaseProjectLease(ctx, &req)
 	if err != nil {
 		return err
 	}

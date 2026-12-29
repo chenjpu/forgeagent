@@ -23,6 +23,10 @@ service WorkerService {
   rpc ReleaseProjectGuard(ReleaseProjectGuardRequest) returns (ReleaseProjectGuardResponse);
   rpc RecordProjectGuardSuccess(RecordProjectGuardSuccessRequest) returns (RecordProjectGuardSuccessResponse);
   rpc RecordProjectGuardFailure(RecordProjectGuardFailureRequest) returns (RecordProjectGuardFailureResponse);
+  // ReleaseProjectLease force-releases a project's active-worker lease so the
+  // configured primary worker can reclaim it (manual failback). Requires an
+  // authenticated operator/admin/owner session.
+  rpc ReleaseProjectLease(ReleaseProjectLeaseRequest) returns (ReleaseProjectLeaseResponse);
 }
 
 // AgentService manages the worker registration registry and one-time worker
@@ -76,6 +80,18 @@ message WorkerSummary {
   // Unset means the worker predates processing-state reporting.
   optional int32 processing = 7;
   repeated string processing_keys = 8;
+  // recent_errors is a bounded in-memory list of current/last failures
+  // reported by the worker for console diagnostics.
+  repeated WorkerError recent_errors = 9;
+}
+
+message WorkerError {
+  string key = 1;
+  string delivery = 2;
+  string kind = 3;
+  string action = 4;
+  string error = 5;
+  string at = 6;
 }
 
 message Worker {
@@ -100,6 +116,22 @@ message Worker {
   bool registered = 14;
   // name is the human-readable Agent name when registered.
   string name = 15;
+  // active_projects are the projects currently leased/owned by this worker
+  // for sticky Phase 0 processing; standby workers report none.
+  repeated string active_projects = 16;
+}
+
+// ProjectLease is the project-level active-worker ownership record used by
+// sticky Phase 0. Only the owner consumes events and reconciles the project.
+message ProjectLease {
+  string project_id = 1;
+  string worker_id = 2;
+  string instance_id = 3;
+  string hostname = 4;
+  uint64 epoch = 5;
+  int64 expires_at_ms = 6;
+  string expires_at = 7;
+  bool active = 8;
 }
 
 // Guardrails bounds AI token spend and failure storms for an agent.
@@ -138,6 +170,16 @@ message ListWorkersRequest {}
 message ListWorkersResponse {
   repeated Worker workers = 1;
   map<string, WorkerSettings> settings = 2;
+  repeated ProjectLease project_leases = 3;
+}
+
+message ReleaseProjectLeaseRequest {
+  string project_id = 1;
+}
+
+message ReleaseProjectLeaseResponse {
+  string project_id = 1;
+  bool released = 2;
 }
 
 message DeleteWorkerRequest {
@@ -341,6 +383,10 @@ message Resource {
   string updated_at = 10;
   string branch = 11;
   string pull_request_url = 12;
+  // session_worker_id and session_instance_id identify the worker/OpenCode
+  // server instance that owns session_id; mismatch triggers a fresh rebuild.
+  string session_worker_id = 13;
+  string session_instance_id = 14;
 }
 
 message Pending {

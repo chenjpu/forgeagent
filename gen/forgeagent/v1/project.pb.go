@@ -585,9 +585,15 @@ type Project struct {
 	// guardrails is the project-level AI risk policy shared by agents/workers.
 	Guardrails *Guardrails `protobuf:"bytes,24,opt,name=guardrails,proto3" json:"guardrails,omitempty"`
 	// workflow enables deterministic Issue design / PR review lifecycle actions.
-	Workflow      *WorkflowConfig `protobuf:"bytes,25,opt,name=workflow,proto3" json:"workflow,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Workflow *WorkflowConfig `protobuf:"bytes,25,opt,name=workflow,proto3" json:"workflow,omitempty"`
+	// primary_worker is the preferred active worker for sticky Phase 0 project
+	// ownership. Empty keeps automatic lease behavior among all bound workers.
+	PrimaryWorker string `protobuf:"bytes,26,opt,name=primary_worker,json=primaryWorker,proto3" json:"primary_worker,omitempty"`
+	// standby_workers optionally restricts which other bound workers may take
+	// over an expired/free project lease. Empty means any other bound worker.
+	StandbyWorkers []string `protobuf:"bytes,27,rep,name=standby_workers,json=standbyWorkers,proto3" json:"standby_workers,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Project) Reset() {
@@ -794,6 +800,20 @@ func (x *Project) GetGuardrails() *Guardrails {
 func (x *Project) GetWorkflow() *WorkflowConfig {
 	if x != nil {
 		return x.Workflow
+	}
+	return nil
+}
+
+func (x *Project) GetPrimaryWorker() string {
+	if x != nil {
+		return x.PrimaryWorker
+	}
+	return ""
+}
+
+func (x *Project) GetStandbyWorkers() []string {
+	if x != nil {
+		return x.StandbyWorkers
 	}
 	return nil
 }
@@ -1739,7 +1759,7 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12+\n" +
 	"\x11participants_only\x18\x02 \x01(\bR\x10participantsOnly\x12;\n" +
 	"\x06design\x18\x03 \x01(\v2#.forgeagent.v1.DesignWorkflowConfigR\x06design\x12/\n" +
-	"\x02pr\x18\x04 \x01(\v2\x1f.forgeagent.v1.PRWorkflowConfigR\x02pr\"\x86\a\n" +
+	"\x02pr\x18\x04 \x01(\v2\x1f.forgeagent.v1.PRWorkflowConfigR\x02pr\"\xd6\a\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -1768,7 +1788,9 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\n" +
 	"guardrails\x18\x18 \x01(\v2\x19.forgeagent.v1.GuardrailsR\n" +
 	"guardrails\x129\n" +
-	"\bworkflow\x18\x19 \x01(\v2\x1d.forgeagent.v1.WorkflowConfigR\bworkflow\"\x15\n" +
+	"\bworkflow\x18\x19 \x01(\v2\x1d.forgeagent.v1.WorkflowConfigR\bworkflow\x12%\n" +
+	"\x0eprimary_worker\x18\x1a \x01(\tR\rprimaryWorker\x12'\n" +
+	"\x0fstandby_workers\x18\x1b \x03(\tR\x0estandbyWorkers\"\x15\n" +
 	"\x13ListProjectsRequest\"\x85\x01\n" +
 	"\x14ListProjectsResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x03R\brevision\x12\x1d\n" +

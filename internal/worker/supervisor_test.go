@@ -811,14 +811,15 @@ func TestSupervisorGuardrailsBlockRapidRepeatedTriggers(t *testing.T) {
 		t.Fatalf("first handle: %v", err)
 	}
 	f.g.addHumanComment(30, "bob", "@agent second")
-	if err := f.sup.handle(ctx, issueCommentEvent("guard-2", 30)); err != nil {
-		t.Fatalf("second handle: %v", err)
+	err := f.sup.handle(ctx, issueCommentEvent("guard-2", 30))
+	if err == nil || !strings.Contains(err.Error(), "guardrails blocked") {
+		t.Fatalf("second handle error = %v, want guardrails blocked", err)
 	}
 	if got := len(f.o.prompts("ses_1")); got != 1 {
 		t.Fatalf("blocked trigger should not call OpenCode; prompts=%d", got)
 	}
-	if !f.processed("demo:guard-2") || f.pendingCount() != 0 {
-		t.Fatalf("blocked delivery should be settled safely: processed=%v pending=%d", f.processed("demo:guard-2"), f.pendingCount())
+	if f.processed("demo:guard-2") {
+		t.Fatal("blocked delivery must not be marked processed/successful")
 	}
 }
 

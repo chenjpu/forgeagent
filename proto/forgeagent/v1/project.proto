@@ -126,6 +126,12 @@ message Project {
   Guardrails guardrails = 24;
   // workflow enables deterministic Issue design / PR review lifecycle actions.
   WorkflowConfig workflow = 25;
+  // primary_worker is the preferred active worker for sticky Phase 0 project
+  // ownership. Empty keeps automatic lease behavior among all bound workers.
+  string primary_worker = 26;
+  // standby_workers optionally restricts which other bound workers may take
+  // over an expired/free project lease. Empty means any other bound worker.
+  repeated string standby_workers = 27;
 }
 
 message ListProjectsRequest {}

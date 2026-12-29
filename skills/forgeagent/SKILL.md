@@ -17,3 +17,6 @@ description: Work in the ForgeAgent repository (Gitea/Forgejo AI agent gateway w
 8. 提交前运行 `task check`（或 `make check`）；前端单独运行 `cd web && npm test && npm run typecheck && npm run build`。
 9. 评审闭环按决策 32：项目 `workflow` 配置由 worker 确定性执行 Issue 设计多轮（占位评论原地编辑、跨轮 rN、`status/design-approved` 仅人类）、PR 评审修复（原 PR head 分支 worktree）、指定评审人全部确认当前 head + checks success 后 guarded merge / 无需人评审自动合并、合并后清理；禁止把标签/合并/权限判断交给 LLM；`publish` 默认关闭与不 force push 边界不变。
 10. 分支用 `feat/<slug>` / `fix/<slug>` / `docs/<slug>` / `chore/<slug>`，Conventional Commits；L 级改动（鉴权、proto 破坏性变更、TTL/存储策略、发布）需人工评审。
+
+- 多 worker 同项目采用项目级单 active worker 租约（KV `project_lease.*`，TTL/CAS/epoch）：仅 owner 订阅拉取与 reconcile，standby 不消费；会话归属用 `session_worker_id`/`session_instance_id` 校验，换机器/实例必须从 Gitea 上下文重建，不跨机复用 OpenCode session；控制面 `ListWorkers`/`/api/workers` 返回 `project_leases` 与 `active_projects`。
+- 项目支持 `primary_worker`/`standby_workers` 主备路由：primary 优先获取空闲/过期租约且不抢占活租约；standby 等待约 10s failover grace 后接管；`WorkerService.ReleaseProjectLease`（operator+）用于手动切回 primary，控制台项目页可配置主备并释放当前租约。

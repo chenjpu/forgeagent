@@ -32,9 +32,15 @@ func TestListWorkersShowsDisabledRegisteredAgentOffline(t *testing.T) {
 	}
 	mem.mu.Lock()
 	mem.workers = []state.WorkerStatus{{
-		WorkerHeartbeat: state.WorkerHeartbeat{WorkerID: "0001", Hostname: "host1", Version: "0.2.0"},
-		Online:          true,
-		LastSeen:        time.Now().UTC().Format(time.RFC3339),
+		WorkerHeartbeat: state.WorkerHeartbeat{
+			WorkerID: "0001", Hostname: "host1", Version: "0.2.0",
+			Summary: &state.WorkerSummary{RecentErrors: []state.WorkerError{{
+				Key: "gitea/zuoke/issue/21", Delivery: "d-1", Kind: "comment", Action: "created",
+				Error: "x509: certificate signed by unknown authority", At: "2026-12-28T07:57:28Z",
+			}}},
+		},
+		Online:   true,
+		LastSeen: time.Now().UTC().Format(time.RFC3339),
 	}}
 	mem.mu.Unlock()
 
@@ -44,6 +50,9 @@ func TestListWorkersShowsDisabledRegisteredAgentOffline(t *testing.T) {
 		Online     bool   `json:"online"`
 		Disabled   bool   `json:"disabled"`
 		Registered bool   `json:"registered"`
+		Summary    *struct {
+			RecentErrors []map[string]any `json:"recentErrors"`
+		} `json:"summary"`
 	}
 	listWorkers := func() []workerView {
 		t.Helper()
@@ -63,6 +72,10 @@ func TestListWorkersShowsDisabledRegisteredAgentOffline(t *testing.T) {
 	workers := listWorkers()
 	if len(workers) != 1 || workers[0].WorkerID != "0001" || !workers[0].Online || workers[0].Disabled || !workers[0].Registered || workers[0].Name != "Laptop 1" {
 		t.Fatalf("online registered worker = %+v", workers)
+	}
+	if workers[0].Summary == nil || len(workers[0].Summary.RecentErrors) != 1 ||
+		workers[0].Summary.RecentErrors[0]["key"] != "gitea/zuoke/issue/21" {
+		t.Fatalf("recent errors = %+v", workers[0].Summary)
 	}
 
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.AgentService/SetAgentDisabled", adminAuth, map[string]any{

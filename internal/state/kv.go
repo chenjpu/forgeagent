@@ -423,6 +423,8 @@ func (s *KVStore) ResetSession(key string) error {
 		rec.SessionID = ""
 		rec.Title = ""
 		rec.CreatedAt = ""
+		rec.SessionWorkerID = ""
+		rec.SessionInstanceID = ""
 		rec.UpdatedAt = s.now().Format(time.RFC3339)
 		data, err := json.Marshal(rec)
 		if err != nil {
@@ -640,6 +642,10 @@ func (s *KVStore) DeleteProjectState(project string) (int, error) {
 			}
 			deleted++
 		}
+	}
+	// Drop the project-level active-worker lease when the project is deleted.
+	if err := s.config.Purge(projectLeaseKey(project)); err != nil && !errors.Is(err, nats.ErrKeyNotFound) && !errors.Is(err, nats.ErrKeyDeleted) {
+		return deleted, err
 	}
 	// Events and replies carry the project in the payload.
 	evEntries, err := s.allEntries(s.events, true)

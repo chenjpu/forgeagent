@@ -11,6 +11,7 @@ import (
 
 	v1 "github.com/chenjpu/forgeagent/gen/forgeagent/v1"
 	"github.com/chenjpu/forgeagent/internal/auth"
+	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
 	"github.com/chenjpu/forgeagent/internal/settings"
 	"github.com/chenjpu/forgeagent/internal/state"
@@ -536,6 +537,30 @@ func (h *connectService) DeleteAgent(ctx context.Context, req *v1.DeleteAgentReq
 	s.audit(ctx, "agent.delete", "agent:"+workerID, "")
 	s.logf("control: agent %s deleted by=%s", workerID, actor.Username)
 	return &v1.DeleteAgentResponse{Deleted: workerID}, nil
+}
+
+// ---- WorkerService.ReleaseProjectLease (manual failback) ----
+
+func (h *connectService) ReleaseProjectLease(ctx context.Context, req *v1.ReleaseProjectLeaseRequest) (*v1.ReleaseProjectLeaseResponse, error) {
+	actor, err := requireRole(ctx, auth.RoleOperator)
+	if err != nil {
+		return nil, err
+	}
+	projectID := strings.TrimSpace(req.GetProjectId())
+	if !event.ValidProject(projectID) {
+		return nil, connectErr(connect.CodeInvalidArgument, "invalid project id")
+	}
+	admin, ok := h.s.backend.(ProjectLeaseAdminBackend)
+	if !ok {
+		return nil, connectErr(connect.CodeUnimplemented, "project lease release is not supported by this backend")
+	}
+	if err := admin.ForceReleaseProjectLease(projectID); err != nil {
+		h.s.logf("control: force release project lease %s failed: %v", projectID, err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to release project lease")
+	}
+	h.s.audit(ctx, "project.lease.release", "project:"+projectID, "by="+actor.Username)
+	h.s.logf("control: project lease force released project=%s by=%s", projectID, actor.Username)
+	return &v1.ReleaseProjectLeaseResponse{ProjectId: projectID, Released: true}, nil
 }
 
 // ---- WorkerService.Bootstrap ----

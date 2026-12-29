@@ -78,3 +78,4 @@ tests: [path/to/test]
 | [30](030-worker-processing-status.md) | 虚拟员工心跳处理状态与总览展示优化 | active | frontend |
 | [31](031-reconcile-pending-dedupe.md) | Reconcile 与共享 pending outbox 去重 | active | architecture |
 | [32](032-review-workflow-labels-merge-cleanup.md) | 确定性评审闭环：标签驱动 Issue 设计多轮、PR 修复、守卫合并与收尾（workflow 配置） | active | security |
+| [33](033-project-active-worker-lease.md) | 项目级单 active worker 租约、主备路由与会话归属保护（粘滞路由 Phase 0） | active | architecture |

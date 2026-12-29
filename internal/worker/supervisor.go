@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,10 +63,36 @@ type Supervisor struct {
 	guard      *guardrails
 	guardStore state.ProjectGuardStore
 
+	// Project-level active-worker ownership (sticky Phase 0). When
+	// leaseStore is nil (file fallback or minimal tests) the supervisor keeps
+	// the legacy behavior and treats every configured project as active.
+	leaseStore           state.ProjectLeaseStore
+	leaseInstanceID      string
+	leaseHostname        string
+	leaseSyncMu          sync.Mutex
+	leaseMu              sync.Mutex
+	ownedProjects        map[string]state.ProjectLeaseRecord
+	leaseNotes           map[string]string
+	leaseFreeSince       map[string]time.Time
+	projectLeaseTTL      time.Duration
+	projectLeaseInterval time.Duration
+	primaryFailoverGrace time.Duration
+	// sessionOwnerInstance is a stable identity for this worker's local
+	// OpenCode server (worker + host + URL hash). It survives worker process
+	// restarts so sessions on the same machine remain reusable, while a
+	// different machine/OpenCode instance never reuses an old session id.
+	sessionOwnerInstance string
+
 	reconcileMu sync.Mutex
 	statsMu     sync.Mutex
 	reconcile   reconcileState
+
+	errMu        sync.Mutex
+	recentErrors map[string]state.WorkerError
+	errorOrder   []string
 }
+
+const maxRecentWorkerErrors = 5
 
 // jsSubscription is one durable JetStream pull subscription for a
 // project/domain pair.
@@ -95,18 +122,27 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
+	host, _ := os.Hostname()
 	s := &Supervisor{
-		cfg:       cfg,
-		store:     store,
-		oc:        oc,
-		logf:      logf,
-		now:       func() time.Time { return time.Now().UTC() },
-		started:   time.Now().UTC(),
-		gitea:     make(map[string]*gitea.Client, len(cfg.Projects)),
-		projects:  make(map[string]*ProjectConfig, len(cfg.Projects)),
-		hb:        &http.Client{Timeout: 5 * time.Second},
-		workspace: newWorkspaceManager(cfg.WorkspaceRootPath(), logf),
-		guard:     newGuardrails(cfg.guardrails, nil),
+		cfg:                  cfg,
+		store:                store,
+		oc:                   oc,
+		logf:                 logf,
+		now:                  func() time.Time { return time.Now().UTC() },
+		started:              time.Now().UTC(),
+		gitea:                make(map[string]*gitea.Client, len(cfg.Projects)),
+		projects:             make(map[string]*ProjectConfig, len(cfg.Projects)),
+		hb:                   &http.Client{Timeout: 5 * time.Second},
+		workspace:            newWorkspaceManager(cfg.WorkspaceRootPath(), logf),
+		guard:                newGuardrails(cfg.guardrails, nil),
+		leaseHostname:        host,
+		ownedProjects:        make(map[string]state.ProjectLeaseRecord),
+		leaseNotes:           make(map[string]string),
+		leaseFreeSince:       make(map[string]time.Time),
+		projectLeaseTTL:      30 * time.Second,
+		projectLeaseInterval: 5 * time.Second,
+		primaryFailoverGrace: 10 * time.Second,
+		sessionOwnerInstance: computeSessionOwnerInstance(cfg.WorkerID, cfg.OpenCode.URL),
 	}
 	for i := range cfg.Projects {
 		p := &cfg.Projects[i]
@@ -131,6 +167,341 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 // SetNATSConn tells Run to reuse an existing NATS connection (normally the one
 // backing the JetStream KV store). The supervisor does not close it.
 func (s *Supervisor) SetNATSConn(nc *nats.Conn) { s.nc = nc }
+
+// SetProjectLeaseStore enables project-level active-worker ownership using
+// the per-process lease instance id acquired by main.
+func (s *Supervisor) SetProjectLeaseStore(store state.ProjectLeaseStore, instanceID string) {
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	s.leaseStore = store
+	s.leaseInstanceID = strings.TrimSpace(instanceID)
+	s.ownedProjects = make(map[string]state.ProjectLeaseRecord)
+	s.leaseNotes = make(map[string]string)
+	s.leaseFreeSince = make(map[string]time.Time)
+}
+
+func projectLeaseRole(p *ProjectConfig, workerID string) (eligible bool, primary bool) {
+	if p == nil || strings.TrimSpace(p.PrimaryWorker) == "" {
+		return true, true
+	}
+	if strings.TrimSpace(workerID) == strings.TrimSpace(p.PrimaryWorker) {
+		return true, true
+	}
+	if len(p.StandbyWorkers) > 0 {
+		for _, id := range p.StandbyWorkers {
+			if strings.TrimSpace(id) == strings.TrimSpace(workerID) {
+				return true, false
+			}
+		}
+		return false, false
+	}
+	return true, false
+}
+
+func (s *Supervisor) leaseFreeSinceFor(projectID string, now time.Time) time.Time {
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	if s.leaseFreeSince == nil {
+		s.leaseFreeSince = make(map[string]time.Time)
+	}
+	if since, ok := s.leaseFreeSince[projectID]; ok {
+		return since
+	}
+	s.leaseFreeSince[projectID] = now
+	return now
+}
+
+func (s *Supervisor) clearLeaseFreeSince(projectID string) {
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	delete(s.leaseFreeSince, projectID)
+}
+
+func computeSessionOwnerInstance(workerID, opencodeURL string) string {
+	host, _ := os.Hostname()
+	payload := strings.TrimSpace(workerID) + "\n" +
+		strings.TrimRight(strings.TrimSpace(opencodeURL), "/") + "\n" + host
+	sum := sha256.Sum256([]byte(payload))
+	return "oc-" + hex.EncodeToString(sum[:8])
+}
+
+func (s *Supervisor) projectLeaseEnabled() bool {
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	return s.leaseStore != nil
+}
+
+func (s *Supervisor) projectOwned(projectID string) bool {
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	if s.leaseStore == nil {
+		return true
+	}
+	_, ok := s.ownedProjects[projectID]
+	return ok
+}
+
+func (s *Supervisor) setOwnedProject(rec state.ProjectLeaseRecord) {
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	if s.ownedProjects == nil {
+		s.ownedProjects = make(map[string]state.ProjectLeaseRecord)
+	}
+	s.ownedProjects[rec.ProjectID] = rec
+	delete(s.leaseNotes, rec.ProjectID)
+}
+
+func (s *Supervisor) dropOwnedProject(projectID string) {
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	delete(s.ownedProjects, projectID)
+	delete(s.leaseNotes, projectID)
+	delete(s.leaseFreeSince, projectID)
+}
+
+func (s *Supervisor) logLeaseNote(projectID, note, format string) {
+	s.leaseMu.Lock()
+	if s.leaseNotes == nil {
+		s.leaseNotes = make(map[string]string)
+	}
+	if s.leaseNotes[projectID] == note {
+		s.leaseMu.Unlock()
+		return
+	}
+	s.leaseNotes[projectID] = note
+	s.leaseMu.Unlock()
+	s.logf(format, projectID, note)
+}
+
+func (s *Supervisor) activeProjectIDs() []string {
+	s.mu.RLock()
+	ids := make([]string, 0, len(s.projects))
+	for id := range s.projects {
+		ids = append(ids, id)
+	}
+	s.mu.RUnlock()
+	sort.Strings(ids)
+	if !s.projectLeaseEnabled() {
+		return ids
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if s.projectOwned(id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// projectLeaseLoop periodically renews held project leases and lets standby
+// workers retry acquisition after an owner expires or goes offline.
+func (s *Supervisor) projectLeaseLoop(ctx context.Context) {
+	interval := s.projectLeaseInterval
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.syncProjectLeases(ctx)
+		}
+	}
+}
+
+// syncProjectLeases reconciles project-level active-worker ownership with the
+// current project set. Only held projects subscribe/pull/reconcile; newly
+// acquired projects recover their durable pending outbox entries.
+func (s *Supervisor) syncProjectLeases(ctx context.Context) {
+	if !s.projectLeaseEnabled() {
+		return
+	}
+	s.leaseSyncMu.Lock()
+	defer s.leaseSyncMu.Unlock()
+	projects := s.snapshotProjects()
+	ids := make([]string, 0, len(projects))
+	for id := range projects {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	desired := make(map[string]bool, len(ids))
+	changed := false
+	newlyAcquired := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		project := projects[id]
+		eligible, primary := projectLeaseRole(project, s.cfg.WorkerID)
+		if !eligible {
+			note := fmt.Sprintf("not_eligible primary_worker=%s standby_workers=%s",
+				strings.TrimSpace(project.PrimaryWorker), strings.Join(project.StandbyWorkers, ","))
+			s.logLeaseNote(id, note, "worker: project routing excludes this worker project=%s %s")
+			continue
+		}
+		desired[id] = true
+		if s.projectOwned(id) {
+			rec, err := s.leaseStore.RenewProjectLease(id, s.cfg.WorkerID, s.leaseInstanceID, s.projectLeaseTTL)
+			if err != nil {
+				s.dropOwnedProject(id)
+				changed = true
+				s.logf("worker: project lease renew failed project=%s worker_id=%s instance_id=%s: %v; leaving active role",
+					id, s.cfg.WorkerID, s.leaseInstanceID, err)
+				continue
+			}
+			s.leaseMu.Lock()
+			s.ownedProjects[id] = rec
+			s.leaseMu.Unlock()
+			continue
+		}
+		// A configured standby lets the primary worker start/acquire first:
+		// while another live lease exists it stays standby, and when the lease
+		// is absent/expired it waits primaryFailoverGrace before taking over.
+		if !primary {
+			now := s.now()
+			current, found, err := s.leaseStore.GetProjectLease(id)
+			if err != nil {
+				s.logLeaseNote(id, fmt.Sprintf("error=%v", err), "worker: project lease acquire failed project=%s %s")
+				continue
+			}
+			if found && current.ExpiresAt > now.UnixMilli() &&
+				(current.WorkerID != s.cfg.WorkerID || current.InstanceID != s.leaseInstanceID) {
+				s.clearLeaseFreeSince(id)
+				note := fmt.Sprintf("owner_worker=%s owner_instance=%s epoch=%d expires_at=%s",
+					current.WorkerID, current.InstanceID, current.Epoch, time.UnixMilli(current.ExpiresAt).UTC().Format(time.RFC3339))
+				s.logLeaseNote(id, note, "worker: project lease standby project=%s %s")
+				continue
+			}
+			since := s.leaseFreeSinceFor(id, now)
+			if grace := s.primaryFailoverGrace; grace > 0 && now.Sub(since) < grace {
+				remaining := (grace - now.Sub(since)).Round(time.Second)
+				if remaining <= 0 {
+					remaining = time.Millisecond
+				}
+				note := fmt.Sprintf("waiting_for_primary_worker=%s grace_remaining=%s",
+					strings.TrimSpace(project.PrimaryWorker), remaining)
+				s.logLeaseNote(id, note, "worker: project lease standby project=%s %s")
+				continue
+			}
+		}
+		rec, err := s.leaseStore.AcquireProjectLease(id, s.cfg.WorkerID, s.leaseInstanceID, s.leaseHostname, s.projectLeaseTTL)
+		if err != nil {
+			if errors.Is(err, state.ErrProjectLeaseHeld) {
+				s.clearLeaseFreeSince(id)
+				note := err.Error()
+				var held *state.ProjectLeaseHeldError
+				if errors.As(err, &held) {
+					note = fmt.Sprintf("owner_worker=%s owner_instance=%s epoch=%d expires_at=%s",
+						held.WorkerID, held.InstanceID, held.Epoch, held.ExpiresAt.UTC().Format(time.RFC3339))
+				}
+				s.logLeaseNote(id, note, "worker: project lease standby project=%s %s")
+			} else {
+				s.logLeaseNote(id, fmt.Sprintf("error=%v", err), "worker: project lease acquire failed project=%s %s")
+			}
+			continue
+		}
+		s.setOwnedProject(rec)
+		s.clearLeaseFreeSince(id)
+		newlyAcquired = append(newlyAcquired, id)
+		changed = true
+		s.logf("worker: project lease acquired project=%s worker_id=%s instance_id=%s epoch=%d expires_at=%s",
+			id, rec.WorkerID, rec.InstanceID, rec.Epoch, time.UnixMilli(rec.ExpiresAt).UTC().Format(time.RFC3339))
+	}
+	// Release projects removed from this worker's configuration.
+	s.leaseMu.Lock()
+	removed := make([]string, 0)
+	for id := range s.ownedProjects {
+		if !desired[id] {
+			removed = append(removed, id)
+		}
+	}
+	s.leaseMu.Unlock()
+	sort.Strings(removed)
+	for _, id := range removed {
+		s.dropOwnedProject(id)
+		if err := s.leaseStore.ReleaseProjectLease(id, s.cfg.WorkerID, s.leaseInstanceID); err != nil && !errors.Is(err, state.ErrProjectLeaseLost) {
+			s.logf("worker: project lease release failed project=%s: %v", id, err)
+		}
+		changed = true
+		s.logf("worker: project lease released project=%s worker_id=%s", id, s.cfg.WorkerID)
+	}
+	if changed {
+		if err := s.syncSubscriptions(); err != nil {
+			s.logf("worker: reconcile subscriptions after project lease change failed: %v", err)
+		}
+	}
+	for _, id := range newlyAcquired {
+		s.recoverPendingForProject(id)
+	}
+}
+
+func (s *Supervisor) releaseProjectLeases() {
+	if !s.projectLeaseEnabled() {
+		return
+	}
+	s.leaseSyncMu.Lock()
+	defer s.leaseSyncMu.Unlock()
+	s.leaseMu.Lock()
+	ids := make([]string, 0, len(s.ownedProjects))
+	for id := range s.ownedProjects {
+		ids = append(ids, id)
+	}
+	s.leaseMu.Unlock()
+	sort.Strings(ids)
+	for _, id := range ids {
+		if err := s.leaseStore.ReleaseProjectLease(id, s.cfg.WorkerID, s.leaseInstanceID); err != nil && !errors.Is(err, state.ErrProjectLeaseLost) {
+			s.logf("worker: project lease release failed project=%s: %v", id, err)
+		}
+		s.dropOwnedProject(id)
+	}
+}
+
+func (s *Supervisor) recoverPendingForProject(projectID string) {
+	if s.sched == nil {
+		return
+	}
+	pending, err := s.store.PendingAll()
+	if err != nil {
+		s.logf("worker: load pending events project=%s failed: %v", projectID, err)
+		return
+	}
+	count := 0
+	for _, pb := range pending {
+		if pb.Event.Project != projectID {
+			continue
+		}
+		s.sched.Submit(pb.Event)
+		count++
+	}
+	if count > 0 {
+		s.logf("worker: recovering %d pending event(s) project=%s", count, projectID)
+	}
+}
+
+func (s *Supervisor) recoverPendingOwned() {
+	if s.sched == nil {
+		return
+	}
+	pending, err := s.store.PendingAll()
+	if err != nil {
+		s.logf("worker: load pending events failed: %v", err)
+		return
+	}
+	count := 0
+	for _, pb := range pending {
+		if s.projectLeaseEnabled() && !s.projectOwned(pb.Event.Project) {
+			continue
+		}
+		s.sched.Submit(pb.Event)
+		count++
+	}
+	if count > 0 {
+		s.logf("worker: recovering %d pending event(s) from state", count)
+	}
+}
 
 // SetProjectGuardStore overrides where shared project-level guardrails are
 // enforced. Registered workers use the control-plane database-backed RPC store
@@ -290,6 +661,11 @@ func validateWorkerProject(p *ProjectConfig, workspaceRoot string, opencode Open
 		return fmt.Errorf("project %q: %w", p.ID, err)
 	}
 	p.Workflow = workflow
+	primaryWorker, standbyWorkers, err := settings.NormalizeProjectRouting(p.PrimaryWorker, p.StandbyWorkers)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", p.ID, err)
+	}
+	p.PrimaryWorker, p.StandbyWorkers = primaryWorker, standbyWorkers
 	if !event.ValidProject(p.ID) {
 		return fmt.Errorf("invalid project id %q", p.ID)
 	}
@@ -338,10 +714,10 @@ func (s *Supervisor) prepareWorkspaces(ctx context.Context, projects map[string]
 }
 
 // syncSubscriptions aligns durable JetStream pull subscriptions with the
-// current project set. It is a no-op before Run has initialized the event
-// stream. Each project/domain binds the same deterministic durable consumer,
-// so multiple workers compete for deliveries while JetStream retains
-// unacknowledged messages for redelivery.
+// current active project set. It is a no-op before Run has initialized the
+// event stream. With project leases enabled, only projects owned by this
+// worker bind/pull the deterministic durable consumer; standby workers keep
+// an empty subscription set so events and reconcile stay on the active owner.
 func (s *Supervisor) syncSubscriptions() error {
 	s.subMu.Lock()
 	defer s.subMu.Unlock()
@@ -351,11 +727,14 @@ func (s *Supervisor) syncSubscriptions() error {
 	desired := make(map[string]*ProjectConfig)
 	s.mu.RLock()
 	for id, p := range s.projects {
+		if s.projectLeaseEnabled() && !s.projectOwned(id) {
+			continue
+		}
 		desired[id] = p
 	}
 	s.mu.RUnlock()
 
-	// Remove subscriptions for projects that are gone.
+	// Remove subscriptions for projects that are gone or no longer owned.
 	for key, jsSub := range s.subs {
 		projectID, _, _ := strings.Cut(key, "/")
 		if _, ok := desired[projectID]; !ok {
@@ -449,8 +828,9 @@ func (s *Supervisor) projectIDs() []string {
 func (s *Supervisor) Run(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	defer s.releaseProjectLeases()
 
-	s.sched = scheduler.NewScheduler(runCtx, s.handle, s.logf, s.cfg.Retry.MaxAttempts, s.cfg.retryBackoff)
+	s.sched = scheduler.NewScheduler(runCtx, s.handleTracked, s.logf, s.cfg.Retry.MaxAttempts, s.cfg.retryBackoff)
 
 	nc := s.nc
 	if nc == nil {
@@ -495,11 +875,21 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	s.subs = make(map[string]*jsSubscription)
 	s.subStarted = true
 	s.subMu.Unlock()
+	if s.projectLeaseEnabled() {
+		s.syncProjectLeases(runCtx)
+	}
 	if err := s.syncSubscriptions(); err != nil {
 		return err
 	}
 
 	var wg sync.WaitGroup
+	if s.projectLeaseEnabled() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.projectLeaseLoop(runCtx)
+		}()
+	}
 	if s.cfg.RelayURL != "" {
 		wg.Add(1)
 		go func() {
@@ -521,23 +911,16 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		}()
 	}
 
-	pending, err := s.store.PendingAll()
-	if err != nil {
-		return fmt.Errorf("load pending events: %w", err)
-	}
-	if len(pending) > 0 {
-		s.logf("worker: recovering %d pending event(s) from state", len(pending))
-		for _, pb := range pending {
-			s.sched.Submit(pb.Event)
-		}
+	if !s.projectLeaseEnabled() {
+		s.recoverPendingOwned()
 	}
 	stateDesc := "jetstream(kv)"
 	if s.cfg.StateStoreKind() == "file" {
 		stateDesc = s.cfg.StateFile
 	}
-	s.logf("worker: READY worker_id=%s state=%s event_stream=%s opencode=%s projects=%d relay=%s",
+	s.logf("worker: READY worker_id=%s state=%s event_stream=%s opencode=%s projects=%d active_projects=%d relay=%s",
 		s.cfg.WorkerID, stateDesc, eventstream.StreamName(s.cfg.KVPrefix), s.cfg.OpenCode.URL,
-		len(s.projectIDs()), s.cfg.RelayURL)
+		len(s.projectIDs()), len(s.activeProjectIDs()), s.cfg.RelayURL)
 
 	<-runCtx.Done()
 	s.logf("worker: shutting down; unprocessed work stays pending for recovery")
@@ -780,6 +1163,87 @@ func (s *Supervisor) fetchResource(ctx context.Context, gc *gitea.Client, b even
 	return res, nil
 }
 
+// handleTracked wraps handle to keep a small in-memory view of current/last
+// worker processing failures for heartbeat reporting and console diagnostics.
+func (s *Supervisor) handleTracked(ctx context.Context, b event.Event) error {
+	err := s.handle(ctx, b)
+	if err != nil {
+		s.recordRecentError(b, err)
+	} else {
+		s.clearRecentError(b)
+	}
+	return err
+}
+
+func recentErrorID(b event.Event) string {
+	if strings.TrimSpace(b.Delivery) != "" {
+		return b.Delivery
+	}
+	return b.Key()
+}
+
+func (s *Supervisor) recordRecentError(b event.Event, err error) {
+	if err == nil {
+		return
+	}
+	msg := strings.TrimSpace(err.Error())
+	if runes := []rune(msg); len(runes) > 500 {
+		msg = string(runes[:500])
+	}
+	entry := state.WorkerError{
+		Key: b.Key(), Delivery: b.Delivery, Kind: b.Kind, Action: b.Action,
+		Error: msg, At: s.now().UTC().Format(time.RFC3339),
+	}
+	id := recentErrorID(b)
+	s.errMu.Lock()
+	defer s.errMu.Unlock()
+	if s.recentErrors == nil {
+		s.recentErrors = make(map[string]state.WorkerError)
+	}
+	if _, exists := s.recentErrors[id]; !exists {
+		s.errorOrder = append(s.errorOrder, id)
+	}
+	s.recentErrors[id] = entry
+	for len(s.errorOrder) > maxRecentWorkerErrors {
+		oldest := s.errorOrder[0]
+		s.errorOrder = s.errorOrder[1:]
+		delete(s.recentErrors, oldest)
+	}
+}
+
+func (s *Supervisor) clearRecentError(b event.Event) {
+	id := recentErrorID(b)
+	s.errMu.Lock()
+	defer s.errMu.Unlock()
+	if _, ok := s.recentErrors[id]; !ok {
+		return
+	}
+	delete(s.recentErrors, id)
+	kept := s.errorOrder[:0]
+	for _, existing := range s.errorOrder {
+		if existing != id {
+			kept = append(kept, existing)
+		}
+	}
+	s.errorOrder = kept
+}
+
+func (s *Supervisor) snapshotRecentErrors() []state.WorkerError {
+	s.errMu.Lock()
+	defer s.errMu.Unlock()
+	if len(s.errorOrder) == 0 {
+		return nil
+	}
+	out := make([]state.WorkerError, 0, len(s.errorOrder))
+	// Newest first for console display.
+	for i := len(s.errorOrder) - 1; i >= 0; i-- {
+		if entry, ok := s.recentErrors[s.errorOrder[i]]; ok {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
 func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	if err := b.Validate(); err != nil {
 		s.logf("worker: dropping invalid event delivery=%s: %v", b.Delivery, err)
@@ -802,6 +1266,9 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	if project == nil || gc == nil {
 		s.logf("worker: dropping event for unconfigured project=%q delivery=%s", b.Project, b.Delivery)
 		return s.finish(b, recID)
+	}
+	if !s.projectOwned(project.ID) {
+		return fmt.Errorf("project %q is not owned by worker %s", project.ID, s.cfg.WorkerID)
 	}
 	if b.Repo != "" && !strings.EqualFold(b.Repo, project.Repo) {
 		s.logf("worker: dropping event repository=%q (project %q is bound to %q) delivery=%s",
@@ -876,7 +1343,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 
 	if allowed, reason := s.guard.admit(b.Project, b.Key(), b.Delivery, s.now()); !allowed {
 		s.logf("worker: guardrails blocked key=%s delivery=%s project=%s reason=%s", b.Key(), b.Delivery, b.Project, reason)
-		return s.finish(b, recID)
+		return fmt.Errorf("project guardrails blocked: %s", reason)
 	}
 	if pg := s.projectGuardStore(); pg != nil {
 		if policy, enabled, err := projectGuardPolicy(project.Guardrails); err != nil {
@@ -889,7 +1356,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			}
 			if !allowed {
 				s.logf("worker: project guardrails blocked key=%s delivery=%s project=%s reason=%s", b.Key(), b.Delivery, b.Project, reason)
-				return s.finish(b, recID)
+				return fmt.Errorf("project guardrails blocked: %s", reason)
 			}
 			defer func() {
 				if err := pg.ReleaseProjectGuard(b.Project, slot); err != nil {
@@ -984,6 +1451,14 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	policy := sessionPolicyFingerprint(agent, modelRaw, wsDir, perms)
 	sessionID := rec.SessionID
 	fresh := !hasSession
+	if sessionID != "" && !s.sessionOwnerMatches(rec) {
+		s.logf("worker: session owner changed key=%s session=%s old_worker=%s old_instance=%s new_worker=%s new_instance=%s; recreating session",
+			b.Key(), sessionID, rec.SessionWorkerID, rec.SessionInstanceID, s.cfg.WorkerID, s.sessionOwnerInstance)
+		sessionID = ""
+		rec.SessionID = ""
+		rec.SessionPolicy = ""
+		fresh = true
+	}
 	if sessionID != "" && rec.SessionPolicy != policy {
 		s.logf("worker: session policy changed key=%s session=%s; recreating session", b.Key(), sessionID)
 		sessionID = ""
@@ -1017,6 +1492,8 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			now := s.now().UTC().Format(time.RFC3339)
 			rec.SessionID = sessionID
 			rec.SessionPolicy = policy
+			rec.SessionWorkerID = strings.TrimSpace(s.cfg.WorkerID)
+			rec.SessionInstanceID = s.sessionOwnerInstance
 			rec.Title = title
 			rec.CreatedAt = now
 			rec.UpdatedAt = now
@@ -1142,6 +1619,8 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	now := s.now().UTC().Format(time.RFC3339)
 	rec.SessionID = sessionID
 	rec.SessionPolicy = policy
+	rec.SessionWorkerID = strings.TrimSpace(s.cfg.WorkerID)
+	rec.SessionInstanceID = s.sessionOwnerInstance
 	if rec.Title == "" {
 		rec.Title = title
 	}
@@ -1189,6 +1668,25 @@ func excerpt(s string, limit int) string {
 func (s *Supervisor) sessionPermissions(project *ProjectConfig, wsDir string) []opencode.PermissionRule {
 	profile, explicit := effectiveToolPolicy(project.ToolProfile, project.Permissions, s.cfg.OpenCode.ToolProfile, s.cfg.OpenCode.Permissions)
 	return buildSessionPermissions(profile, explicit, wsDir)
+}
+
+// sessionOwnerMatches reports whether the recorded session belongs to this
+// worker's local OpenCode server identity. Legacy records without owner
+// metadata are allowed to reuse and backfill ownership after success; records
+// with an owner from another worker/instance are recreated instead of silently
+// pointing at a session that does not exist on this machine.
+func (s *Supervisor) sessionOwnerMatches(rec state.ResourceState) bool {
+	if strings.TrimSpace(rec.SessionWorkerID) == "" && strings.TrimSpace(rec.SessionInstanceID) == "" {
+		return true
+	}
+	currentWorker := strings.TrimSpace(s.cfg.WorkerID)
+	if strings.TrimSpace(rec.SessionWorkerID) != "" && strings.TrimSpace(rec.SessionWorkerID) != currentWorker {
+		return false
+	}
+	if strings.TrimSpace(rec.SessionInstanceID) != "" && strings.TrimSpace(rec.SessionInstanceID) != s.sessionOwnerInstance {
+		return false
+	}
+	return true
 }
 
 // sessionPolicyFingerprint hashes the session-affecting policy so a change to
@@ -1324,6 +1822,9 @@ func (s *Supervisor) reconcileOnce(ctx context.Context) {
 		}
 		project, gc := s.project(parts[1])
 		if project == nil || gc == nil {
+			continue
+		}
+		if !s.projectOwned(project.ID) {
 			continue
 		}
 		if strings.TrimSpace(rec.SessionID) == "" && !workflowEnabled(project) {

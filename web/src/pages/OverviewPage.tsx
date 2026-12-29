@@ -1,10 +1,11 @@
-import { CheckCircleOutlined, DeleteOutlined, StopOutlined } from "@ant-design/icons";
+import { CheckCircleOutlined, DeleteOutlined, StopOutlined, UnorderedListOutlined, WarningOutlined } from "@ant-design/icons";
 import {
   App,
   Button,
   Card,
   Col,
   Descriptions,
+  Drawer,
   Row,
   Space,
   Statistic,
@@ -13,7 +14,9 @@ import {
   Typography,
 } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router";
 
 import { AsyncView } from "../components/AsyncView";
 import { AutoRefresh } from "../components/AutoRefresh";
@@ -28,10 +31,12 @@ export function OverviewPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const me = useMe();
   const role = me.data?.user?.role ?? "viewer";
   const canAdmin = role === "owner" || role === "admin";
   const canOperator = canAdmin || role === "operator";
+  const [errorWorker, setErrorWorker] = useState<Worker | null>(null);
   const overview = useOverview();
   const workers = useQuery({
     queryKey: ["workers"],
@@ -77,6 +82,10 @@ export function OverviewPage() {
       onOk: () => setManualOffline.mutateAsync({ id: worker.workerId, disabled }),
     });
   };
+
+  const detailWorkerErrors = errorWorker
+    ? workers.data?.workers.find((w) => w.workerId === errorWorker.workerId) ?? errorWorker
+    : null;
 
   return (
     <div>
@@ -154,7 +163,7 @@ export function OverviewPage() {
                     size="small"
                     pagination={false}
                     dataSource={data.workers}
-                    scroll={{ x: 1180 }}
+                    scroll={{ x: 1120 }}
                     columns={[
                       {
                         title: t("overview.workerId"),
@@ -200,32 +209,29 @@ export function OverviewPage() {
                       {
                         title: t("overview.status"),
                         dataIndex: "online",
-                        render: (_: unknown, w) =>
-                          w.disabled ? (
-                            <Tag color="default">{t("overview.manuallyOffline")}</Tag>
-                          ) : (
-                            <Tag color={w.online ? "success" : "default"}>
-                              {w.online ? t("overview.online") : t("overview.offline")}
-                            </Tag>
-                          ),
-                      },
-                      {
-                        title: t("overview.processingStatus"),
                         render: (_: unknown, w) => {
-                          if (!w.online) return "-";
-                          const processing = w.summary?.processing;
-                          if (processing === undefined) {
-                            return <Tag>{t("overview.processingUnknown")}</Tag>;
-                          }
-                          if (processing > 0) {
-                            const keys = w.summary?.processingKeys ?? [];
-                            return (
-                              <Tag color="processing" title={keys.join(", ")}>
-                                {t("overview.processingCount", { count: Number(processing) })}
-                              </Tag>
-                            );
-                          }
-                          return <Tag color="success">{t("overview.idle")}</Tag>;
+                          const errorCount = w.summary?.recentErrors?.length ?? 0;
+                          return (
+                            <Space size={4} wrap>
+                              {w.disabled ? (
+                                <Tag color="default">{t("overview.manuallyOffline")}</Tag>
+                              ) : (
+                                <Tag color={w.online ? "success" : "default"}>
+                                  {w.online ? t("overview.online") : t("overview.offline")}
+                                </Tag>
+                              )}
+                              {errorCount > 0 ? (
+                                <Button
+                                  size="small"
+                                  danger
+                                  icon={<WarningOutlined />}
+                                  onClick={() => setErrorWorker(w)}
+                                >
+                                  {t("overview.errorCount", { count: errorCount })}
+                                </Button>
+                              ) : null}
+                            </Space>
+                          );
                         },
                       },
                       {
@@ -237,6 +243,20 @@ export function OverviewPage() {
                         title: t("common.actions"),
                         render: (_: unknown, w) => (
                           <Space size={[4, 4]} wrap>
+                            <Button
+                              size="small"
+                              icon={<UnorderedListOutlined />}
+                              onClick={() => {
+                                const wsProjects = data.settings?.[w.workerId]?.projects ?? [];
+                                const projects = wsProjects.length > 0 ? wsProjects : w.projects ?? [];
+                                const params = new URLSearchParams();
+                                params.set("worker", w.workerId);
+                                if (projects.length > 0) params.set("projects", projects.join(","));
+                                navigate(`/deliveries?${params.toString()}`);
+                              }}
+                            >
+                              {t("overview.viewDeliveries")}
+                            </Button>
                             {w.registered ? (
                               w.disabled ? (
                                 <Button
@@ -285,6 +305,47 @@ export function OverviewPage() {
           </>
         )}
       </AsyncView>
+
+      <Drawer
+        open={errorWorker !== null}
+        onClose={() => setErrorWorker(null)}
+        title={t("overview.workerErrorsTitle", { id: detailWorkerErrors?.workerId ?? "" })}
+        width="min(640px, 100vw)"
+      >
+        {detailWorkerErrors?.summary?.recentErrors?.length ? (
+          <Space direction="vertical" size={12} style={{ width: "100%" }}>
+            {detailWorkerErrors.summary.recentErrors.map((err) => (
+              <Card
+                key={`${err.delivery}:${err.at}`}
+                size="small"
+                title={
+                  <Space size={8} wrap>
+                    <Typography.Text className="mono">{err.key || "-"}</Typography.Text>
+                    {err.kind || err.action ? (
+                      <Tag>{[err.kind, err.action].filter(Boolean).join("/")}</Tag>
+                    ) : null}
+                  </Space>
+                }
+                extra={
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {formatDateTime(err.at)}
+                  </Typography.Text>
+                }
+              >
+                <Typography.Paragraph style={{ marginBottom: 8, color: "rgba(0,0,0,.55)", fontSize: 12 }}>
+                  {t("overview.errorDelivery")}: <span className="mono">{err.delivery || "-"}</span>
+                </Typography.Paragraph>
+                <Typography.Paragraph style={{ marginBottom: 0, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                  {err.error || "-"}
+                </Typography.Paragraph>
+              </Card>
+            ))}
+          </Space>
+        ) : (
+          <Typography.Text type="secondary">{t("overview.noRecentErrors")}</Typography.Text>
+        )}
+      </Drawer>
+
       <Typography.Paragraph type="secondary" style={{ marginTop: 16, fontSize: 12 }}>
         {t("app.subtitle")}
       </Typography.Paragraph>

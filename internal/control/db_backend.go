@@ -281,6 +281,17 @@ func (b *DBBackend) GetAgentByTokenHash(tokenHash string) (state.AgentRecord, bo
 
 func (b *DBBackend) AddEvent(ev state.HookEvent) error               { return b.kv.AddEvent(ev) }
 func (b *DBBackend) ListEvents(limit int) ([]state.HookEvent, error) { return b.kv.ListEvents(limit) }
+
+// IsProcessed delegates processed-delivery checks to the KV backend when
+// available (the hot worker state remains in JetStream KV).
+func (b *DBBackend) IsProcessed(delivery string) (bool, error) {
+	if checker, ok := b.kv.(interface {
+		IsProcessed(string) (bool, error)
+	}); ok {
+		return checker.IsProcessed(delivery)
+	}
+	return false, nil
+}
 func (b *DBBackend) ListWorkers(now time.Time) ([]state.WorkerStatus, error) {
 	return b.kv.ListWorkers(now)
 }
@@ -289,6 +300,22 @@ func (b *DBBackend) ListReplies(limit int) ([]state.ReplyRecord, error) {
 	return b.kv.ListReplies(limit)
 }
 func (b *DBBackend) Resources() (map[string]state.ResourceState, error) { return b.kv.Resources() }
+
+// ListProjectLeases delegates the hot project-lease records to KV.
+func (b *DBBackend) ListProjectLeases() ([]state.ProjectLeaseRecord, error) {
+	if lister, ok := b.kv.(ProjectLeaseLister); ok {
+		return lister.ListProjectLeases()
+	}
+	return nil, nil
+}
+
+// ForceReleaseProjectLease delegates manual lease release to KV.
+func (b *DBBackend) ForceReleaseProjectLease(projectID string) error {
+	if admin, ok := b.kv.(ProjectLeaseAdminBackend); ok {
+		return admin.ForceReleaseProjectLease(projectID)
+	}
+	return nil
+}
 func (b *DBBackend) PendingByKey() (map[string][]state.PendingEvent, error) {
 	return b.kv.PendingByKey()
 }

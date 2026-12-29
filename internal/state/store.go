@@ -30,6 +30,12 @@ type ResourceState struct {
 	// tool permissions the current session was created with. When the desired
 	// policy changes the worker recreates the session.
 	SessionPolicy string `json:"session_policy,omitempty"`
+	// SessionWorkerID and SessionInstanceID identify the worker/OpenCode
+	// server instance that owns the current session. A different active
+	// worker must not reuse a session mapped to another machine; it recreates
+	// one from Gitea authoritative context.
+	SessionWorkerID   string `json:"session_worker_id,omitempty"`
+	SessionInstanceID string `json:"session_instance_id,omitempty"`
 	// Branch / PullRequestURL record the last published change for this
 	// resource when publish.enabled is turned on.
 	Branch         string `json:"branch,omitempty"`

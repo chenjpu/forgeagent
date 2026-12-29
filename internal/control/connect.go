@@ -191,6 +191,8 @@ func protoProjectView(p settings.Project) *v1.Project {
 		},
 		Triggers:         protoTriggersFromSettings(p.Triggers),
 		Workflow:         protoWorkflowFromSettings(p.Workflow),
+		PrimaryWorker:    p.PrimaryWorker,
+		StandbyWorkers:   append([]string(nil), p.StandbyWorkers...),
 		TokenSet:         p.Token != "",
 		BotTokenSet:      p.BotToken != "",
 		WebhookSecretSet: p.WebhookSecret != "",
@@ -226,8 +228,10 @@ func settingsProjectFromProto(in *v1.Project) settings.Project {
 			BaseBranch:   in.GetPublish().GetBaseBranch(),
 			BranchPrefix: in.GetPublish().GetBranchPrefix(),
 		},
-		Triggers: settingsTriggersFromProto(in.GetTriggers()),
-		Workflow: settingsWorkflowFromProto(in.GetWorkflow()),
+		Triggers:       settingsTriggersFromProto(in.GetTriggers()),
+		Workflow:       settingsWorkflowFromProto(in.GetWorkflow()),
+		PrimaryWorker:  in.GetPrimaryWorker(),
+		StandbyWorkers: append([]string(nil), in.GetStandbyWorkers()...),
 	}
 	for _, r := range in.GetPermissions() {
 		out.Permissions = append(out.Permissions, settings.PermissionRule{Action: r.GetAction(), Resource: r.GetResource(), Effect: r.GetEffect()})
@@ -248,6 +252,9 @@ func protoHookEvent(ev state.HookEvent) *v1.HookEvent {
 		Time: ev.Time, Project: ev.Project, Delivery: ev.Delivery, Event: ev.Event,
 		Status: ev.Status, Reason: ev.Reason, Subject: ev.Subject, Actor: ev.Actor,
 		Kind: ev.Kind, Action: ev.Action, Domain: ev.Domain, Number: int32(ev.Number),
+		WorkerState: ev.WorkerState, WorkerError: ev.WorkerError,
+		WorkerErrorAt: ev.WorkerErrorAt, WorkerErrorSource: ev.WorkerErrorSource,
+		ProcessingState: ev.ProcessingState, Url: ev.URL,
 	}
 }
 
@@ -297,6 +304,11 @@ func protoWorkerSummary(sum *state.WorkerSummary) *v1.WorkerSummary {
 			Key: p.Key, Count: int32(p.Count), Deliveries: append([]string(nil), p.Deliveries...),
 		})
 	}
+	for _, e := range sum.RecentErrors {
+		out.RecentErrors = append(out.RecentErrors, &v1.WorkerError{
+			Key: e.Key, Delivery: e.Delivery, Kind: e.Kind, Action: e.Action, Error: e.Error, At: e.At,
+		})
+	}
 	return out
 }
 
@@ -304,9 +316,18 @@ func protoWorker(w state.WorkerStatus) *v1.Worker {
 	return &v1.Worker{
 		WorkerId: w.WorkerID, Hostname: w.Hostname, Version: w.Version,
 		Projects: append([]string(nil), w.Projects...), StartedAt: w.StartedAt,
+		ActiveProjects:  append([]string(nil), w.ActiveProjects...),
 		IntervalSeconds: int32(w.IntervalSeconds), Ts: w.TS, Online: w.Online,
 		LastSeen: w.LastSeen, RemoteAddr: w.RemoteAddr, StaleAfterSeconds: int32(w.StaleAfterSecs),
 		Summary: protoWorkerSummary(w.Summary),
+	}
+}
+
+func protoProjectLease(v projectLeaseView) *v1.ProjectLease {
+	return &v1.ProjectLease{
+		ProjectId: v.ProjectID, WorkerId: v.WorkerID, InstanceId: v.InstanceID,
+		Hostname: v.Hostname, Epoch: v.Epoch, ExpiresAtMs: v.ExpiresAtMs,
+		ExpiresAt: v.ExpiresAt, Active: v.Active,
 	}
 }
 
@@ -661,6 +682,10 @@ func (h *connectService) ListEvents(ctx context.Context, req *v1.ListEventsReque
 		h.s.logf("control: list events failed: %v", err)
 		return nil, connectErr(connect.CodeUnavailable, "failed to list events")
 	}
+	events = h.s.attachWorkerStates(events)
+	events = h.s.attachEventErrors(events)
+	events = h.s.attachProcessingStates(events)
+	events = h.s.attachEventURLs(events)
 	resp := &v1.ListEventsResponse{}
 	for _, ev := range events {
 		resp.Events = append(resp.Events, protoHookEvent(ev))
@@ -718,6 +743,9 @@ func (h *connectService) ReplayEvent(ctx context.Context, req *v1.ReplayEventReq
 		return nil, connectErr(connect.CodeInvalidArgument, "project is not configured")
 	}
 	p := doc.Projects[idx]
+	if strings.TrimSpace(url) == "" {
+		url = resourceURL(p, domain, number)
+	}
 	now := s.now()
 	delivery := fmt.Sprintf("replay-%d-%d", now.UnixNano(), s.replay.Add(1))
 	b := event.Event{
@@ -879,6 +907,9 @@ func (h *connectService) ReplayDLQ(ctx context.Context, req *v1.ReplayDLQRequest
 		Kind: kind, Action: action, Actor: stored.Actor, URL: stored.URL,
 		TS: now.Format(time.RFC3339), Replay: true,
 	}
+	if strings.TrimSpace(nb.URL) == "" {
+		nb.URL = resourceURL(p, domain, number)
+	}
 	if err := nb.Validate(); err != nil {
 		return nil, connectErr(connect.CodeInvalidArgument, "invalid dead-letter event: "+err.Error())
 	}
@@ -922,6 +953,9 @@ func (h *connectService) ListWorkers(ctx context.Context, _ *v1.ListWorkersReque
 			pw.Name = agent.Name
 		}
 		resp.Workers = append(resp.Workers, pw)
+	}
+	for _, lease := range h.s.projectLeaseViews() {
+		resp.ProjectLeases = append(resp.ProjectLeases, protoProjectLease(lease))
 	}
 	doc, _, err := h.s.loadDoc()
 	if err != nil {
@@ -1023,6 +1057,7 @@ func (h *connectService) GetState(ctx context.Context, _ *v1.GetStateRequest) (*
 			Title: rec.Title, Deliveries: int32(rec.Deliveries), LastCommentId: rec.LastCommentID,
 			CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt,
 			Branch: rec.Branch, PullRequestUrl: rec.PullRequestURL,
+			SessionWorkerId: rec.SessionWorkerID, SessionInstanceId: rec.SessionInstanceID,
 		})
 	}
 	for i := 1; i < len(resp.Resources); i++ {

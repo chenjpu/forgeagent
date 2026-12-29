@@ -728,6 +728,42 @@ type workerRESTView struct {
 	Name       string `json:"name,omitempty"`
 }
 
+type projectLeaseView struct {
+	ProjectID   string `json:"project_id"`
+	WorkerID    string `json:"worker_id"`
+	InstanceID  string `json:"instance_id"`
+	Hostname    string `json:"hostname,omitempty"`
+	Epoch       uint64 `json:"epoch"`
+	ExpiresAtMs int64  `json:"expires_at_ms"`
+	ExpiresAt   string `json:"expires_at"`
+	Active      bool   `json:"active"`
+}
+
+// projectLeaseViews returns the current project-level active-worker leases
+// (sticky Phase 0) for observability in /api/workers and ListWorkers.
+func (s *Server) projectLeaseViews() []projectLeaseView {
+	lister, ok := s.backend.(ProjectLeaseLister)
+	if !ok {
+		return nil
+	}
+	records, err := lister.ListProjectLeases()
+	if err != nil {
+		s.logf("control: list project leases failed: %v", err)
+		return nil
+	}
+	now := s.now().UnixMilli()
+	out := make([]projectLeaseView, 0, len(records))
+	for _, rec := range records {
+		out = append(out, projectLeaseView{
+			ProjectID: rec.ProjectID, WorkerID: rec.WorkerID, InstanceID: rec.InstanceID,
+			Hostname: rec.Hostname, Epoch: rec.Epoch, ExpiresAtMs: rec.ExpiresAt,
+			ExpiresAt: time.UnixMilli(rec.ExpiresAt).UTC().Format(time.RFC3339),
+			Active:    rec.ExpiresAt > now,
+		})
+	}
+	return out
+}
+
 func (s *Server) handleWorkers(w http.ResponseWriter, _ *http.Request) {
 	workers, agents, err := s.listWorkersWithAgents()
 	if err != nil {
@@ -745,7 +781,259 @@ func (s *Server) handleWorkers(w http.ResponseWriter, _ *http.Request) {
 		}
 		views = append(views, view)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"workers": views})
+	resp := map[string]any{"workers": views}
+	if _, ok := s.backend.(ProjectLeaseLister); ok {
+		resp["project_leases"] = s.projectLeaseViews()
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// projectWorkerStates computes the current routing state per configured
+// project for delivery diagnostics: a project with no matching worker is
+// "unassigned", one whose workers are assigned but offline is "offline", and
+// one with at least one online worker is "online".
+func (s *Server) projectWorkerStates() map[string]string {
+	states := map[string]string{}
+	doc, _, err := s.loadDoc()
+	if err != nil {
+		s.logf("control: compute project worker states: load config failed: %v", err)
+		return states
+	}
+	workers, agents, err := s.listWorkersWithAgents()
+	if err != nil {
+		s.logf("control: compute project worker states: list workers failed: %v", err)
+		return states
+	}
+	for _, p := range doc.Projects {
+		states[p.ID] = "unassigned"
+	}
+	assigned := map[string]bool{}
+	for _, ws := range doc.Workers {
+		if len(ws.Projects) == 0 {
+			for _, p := range doc.Projects {
+				assigned[p.ID] = true
+			}
+			continue
+		}
+		for _, pid := range ws.Projects {
+			assigned[pid] = true
+		}
+	}
+	for _, w := range workers {
+		for _, pid := range w.Projects {
+			assigned[pid] = true
+		}
+	}
+	for pid := range assigned {
+		if _, ok := states[pid]; ok {
+			states[pid] = "offline"
+		}
+	}
+	for _, w := range workers {
+		if !w.Online {
+			continue
+		}
+		if agent, ok := agents[w.WorkerID]; ok && agent.Disabled {
+			continue
+		}
+		for _, pid := range w.Projects {
+			if _, ok := states[pid]; ok {
+				states[pid] = "online"
+			}
+		}
+	}
+	return states
+}
+
+// attachWorkerStates annotates accepted events with their current project
+// routing state without persisting the derived field.
+func (s *Server) attachWorkerStates(events []state.HookEvent) []state.HookEvent {
+	states := s.projectWorkerStates()
+	out := make([]state.HookEvent, len(events))
+	for i, ev := range events {
+		ev.WorkerState = ""
+		if ev.Status == "accepted" {
+			if st, ok := states[ev.Project]; ok {
+				ev.WorkerState = st
+			} else {
+				ev.WorkerState = "unassigned"
+			}
+		}
+		out[i] = ev
+	}
+	return out
+}
+
+type eventErrorInfo struct {
+	Error  string
+	At     string
+	Source string
+}
+
+// attachProcessingStates derives a per-delivery processing state for accepted
+// events from worker pending/processing keys, processed markers, errors and
+// project worker routing state. The derived field is not persisted.
+func (s *Server) attachProcessingStates(events []state.HookEvent) []state.HookEvent {
+	// Per-resource serialization means one worker processes at most one
+	// delivery for a resource key at a time. The oldest pending delivery for
+	// an actively processed key is the one currently running; any newer
+	// pending deliveries for the same key are queued behind it.
+	pendingByKey := map[string][]string{}
+	if byKey, err := s.backend.PendingByKey(); err == nil {
+		for rawKey, list := range byKey {
+			key := strings.ReplaceAll(rawKey, ".", "/")
+			sorted := append([]state.PendingEvent(nil), list...)
+			sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Seq < sorted[j].Seq })
+			deliveries := make([]string, 0, len(sorted))
+			for _, pending := range sorted {
+				if pending.Event.Delivery != "" {
+					deliveries = append(deliveries, pending.Event.Delivery)
+				}
+			}
+			pendingByKey[key] = deliveries
+		}
+	}
+	processingKeys := map[string]bool{}
+	if workers, agents, err := s.listWorkersWithAgents(); err == nil {
+		for _, w := range workers {
+			if !w.Online {
+				continue
+			}
+			if agent, ok := agents[w.WorkerID]; ok && agent.Disabled {
+				continue
+			}
+			if w.Summary == nil {
+				continue
+			}
+			for _, key := range w.Summary.ProcessingKeys {
+				processingKeys[key] = true
+			}
+		}
+	}
+	type processedChecker interface {
+		IsProcessed(delivery string) (bool, error)
+	}
+	checker, hasChecker := s.backend.(processedChecker)
+	out := make([]state.HookEvent, len(events))
+	for i, ev := range events {
+		ev.ProcessingState = ""
+		if ev.Status != "accepted" {
+			out[i] = ev
+			continue
+		}
+		key := fmt.Sprintf("%s/%s/%s/%d", "gitea", ev.Project, ev.Domain, ev.Number)
+		processed := false
+		if hasChecker && ev.Delivery != "" {
+			// Processed markers are keyed by project + ":" + delivery (the
+			// worker records recID = project:delivery).
+			if ok, err := checker.IsProcessed(ev.Project + ":" + ev.Delivery); err == nil && ok {
+				processed = true
+			}
+		}
+		activeDelivery := ""
+		if processingKeys[key] && len(pendingByKey[key]) > 0 {
+			activeDelivery = pendingByKey[key][0]
+		}
+		switch {
+		case ev.WorkerError != "":
+			ev.ProcessingState = "error"
+		case processed:
+			ev.ProcessingState = "success"
+		case ev.WorkerState == "unassigned":
+			ev.ProcessingState = "unassigned"
+		case ev.WorkerState == "offline":
+			ev.ProcessingState = "offline"
+		case activeDelivery != "" && ev.Delivery == activeDelivery:
+			ev.ProcessingState = "processing"
+		default:
+			ev.ProcessingState = "queued"
+		}
+		out[i] = ev
+	}
+	return out
+}
+
+// attachEventErrors joins delivery events with terminal DLQ errors and live
+// recent worker errors so the delivery list/detail can show why processing
+// failed. The joined fields are derived on read and never modify the stored
+// event audit record.
+func (s *Server) attachEventErrors(events []state.HookEvent) []state.HookEvent {
+	byDelivery := map[string]eventErrorInfo{}
+	if b, ok := s.dlqBackend(); ok {
+		if records, err := b.ListDLQ(500); err == nil {
+			for _, rec := range records {
+				if strings.TrimSpace(rec.Delivery) == "" || strings.TrimSpace(rec.Error) == "" {
+					continue
+				}
+				byDelivery[rec.Delivery] = eventErrorInfo{
+					Error: rec.Error, At: rec.FailedAt, Source: "dlq",
+				}
+			}
+		}
+	}
+	if workers, _, err := s.listWorkersWithAgents(); err == nil {
+		for _, w := range workers {
+			if w.Summary == nil {
+				continue
+			}
+			for _, re := range w.Summary.RecentErrors {
+				if strings.TrimSpace(re.Delivery) == "" || strings.TrimSpace(re.Error) == "" {
+					continue
+				}
+				if _, exists := byDelivery[re.Delivery]; exists {
+					continue
+				}
+				byDelivery[re.Delivery] = eventErrorInfo{
+					Error: re.Error, At: re.At, Source: "worker",
+				}
+			}
+		}
+	}
+	out := make([]state.HookEvent, len(events))
+	for i, ev := range events {
+		ev.WorkerError, ev.WorkerErrorAt, ev.WorkerErrorSource = "", "", ""
+		if info, ok := byDelivery[ev.Delivery]; ok {
+			ev.WorkerError, ev.WorkerErrorAt, ev.WorkerErrorSource = info.Error, info.At, info.Source
+		}
+		out[i] = ev
+	}
+	return out
+}
+
+// resourceURL builds the Gitea web URL for an issue or pull request in a
+// configured project. It is used to backfill older audit events and replayed
+// events that were created without an explicit URL.
+func resourceURL(p settings.Project, domain string, number int) string {
+	base := strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
+	repo := strings.TrimSpace(p.Repo)
+	if base == "" || repo == "" || number <= 0 {
+		return ""
+	}
+	if domain == event.DomainPR {
+		return fmt.Sprintf("%s/%s/pulls/%d", base, repo, number)
+	}
+	return fmt.Sprintf("%s/%s/issues/%d", base, repo, number)
+}
+
+// attachEventURLs fills the resource URL for audit events recorded before the
+// URL was persisted. Existing URLs are kept unchanged.
+func (s *Server) attachEventURLs(events []state.HookEvent) []state.HookEvent {
+	projects := map[string]settings.Project{}
+	if doc, ok, err := s.loadDoc(); err == nil && ok {
+		for _, p := range doc.Projects {
+			projects[p.ID] = p
+		}
+	}
+	out := make([]state.HookEvent, len(events))
+	for i, ev := range events {
+		if strings.TrimSpace(ev.URL) == "" && ev.Number > 0 {
+			if p, ok := projects[ev.Project]; ok {
+				ev.URL = resourceURL(p, ev.Domain, ev.Number)
+			}
+		}
+		out[i] = ev
+	}
+	return out
 }
 
 func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
@@ -763,16 +1051,18 @@ func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
 }
 
 type resourceView struct {
-	Key           string `json:"key"`
-	Project       string `json:"project"`
-	Domain        string `json:"domain"`
-	Number        int    `json:"number"`
-	SessionID     string `json:"session_id"`
-	Title         string `json:"title,omitempty"`
-	Deliveries    int    `json:"deliveries"`
-	LastCommentID int64  `json:"last_comment_id"`
-	CreatedAt     string `json:"created_at,omitempty"`
-	UpdatedAt     string `json:"updated_at,omitempty"`
+	Key               string `json:"key"`
+	Project           string `json:"project"`
+	Domain            string `json:"domain"`
+	Number            int    `json:"number"`
+	SessionID         string `json:"session_id"`
+	SessionWorkerID   string `json:"session_worker_id,omitempty"`
+	SessionInstanceID string `json:"session_instance_id,omitempty"`
+	Title             string `json:"title,omitempty"`
+	Deliveries        int    `json:"deliveries"`
+	LastCommentID     int64  `json:"last_comment_id"`
+	CreatedAt         string `json:"created_at,omitempty"`
+	UpdatedAt         string `json:"updated_at,omitempty"`
 }
 
 type pendingView struct {
@@ -811,6 +1101,7 @@ func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
 	for key, rec := range resources {
 		rv := resourceView{
 			Key: key, SessionID: rec.SessionID, Title: rec.Title,
+			SessionWorkerID: rec.SessionWorkerID, SessionInstanceID: rec.SessionInstanceID,
 			Deliveries: rec.Deliveries, LastCommentID: rec.LastCommentID,
 			CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt,
 		}
@@ -871,6 +1162,10 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "failed to list events")
 		return
 	}
+	events = s.attachWorkerStates(events)
+	events = s.attachEventErrors(events)
+	events = s.attachProcessingStates(events)
+	events = s.attachEventURLs(events)
 	if events == nil {
 		events = []state.HookEvent{}
 	}
@@ -955,6 +1250,9 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := doc.Projects[idx]
+	if strings.TrimSpace(req.URL) == "" {
+		req.URL = resourceURL(p, req.Domain, req.Number)
+	}
 	now := s.now()
 	delivery := fmt.Sprintf("replay-%d-%d", now.UnixNano(), s.replay.Add(1))
 	b := event.Event{
@@ -987,14 +1285,14 @@ func (s *Server) publishReplay(ctx context.Context, b event.Event, raw []byte, a
 		_ = s.backend.AddEvent(state.HookEvent{
 			Time: now.Format(time.RFC3339Nano), Project: b.Project, Delivery: b.Delivery,
 			Event: auditEvent, Status: "error", Reason: "failed to publish replay",
-			Subject: subject, Kind: b.Kind, Action: b.Action, Domain: b.Domain, Number: b.Number,
+			Subject: subject, Kind: b.Kind, Action: b.Action, Domain: b.Domain, Number: b.Number, URL: b.URL,
 		})
 		return subject, err
 	}
 	_ = s.backend.AddEvent(state.HookEvent{
 		Time: now.Format(time.RFC3339Nano), Project: b.Project, Delivery: b.Delivery,
 		Event: auditEvent, Status: "accepted", Reason: auditReason,
-		Subject: subject, Actor: b.Actor, Kind: b.Kind, Action: b.Action, Domain: b.Domain, Number: b.Number,
+		Subject: subject, Actor: b.Actor, Kind: b.Kind, Action: b.Action, Domain: b.Domain, Number: b.Number, URL: b.URL,
 	})
 	s.audit(ctx, "replay."+auditEvent, "project:"+b.Project, fmt.Sprintf("domain=%s number=%d delivery=%s", b.Domain, b.Number, b.Delivery))
 	s.logf("control: replay published project=%s subject=%s delivery=%s", b.Project, subject, b.Delivery)
@@ -1159,6 +1457,9 @@ func (s *Server) handleReplayDLQ(w http.ResponseWriter, r *http.Request) {
 		Project: p.ID, Repo: p.Repo, Domain: domain, Number: number,
 		Kind: kind, Action: action, Actor: stored.Actor, URL: stored.URL,
 		TS: now.Format(time.RFC3339), Replay: true,
+	}
+	if strings.TrimSpace(nb.URL) == "" {
+		nb.URL = resourceURL(p, domain, number)
 	}
 	if err := nb.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid dead-letter event: "+err.Error())

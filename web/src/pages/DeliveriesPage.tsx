@@ -1,8 +1,9 @@
 import { EyeOutlined, PlayCircleOutlined, SearchOutlined } from "@ant-design/icons";
-import { App, Button, Card, Descriptions, Drawer, Input, Select, Space, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Descriptions, Drawer, Input, Select, Space, Table, Tag, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate } from "react-router";
 
 import { AsyncView } from "../components/AsyncView";
 import { AutoRefresh } from "../components/AutoRefresh";
@@ -20,16 +21,27 @@ function statusColor(status: string): string {
   return "error";
 }
 
+function processingStateColor(state: string): string {
+  if (state === "success") return "success";
+  if (state === "processing") return "processing";
+  if (state === "queued") return "default";
+  if (state === "offline") return "warning";
+  return "error";
+}
+
 export function DeliveriesPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
+  const location = useLocation();
+  const navigate = useNavigate();
   const me = useMe();
   const role = me.data?.user?.role ?? "viewer";
   const canOperator = role === "owner" || role === "admin" || role === "operator";
   const [query, setQuery] = useState("");
   const [projectFilter, setProjectFilter] = useState<string | undefined>();
-  const [statusFilter, setStatusFilter] = useState<string | undefined>();
+  const [statusFilter, setStatusFilter] = useState<string | undefined>("accepted");
+  const [processingStateFilter, setProcessingStateFilter] = useState<string | undefined>();
   const [detail, setDetail] = useState<HookEvent | null>(null);
   const events = useQuery({
     queryKey: ["events"],
@@ -45,6 +57,7 @@ export function DeliveriesPage() {
         kind: ev.kind || "comment",
         action: ev.action || "created",
         actor: ev.actor,
+        url: ev.url,
         delivery: ev.delivery,
       }),
     onSuccess: async (res) => {
@@ -55,21 +68,63 @@ export function DeliveriesPage() {
     onError: (err) => message.error(t(errorMessageKey(err))),
   });
 
+  const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  const scopedWorker = searchParams.get("worker") ?? "";
+  const scopedProjects = useMemo(
+    () =>
+      (searchParams.get("projects") ?? "")
+        .split(",")
+        .map((value) => value.trim())
+        .filter(Boolean),
+    [searchParams],
+  );
   const rows = events.data?.events ?? [];
+  const scopedRows = useMemo(
+    () => (scopedProjects.length ? rows.filter((ev) => scopedProjects.includes(ev.project)) : rows),
+    [rows, scopedProjects],
+  );
   const projectOptions = useMemo(
-    () => uniqueSorted(rows.map((ev) => ev.project)).map((value) => ({ value, label: value })),
-    [rows],
+    () => uniqueSorted(scopedRows.map((ev) => ev.project)).map((value) => ({ value, label: value })),
+    [scopedRows],
   );
   const statusOptions = useMemo(
-    () => uniqueSorted(rows.map((ev) => ev.status)).map((value) => ({ value, label: value })),
-    [rows],
+    () => uniqueSorted(scopedRows.map((ev) => ev.status)).map((value) => ({ value, label: value })),
+    [scopedRows],
+  );
+  const processingStateLabel = (state: string) => {
+    switch (state) {
+      case "processing":
+        return t("deliveries.stateProcessing");
+      case "success":
+        return t("deliveries.stateSuccess");
+      case "error":
+        return t("deliveries.stateError");
+      case "queued":
+        return t("deliveries.stateQueued");
+      case "offline":
+        return t("deliveries.workerOffline");
+      case "unassigned":
+        return t("deliveries.workerUnassigned");
+      default:
+        return state || "-";
+    }
+  };
+  const processingStateOptions = useMemo(
+    () =>
+      uniqueSorted(scopedRows.map((ev) => ev.processingState))
+        .filter(Boolean)
+        .map((value) => ({ value, label: processingStateLabel(value) })),
+    // processingStateLabel depends only on the stable translation function.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [scopedRows, t],
   );
   const filtered = useMemo(
     () =>
-      rows.filter(
+      scopedRows.filter(
         (ev) =>
           (!projectFilter || ev.project === projectFilter) &&
           (!statusFilter || ev.status === statusFilter) &&
+          (!processingStateFilter || ev.processingState === processingStateFilter) &&
           matchesQuery(
             query,
             ev.project,
@@ -82,15 +137,18 @@ export function DeliveriesPage() {
             ev.action,
             ev.status,
             ev.reason,
+            ev.processingState,
+            ev.workerError,
           ),
       ),
-    [projectFilter, query, rows, statusFilter],
+    [processingStateFilter, projectFilter, query, scopedRows, statusFilter],
   );
-  const hasFilters = Boolean(query.trim() || projectFilter || statusFilter);
+  const hasFilters = Boolean(query.trim() || projectFilter || statusFilter || processingStateFilter);
   const clearFilters = () => {
     setQuery("");
     setProjectFilter(undefined);
     setStatusFilter(undefined);
+    setProcessingStateFilter(undefined);
   };
 
   return (
@@ -117,6 +175,22 @@ export function DeliveriesPage() {
         >
           {() => (
             <>
+              {scopedWorker || scopedProjects.length > 0 ? (
+                <Alert
+                  type="info"
+                  showIcon
+                  style={{ marginBottom: 16 }}
+                  message={t("deliveries.workerScope", {
+                    worker: scopedWorker || "-",
+                    projects: scopedProjects.join(", ") || t("deliveries.allProjects"),
+                  })}
+                  action={
+                    <Button size="small" onClick={() => navigate("/deliveries", { replace: true })}>
+                      {t("deliveries.clearWorkerScope")}
+                    </Button>
+                  }
+                />
+              ) : null}
               <Space wrap className="table-toolbar" size={12}>
                 <Input
                   allowClear
@@ -141,6 +215,14 @@ export function DeliveriesPage() {
                   options={statusOptions}
                   style={{ width: 160 }}
                 />
+                <Select
+                  allowClear
+                  placeholder={t("deliveries.allProcessingStates")}
+                  value={processingStateFilter}
+                  onChange={setProcessingStateFilter}
+                  options={processingStateOptions}
+                  style={{ width: 170 }}
+                />
                 <Button onClick={clearFilters} disabled={!hasFilters}>
                   {t("common.clearFilters")}
                 </Button>
@@ -158,7 +240,7 @@ export function DeliveriesPage() {
                 }}
                 locale={{ emptyText: hasFilters ? t("deliveries.emptyFiltered") : t("common.empty") }}
                 dataSource={filtered}
-                scroll={{ x: 1180 }}
+                scroll={{ x: 1450 }}
                 columns={[
                   { title: t("deliveries.time"), dataIndex: "time", width: 190, render: (v) => formatDateTime(v) },
                   { title: t("deliveries.project"), dataIndex: "project", width: 110 },
@@ -174,9 +256,28 @@ export function DeliveriesPage() {
                     render: (v: string) => <Tag color={statusColor(v)}>{v}</Tag>,
                   },
                   {
+                    title: t("deliveries.processingState"),
+                    dataIndex: "processingState",
+                    width: 140,
+                    render: (v: string) => {
+                      if (!v) return "-";
+                      return <Tag color={processingStateColor(v)}>{processingStateLabel(v)}</Tag>;
+                    },
+                  },
+                  {
                     title: t("deliveries.resource"),
-                    render: (_: unknown, ev) =>
-                      ev.domain && ev.number ? `${ev.domain} #${ev.number}` : "-",
+                    width: 140,
+                    render: (_: unknown, ev) => {
+                      const label = ev.domain && ev.number ? `${ev.domain} #${ev.number}` : "";
+                      if (ev.url && label) {
+                        return (
+                          <a href={ev.url} target="_blank" rel="noreferrer" title={ev.url}>
+                            {label}
+                          </a>
+                        );
+                      }
+                      return label || "-";
+                    },
                   },
                   { title: t("deliveries.actor"), dataIndex: "actor", render: (v) => v || "-" },
                   { title: t("deliveries.reason"), dataIndex: "reason", render: (v) => v || "-" },
@@ -233,11 +334,45 @@ export function DeliveriesPage() {
             <Descriptions.Item label={t("deliveries.project")}>{detail.project || "-"}</Descriptions.Item>
             <Descriptions.Item label={t("deliveries.event")}>{detail.event || "-"}</Descriptions.Item>
             <Descriptions.Item label={t("deliveries.resource")}>
-              {detail.domain && detail.number ? `${detail.domain} #${detail.number}` : "-"}
+              {detail.domain && detail.number ? (
+                detail.url ? (
+                  <a href={detail.url} target="_blank" rel="noreferrer" title={detail.url}>
+                    {detail.domain} #{detail.number}
+                  </a>
+                ) : (
+                  `${detail.domain} #${detail.number}`
+                )
+              ) : (
+                "-"
+              )}
             </Descriptions.Item>
             <Descriptions.Item label={t("deliveries.status")}>
               <Tag color={statusColor(detail.status)}>{detail.status || "-"}</Tag>
             </Descriptions.Item>
+            {detail.processingState ? (
+              <Descriptions.Item label={t("deliveries.processingState")}>
+                <Tag color={processingStateColor(detail.processingState)}>
+                  {processingStateLabel(detail.processingState)}
+                </Tag>
+              </Descriptions.Item>
+            ) : null}
+            {detail.workerError ? (
+              <Descriptions.Item label={t("deliveries.workerError")}>
+                <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{detail.workerError}</div>
+                {detail.workerErrorSource ? (
+                  <Tag color={detail.workerErrorSource === "dlq" ? "error" : "warning"} style={{ marginTop: 8 }}>
+                    {detail.workerErrorSource === "dlq"
+                      ? t("deliveries.errorSourceDlq")
+                      : t("deliveries.errorSourceWorker")}
+                  </Tag>
+                ) : null}
+              </Descriptions.Item>
+            ) : null}
+            {detail.workerErrorAt ? (
+              <Descriptions.Item label={t("deliveries.workerErrorAt")}>
+                {formatDateTime(detail.workerErrorAt)}
+              </Descriptions.Item>
+            ) : null}
             <Descriptions.Item label={t("deliveries.reason")}>{detail.reason || "-"}</Descriptions.Item>
             <Descriptions.Item label={t("deliveries.delivery")}>
               <Typography.Text className="mono" copyable>
