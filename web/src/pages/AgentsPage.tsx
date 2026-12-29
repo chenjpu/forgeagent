@@ -127,7 +127,6 @@ export function AgentsPage() {
     if (a.versionStatus === "unsupported" || (a.version && !a.compatible)) {
       return t("agents.versionDetailIncompatible", {
         version: a.version || "-",
-        min: a.minWorkerVersion || agentRows[0]?.minWorkerVersion || "-",
       });
     }
     return t("agents.versionDetailUnknown");
@@ -420,7 +419,6 @@ export function AgentsPage() {
           style={{ marginBottom: 16 }}
           message={t("agents.versionWarningTitle", {
             server: agentRows[0]?.serverVersion || "-",
-            min: agentRows[0]?.minWorkerVersion || "-",
           })}
           description={[
             incompatAgents.length > 0

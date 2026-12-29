@@ -99,7 +99,6 @@ export function OverviewPage() {
     if (w.versionStatus === "unsupported" || !w.compatible) {
       return t("overview.versionDetailIncompatible", {
         version: w.version || "-",
-        min: w.minWorkerVersion || overview.data?.minWorkerVersion || "-",
       });
     }
     return t("overview.versionDetailUnknown");
@@ -132,7 +131,6 @@ export function OverviewPage() {
                 style={{ marginBottom: 16 }}
                 message={t("overview.versionWarningTitle", {
                   server: o.version || "-",
-                  min: o.minWorkerVersion || "-",
                 })}
                 description={[
                   incompatWorkers.length > 0
@@ -176,7 +174,6 @@ export function OverviewPage() {
                 <Descriptions.Item label={t("overview.lastReconcileChecked")}>{o.lastReconcileChecked}</Descriptions.Item>
                 <Descriptions.Item label={t("overview.lastReconcileSubmitted")}>{o.lastReconcileSubmitted}</Descriptions.Item>
                 <Descriptions.Item label={t("overview.version")}>{o.version || "-"}</Descriptions.Item>
-                <Descriptions.Item label={t("overview.minWorkerVersion")}>{o.minWorkerVersion || "-"}</Descriptions.Item>
               </Descriptions>
             </Card>
 
