@@ -231,9 +231,6 @@ export function ProjectsPage() {
           return {
             value: w.workerId,
             label: `${w.workerId}${w.name ? ` · ${w.name}` : ""}${w.hostname ? ` · ${w.hostname}` : ""} · ${status}${versionSuffix}`,
-            // Primary/standby can only be assigned to available workers
-            // (online, not manually disabled, compatible, not observe-only).
-            disabled: !w.available,
           };
         }),
     [t, workerRows],
