@@ -81,11 +81,18 @@ export function DeliveriesPage() {
     [searchParams],
   );
   const rows = events.data?.events ?? [];
-  const scopedRows = useMemo(
+  const scopedAllRows = useMemo(
     () =>
       rows.filter((ev) => {
         if (scopedProjects.length && !scopedProjects.includes(ev.project)) return false;
         if (scopedWorker && ev.workerId !== scopedWorker) return false;
+        return true;
+      }),
+    [rows, scopedProjects, scopedWorker],
+  );
+  const scopedRows = useMemo(
+    () =>
+      scopedAllRows.filter((ev) => {
         // The active tab only shows in-flight deliveries; terminal records
         // move to the persistent History tab.
         if (ev.status !== "accepted") return false;
@@ -93,8 +100,49 @@ export function DeliveriesPage() {
         if (ev.workerErrorSource === "dlq") return false;
         return true;
       }),
-    [rows, scopedProjects, scopedWorker],
+    [scopedAllRows],
   );
+  const receiptRows = useMemo(
+    () => scopedAllRows.filter((ev) => ev.status !== "accepted"),
+    [scopedAllRows],
+  );
+  const receiptStatusLabel = (status: string) => {
+    switch (status) {
+      case "ignored":
+        return t("deliveries.statusIgnored");
+      case "duplicate":
+        return t("deliveries.statusDuplicate");
+      case "rejected":
+        return t("deliveries.receiptStatusRejected");
+      case "invalid":
+        return t("deliveries.receiptStatusInvalid");
+      case "error":
+        return t("deliveries.receiptStatusError");
+      default:
+        return status || "-";
+    }
+  };
+  const receiptReasonLabel = (reason: string) => {
+    const r = (reason || "").toLowerCase();
+    if (!r) return "-";
+    if (r.includes("bot account")) return t("deliveries.reasonBotAccount");
+    if (r.includes("project paused")) return t("deliveries.reasonProjectPaused");
+    if (r.includes("already accepted")) return t("deliveries.reasonDuplicate");
+    if (r.includes("invalid signature")) return t("deliveries.reasonInvalidSignature");
+    if (r.includes("repository mismatch")) return t("deliveries.reasonRepositoryMismatch");
+    if (r.includes("unsupported event type")) return t("deliveries.reasonUnsupportedEvent");
+    if (r.includes("unsupported comment action")) return t("deliveries.reasonUnsupportedAction");
+    if (r.includes("unsupported review action")) return t("deliveries.reasonUnsupportedAction");
+    if (r.includes("unsupported review comment action")) return t("deliveries.reasonUnsupportedAction");
+    if (r.includes("unsupported label action")) return t("deliveries.reasonUnsupportedAction");
+    if (r.includes("unsupported assign action")) return t("deliveries.reasonUnsupportedAction");
+    if (r.includes("unsupported issue action")) return t("deliveries.reasonUnsupportedAction");
+    if (r.includes("unsupported pull_request action")) return t("deliveries.reasonUnsupportedAction");
+    if (r.includes("missing x-gitea-delivery")) return t("deliveries.reasonMissingDelivery");
+    if (r.includes("invalid webhook payload")) return t("deliveries.reasonInvalidPayload");
+    if (r.includes("failed to publish")) return t("deliveries.reasonPublishFailed");
+    return reason;
+  };
   const projectOptions = useMemo(
     () => uniqueSorted(scopedRows.map((ev) => ev.project)).map((value) => ({ value, label: value })),
     [scopedRows],
@@ -333,6 +381,81 @@ export function DeliveriesPage() {
                 ]}
               />
             </>
+                  )}
+                </AsyncView>
+              ),
+            },
+            {
+              key: "receipts",
+              label: `${t("deliveries.receiptsTab")}（${receiptRows.length}）`,
+              children: (
+                <AsyncView
+                  query={events}
+                  isEmpty={() => receiptRows.length === 0}
+                  emptyTitle={t("deliveries.receiptsEmpty")}
+                  onRetry={() => void events.refetch()}
+                  retrying={events.isFetching}
+                >
+                  {() => (
+                    <>
+                      <Alert
+                        type="info"
+                        showIcon
+                        style={{ marginBottom: 16 }}
+                        message={t("deliveries.receiptsSubtitle")}
+                      />
+                      <Table<HookEvent>
+                        rowKey={(ev) => `${ev.delivery}:${ev.time}`}
+                        size="small"
+                        pagination={{
+                          pageSize: 50,
+                          showSizeChanger: true,
+                          showTotal: (total) => t("common.totalItems", { total }),
+                        }}
+                        locale={{ emptyText: t("deliveries.receiptsEmpty") }}
+                        dataSource={receiptRows}
+                        scroll={{ x: 900 }}
+                        columns={[
+                          {
+                            title: t("deliveries.time"),
+                            dataIndex: "time",
+                            width: 190,
+                            render: (v: string) => formatDateTime(v),
+                          },
+                          { title: t("deliveries.project"), dataIndex: "project", width: 110 },
+                          {
+                            title: t("deliveries.delivery"),
+                            dataIndex: "delivery",
+                            render: (v: string) => <span className="mono">{v || "-"}</span>,
+                          },
+                          {
+                            title: t("deliveries.event"),
+                            dataIndex: "event",
+                            width: 150,
+                            render: (v: string) => v || "-",
+                          },
+                          {
+                            title: t("deliveries.status"),
+                            dataIndex: "status",
+                            width: 100,
+                            render: (v: string) => (
+                              <Tag color={statusColor(v)}>{receiptStatusLabel(v)}</Tag>
+                            ),
+                          },
+                          {
+                            title: t("deliveries.reason"),
+                            dataIndex: "reason",
+                            render: (v: string) => receiptReasonLabel(v),
+                          },
+                          {
+                            title: t("deliveries.actor"),
+                            dataIndex: "actor",
+                            width: 120,
+                            render: (v: string) => v || "-",
+                          },
+                        ]}
+                      />
+                    </>
                   )}
                 </AsyncView>
               ),
