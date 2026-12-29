@@ -214,6 +214,7 @@ type DeliveryServiceClient interface {
 	ReplayDelivery(context.Context, *v1.ReplayDeliveryRequest) (*v1.ReplayDeliveryResponse, error)
 	ListIgnoredReceipts(context.Context, *v1.ListIgnoredReceiptsRequest) (*v1.ListIgnoredReceiptsResponse, error)
 	RedeliverIgnoredReceipt(context.Context, *v1.RedeliverIgnoredReceiptRequest) (*v1.RedeliverIgnoredReceiptResponse, error)
+	// Deprecated: do not use.
 	GetGiteaWebhookDelivery(context.Context, *v1.GetGiteaWebhookDeliveryRequest) (*v1.GetGiteaWebhookDeliveryResponse, error)
 }
 
@@ -230,6 +231,7 @@ type DeliveryServiceHandler interface {
 	ReplayDelivery(context.Context, *v1.ReplayDeliveryRequest) (*v1.ReplayDeliveryResponse, error)
 	ListIgnoredReceipts(context.Context, *v1.ListIgnoredReceiptsRequest) (*v1.ListIgnoredReceiptsResponse, error)
 	RedeliverIgnoredReceipt(context.Context, *v1.RedeliverIgnoredReceiptRequest) (*v1.RedeliverIgnoredReceiptResponse, error)
+	// Deprecated: do not use.
 	GetGiteaWebhookDelivery(context.Context, *v1.GetGiteaWebhookDeliveryRequest) (*v1.GetGiteaWebhookDeliveryResponse, error)
 }
 

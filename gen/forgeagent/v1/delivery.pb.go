@@ -2924,14 +2924,14 @@ const file_forgeagent_v1_delivery_proto_rawDesc = "" +
 	"\fEventService\x12Q\n" +
 	"\n" +
 	"ListEvents\x12 .forgeagent.v1.ListEventsRequest\x1a!.forgeagent.v1.ListEventsResponse\x12T\n" +
-	"\vReplayEvent\x12!.forgeagent.v1.ReplayEventRequest\x1a\".forgeagent.v1.ReplayEventResponse2\x87\x05\n" +
+	"\vReplayEvent\x12!.forgeagent.v1.ReplayEventRequest\x1a\".forgeagent.v1.ReplayEventResponse2\x8c\x05\n" +
 	"\x0fDeliveryService\x12]\n" +
 	"\x0eListDeliveries\x12$.forgeagent.v1.ListDeliveriesRequest\x1a%.forgeagent.v1.ListDeliveriesResponse\x12T\n" +
 	"\vGetDelivery\x12!.forgeagent.v1.GetDeliveryRequest\x1a\".forgeagent.v1.GetDeliveryResponse\x12]\n" +
 	"\x0eReplayDelivery\x12$.forgeagent.v1.ReplayDeliveryRequest\x1a%.forgeagent.v1.ReplayDeliveryResponse\x12l\n" +
 	"\x13ListIgnoredReceipts\x12).forgeagent.v1.ListIgnoredReceiptsRequest\x1a*.forgeagent.v1.ListIgnoredReceiptsResponse\x12x\n" +
-	"\x17RedeliverIgnoredReceipt\x12-.forgeagent.v1.RedeliverIgnoredReceiptRequest\x1a..forgeagent.v1.RedeliverIgnoredReceiptResponse\x12x\n" +
-	"\x17GetGiteaWebhookDelivery\x12-.forgeagent.v1.GetGiteaWebhookDeliveryRequest\x1a..forgeagent.v1.GetGiteaWebhookDeliveryResponse2\xbd\x02\n" +
+	"\x17RedeliverIgnoredReceipt\x12-.forgeagent.v1.RedeliverIgnoredReceiptRequest\x1a..forgeagent.v1.RedeliverIgnoredReceiptResponse\x12}\n" +
+	"\x17GetGiteaWebhookDelivery\x12-.forgeagent.v1.GetGiteaWebhookDeliveryRequest\x1a..forgeagent.v1.GetGiteaWebhookDeliveryResponse\"\x03\x88\x02\x012\xbd\x02\n" +
 	"\n" +
 	"DLQService\x12H\n" +
 	"\aListDLQ\x12\x1d.forgeagent.v1.ListDLQRequest\x1a\x1e.forgeagent.v1.ListDLQResponse\x12E\n" +

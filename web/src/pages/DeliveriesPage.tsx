@@ -14,7 +14,6 @@ import { matchesQuery, uniqueSorted } from "../lib/filter";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import { formatDateTime } from "../lib/time";
 import { DeliveryHistoryTab } from "./DeliveryHistoryTab";
-import { GiteaDeliveryModalButton } from "./GiteaDeliveryModalButton";
 import { IgnoredReceiptsPanel } from "./IgnoredReceiptsPanel";
 import type { HookEvent } from "../gen/forgeagent/v1/delivery_pb";
 
@@ -510,11 +509,6 @@ export function DeliveriesPage() {
                   {t("deliveries.openMessageShort")}
                 </Button>
               ) : null}
-              <GiteaDeliveryModalButton
-                project={detail.project}
-                delivery={detail.delivery}
-                canOperator={canOperator}
-              />
               <Button
                 size="small"
                 icon={<PlayCircleOutlined />}

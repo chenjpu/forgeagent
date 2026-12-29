@@ -2,10 +2,10 @@
 id: 43
 title: "调测入口：operator 通过 control 按需读取 Gitea Webhook 投递原文，不落 ForgeAgent 存储"
 area: api
-status: active
+status: superseded
 tags: [webhook, delivery, debug, gitea, operator]
-related: [2, 42]
-changed_by: []
+related: [2, 42, 44]
+changed_by: [44]
 code: [internal/gitea/hook_delivery.go, internal/control/connect_deliveries.go, web/src/pages/GiteaDeliveryModalButton.tsx, web/src/pages/DeliveriesPage.tsx, web/src/pages/DeliveryHistoryTab.tsx]
 tests: [internal/gitea/hook_delivery_test.go, internal/control/delivery_history_test.go]
 ---
@@ -26,3 +26,7 @@ tests: [internal/gitea/hook_delivery_test.go, internal/control/delivery_history_
 - **只跳 Gitea Webhook 列表**：无法定位对应 hook/投递记录，调测意义不足；改为解析 hook ID 并优先直达 hook 页面 + 按 UUID 读取投递原文。
 - **把 Gitea 投递原文持久化进 ForgeAgent 历史/忽略表**：形成第二份 Gitea 历史与敏感内容副本；继续遵守决策 2/42 的元数据边界。
 - **把原始读取接口开放给 viewer**：webhook body 可能包含私有内容与请求头；要求 operator+ 并由控制面代理项目凭据，前端不接触 token。
+
+## Superseded（决策 44）
+
+实际 Gitea 实例未启用/不支持 deliveries 查询 API，详情页入口点击后只能提示打不开内容，属于多余入口。决策 44 移除按钮、Gitea 客户端方法与实现，只保留「打开 Gitea 消息」入口与可复制的 delivery ID；RPC 保留 deprecated 空桩以保持 wire 兼容。

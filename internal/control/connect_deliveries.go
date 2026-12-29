@@ -13,7 +13,6 @@ import (
 	v1 "github.com/chenjpu/forgeagent/gen/forgeagent/v1"
 	"github.com/chenjpu/forgeagent/internal/auth"
 	"github.com/chenjpu/forgeagent/internal/event"
-	"github.com/chenjpu/forgeagent/internal/gitea"
 )
 
 func formatHistoryTime(t *time.Time) string {
@@ -233,121 +232,14 @@ func (h *connectService) ReplayDelivery(ctx context.Context, req *v1.ReplayDeliv
 	}, nil
 }
 
-// GetGiteaWebhookDelivery fetches the original webhook delivery request /
-// response from Gitea by delivery UUID for operator debugging. ForgeAgent
-// never stores the body itself. Older Gitea/Forgejo versions without the
-// deliveries API return available=false with a reason and the hook page URL.
+// GetGiteaWebhookDelivery is kept only as a deprecated wire-compatible RPC.
+// Gitea instances in practice often lack the deliveries API, so the console
+// no longer exposes a delivery-body debug entry (decision 44).
 func (h *connectService) GetGiteaWebhookDelivery(ctx context.Context, req *v1.GetGiteaWebhookDeliveryRequest) (*v1.GetGiteaWebhookDeliveryResponse, error) {
 	if _, err := requireRole(ctx, auth.RoleOperator); err != nil {
 		return nil, err
 	}
-	s := h.s
-	projectID := strings.TrimSpace(req.GetProject())
-	delivery := strings.TrimSpace(req.GetDelivery())
-	if projectID == "" || delivery == "" {
-		return nil, connectErr(connect.CodeInvalidArgument, "project and delivery are required")
-	}
-	p, found, err := s.projectByID(projectID)
-	if err != nil {
-		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
-	}
-	if !found {
-		return nil, connectErr(connect.CodeNotFound, "project not found")
-	}
-	base := strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/") + "/" + strings.TrimSpace(p.Repo)
-	hooksURL := base + "/settings/hooks"
-	resp := &v1.GetGiteaWebhookDeliveryResponse{HookUrl: hooksURL, Reason: "hook_not_found"}
-	gc, _, err := s.projectGiteaClient(p)
-	if err != nil {
-		resp.Reason = "gitea_unavailable"
-		return resp, nil
-	}
-	callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	hooks, err := gc.ListHooks(callCtx)
-	if err != nil {
-		s.logf("control: list Gitea hooks for delivery debug project=%s failed: %v", projectID, err)
-		resp.Reason = "gitea_error"
-		return resp, nil
-	}
-	wantURL := s.defaultWebhookURL(p.ID)
-	var hookID int64
-	for _, hk := range hooks {
-		if hk.URL() == wantURL {
-			hookID = hk.ID
-			break
-		}
-	}
-	if hookID <= 0 {
-		return resp, nil
-	}
-	resp.HookId = hookID
-	resp.HookUrl = fmt.Sprintf("%s/%d", hooksURL, hookID)
-	d, err := gc.GetHookDelivery(callCtx, hookID, delivery)
-	if err != nil {
-		if gitea.IsNotFound(err) {
-			resp.Reason = "delivery_not_found_or_unsupported"
-			return resp, nil
-		}
-		var he *gitea.HTTPError
-		if errors.As(err, &he) && (he.Status == 405 || he.Status == 501) {
-			resp.Reason = "unsupported"
-			return resp, nil
-		}
-		s.logf("control: get Gitea hook delivery project=%s hook=%d delivery=%s failed: %v", projectID, hookID, delivery, err)
-		resp.Reason = "gitea_error"
-		return resp, nil
-	}
-	resp.Available = true
-	resp.Reason = ""
-	out := &v1.GiteaWebhookDelivery{
-		Uuid: d.UUID, EventType: d.EventType, IsDelivered: d.IsDelivered, IsSucceeded: d.IsSucceeded,
-		DeliveredAt: formatHistoryTime(d.DeliveredAt),
-	}
-	if d.Request != nil {
-		out.Request = &v1.GiteaWebhookDeliveryRequest{
-			Url: d.Request.URL, HttpMethod: d.Request.HTTPMethod,
-			Headers: redactDebugHeaders(d.Request.Headers),
-			Body:    truncateDebugText(d.Request.Body, 200000),
-		}
-	}
-	if d.Response != nil {
-		out.Response = &v1.GiteaWebhookDeliveryResponse{
-			Status:  int32(d.Response.Status),
-			Headers: redactDebugHeaders(d.Response.Headers),
-			Body:    truncateDebugText(d.Response.Body, 200000),
-		}
-	}
-	resp.Delivery = out
-	return resp, nil
-}
-
-func redactDebugHeaders(in map[string]string) map[string]string {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make(map[string]string, len(in))
-	for k, v := range in {
-		lower := strings.ToLower(k)
-		if strings.Contains(lower, "authorization") || strings.Contains(lower, "cookie") ||
-			strings.Contains(lower, "token") || strings.Contains(lower, "secret") {
-			out[k] = "***"
-			continue
-		}
-		out[k] = truncateDebugText(v, 4096)
-	}
-	return out
-}
-
-func truncateDebugText(s string, maxRunes int) string {
-	if maxRunes <= 0 {
-		return ""
-	}
-	r := []rune(s)
-	if len(r) <= maxRunes {
-		return s
-	}
-	return string(r[:maxRunes]) + "\n… (truncated)"
+	return nil, connectErr(connect.CodeUnimplemented, "Gitea webhook delivery debug is not supported")
 }
 
 // ListIgnoredReceipts returns replayable relay-ignored webhooks (currently

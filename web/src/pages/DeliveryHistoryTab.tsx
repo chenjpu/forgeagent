@@ -11,7 +11,6 @@ import { errorMessageKey } from "../lib/errors";
 import { matchesQuery, uniqueSorted } from "../lib/filter";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import { formatDateTime } from "../lib/time";
-import { GiteaDeliveryModalButton } from "./GiteaDeliveryModalButton";
 import type { DeliveryAttempt, DeliveryRecord } from "../gen/forgeagent/v1/delivery_pb";
 
 function historyStatusColor(status: string): string {
@@ -352,11 +351,6 @@ export function DeliveryHistoryTab() {
                   {t("deliveries.openMessageShort")}
                 </Button>
               ) : null}
-              <GiteaDeliveryModalButton
-                project={detailRecord.project}
-                delivery={detailRecord.delivery}
-                canOperator={canOperator}
-              />
               <Button
                 size="small"
                 icon={<PlayCircleOutlined />}

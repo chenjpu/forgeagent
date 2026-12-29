@@ -19,7 +19,9 @@ service DeliveryService {
   rpc ReplayDelivery(ReplayDeliveryRequest) returns (ReplayDeliveryResponse);
   rpc ListIgnoredReceipts(ListIgnoredReceiptsRequest) returns (ListIgnoredReceiptsResponse);
   rpc RedeliverIgnoredReceipt(RedeliverIgnoredReceiptRequest) returns (RedeliverIgnoredReceiptResponse);
-  rpc GetGiteaWebhookDelivery(GetGiteaWebhookDeliveryRequest) returns (GetGiteaWebhookDeliveryResponse);
+  rpc GetGiteaWebhookDelivery(GetGiteaWebhookDeliveryRequest) returns (GetGiteaWebhookDeliveryResponse) {
+    option deprecated = true;
+  }
 }
 
 message DeliveryAttempt {
