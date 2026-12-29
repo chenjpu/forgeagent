@@ -18,7 +18,7 @@ tests: [internal/worker/workflow_test.go]
 
 原决策 32 规定 `status/design-approved` 仅人类添加，以避免 AI 自批准；但人类在评论中明确确认设计后仍强制手动点标签会增加摩擦，且 `needs-design-review` 阶段当前会把任意人类评论都当作设计修订轮次，导致确认评论触发无意义模型调用和标签抖动。本决策修订如下：
 
-- **确认意图检测**：在 review 阶段检查本轮新增人类评论；只有当这些评论全部匹配显式确认语义（如 `确认/确定/同意/批准/进入研发/开始实现/LGTM/approved/proceed` 等），且不包含否定（`不确认/未确认/暂不/not approved`）、疑问（`?/?/吗/是否/请确认`）或修改请求（`修改/调整/补充/重新设计/request changes`；`无需修改` 等否定修改除外）时，才判定为设计确认。
+- **确认意图检测**：在 review 阶段检查本轮新增人类评论；采用**严格整句短确认匹配**：去除隐藏 marker/mention/标点后，整条消息必须完全由已知短确认/礼貌 token 组成且至少包含一个强确认 token（如 `确认/确定/同意/批准/进入研发/开始实现/LGTM/approved/proceed`），消息长度 ≤80 runes。引用行（`>`）、代码块/行内代码、引号、问号/疑问、否定（`不确认/未确认/还没/暂不/not approved`）、评审意见/建议/问题、转折（`但/不过/however/but`）、讨论/修改请求（`修改/调整/补充/重新设计/改一下/request changes/revise`）一律拒绝；`没问题/无需修改` 等安全短语先归一化。拿不准时回退 `design_review`/人工标签，绝不自动批准。
 - **确定性批准处理**：不调用 OpenCode 模型，不进入 guardrail 模型回合；worker 执行：
   - 添加 `status/design-approved`，移除 `status/needs-design-review` 与 `status/design-in-progress`；
   - `ResourceState` 记录 `approved_by`、`approved_at`、`approved_round`、`approved_comment_id`、`approved_design_comment_id`（确认绑定当前最新设计轮次与评论）；
