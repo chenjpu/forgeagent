@@ -3,6 +3,7 @@ package gitea
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -210,6 +211,40 @@ func normalizeAction(action, fallback string) string {
 		action = "review_requested"
 	}
 	return action
+}
+
+// MessageURL returns the most precise Gitea web URL for a webhook event. For
+// comment/review events it prefers the payload html_url (which includes the
+// comment anchor) and falls back to the resource URL plus
+// "#issuecomment-<comment id>". Other events return fallbackURL unchanged.
+// Only link metadata is extracted; comment bodies never leave Gitea here.
+func MessageURL(eventType, fallbackURL string, payload []byte) string {
+	fallbackURL = strings.TrimSpace(fallbackURL)
+	eventType = strings.ToLower(strings.TrimSpace(eventType))
+	switch eventType {
+	case "issue_comment", "pull_request_comment", "pull_request_review", "pull_request_review_comment":
+	default:
+		return fallbackURL
+	}
+	var root map[string]any
+	if err := json.Unmarshal(payload, &root); err != nil {
+		return fallbackURL
+	}
+	for _, key := range []string{"comment", "review"} {
+		obj := asMap(root[key])
+		if len(obj) == 0 {
+			continue
+		}
+		if u := strings.TrimSpace(str(obj, "html_url")); u != "" {
+			return u
+		}
+		if key == "comment" {
+			if id := asInt64(obj["id"]); id > 0 && fallbackURL != "" {
+				return fallbackURL + "#issuecomment-" + strconv.FormatInt(id, 10)
+			}
+		}
+	}
+	return fallbackURL
 }
 
 func resourceURL(base string, repoObj, issueObj, prObj map[string]any, repo, domain string, number int) string {
