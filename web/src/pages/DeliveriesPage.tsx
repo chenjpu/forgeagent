@@ -8,7 +8,7 @@ import { useLocation, useNavigate } from "react-router";
 import { AsyncView } from "../components/AsyncView";
 import { AutoRefresh } from "../components/AutoRefresh";
 import { overviewQueryKey, useMe } from "../features/auth/hooks";
-import { eventClient } from "../lib/clients";
+import { eventClient, projectClient } from "../lib/clients";
 import { errorMessageKey } from "../lib/errors";
 import { matchesQuery, uniqueSorted } from "../lib/filter";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
@@ -51,6 +51,28 @@ export function DeliveriesPage() {
     queryFn: () => eventClient.listEvents({ limit: 200 }),
     ...pollQuery(POLL_FAST_MS),
   });
+  const projects = useQuery({
+    queryKey: ["projects"],
+    queryFn: () => projectClient.listProjects({}),
+    staleTime: 60_000,
+  });
+  const projectById = useMemo(
+    () => new Map((projects.data?.projects ?? []).map((p) => [p.id, p])),
+    [projects.data],
+  );
+  const giteaMessageURL = (ev: HookEvent) => {
+    if (ev.url) return ev.url;
+    const project = projectById.get(ev.project);
+    if (!project?.giteaUrl || !project.repo || !ev.number) return "";
+    const base = `${project.giteaUrl.replace(/\/+$/, "")}/${project.repo}`;
+    const path = ev.domain === "pr" ? `/pulls/${ev.number}` : `/issues/${ev.number}`;
+    return `${base}${path}`;
+  };
+  const giteaWebhookURL = (projectId: string) => {
+    const project = projectById.get(projectId);
+    if (!project?.giteaUrl || !project.repo) return "";
+    return `${project.giteaUrl.replace(/\/+$/, "")}/${project.repo}/settings/hooks`;
+  };
   const replay = useMutation({
     mutationFn: (ev: HookEvent) =>
       eventClient.replayEvent({
@@ -479,15 +501,40 @@ export function DeliveriesPage() {
         width="min(560px, 100vw)"
         extra={
           detail ? (
-            <Button
-              size="small"
-              icon={<PlayCircleOutlined />}
-              disabled={!canOperator || !detail.project || !detail.domain || !detail.number}
-              loading={replay.isPending}
-              onClick={() => replay.mutate(detail)}
-            >
-              {t("deliveries.replay")}
-            </Button>
+            <Space size={6} wrap>
+              {giteaMessageURL(detail) ? (
+                <Button
+                  size="small"
+                  icon={<ExportOutlined />}
+                  href={giteaMessageURL(detail)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {t("deliveries.openMessageShort")}
+                </Button>
+              ) : null}
+              {giteaWebhookURL(detail.project) ? (
+                <Button
+                  size="small"
+                  icon={<ExportOutlined />}
+                  href={giteaWebhookURL(detail.project)}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={t("deliveries.openGiteaWebhookHint")}
+                >
+                  {t("deliveries.openGiteaWebhook")}
+                </Button>
+              ) : null}
+              <Button
+                size="small"
+                icon={<PlayCircleOutlined />}
+                disabled={!canOperator || !detail.project || !detail.domain || !detail.number}
+                loading={replay.isPending}
+                onClick={() => replay.mutate(detail)}
+              >
+                {t("deliveries.replay")}
+              </Button>
+            </Space>
           ) : null
         }
       >
@@ -552,6 +599,26 @@ export function DeliveriesPage() {
               </Typography.Text>
             </Descriptions.Item>
             <Descriptions.Item label={t("deliveries.actor")}>{detail.actor || "-"}</Descriptions.Item>
+            <Descriptions.Item label={t("deliveries.giteaEntry")}>
+              <Space size={12} wrap>
+                {giteaMessageURL(detail) ? (
+                  <a href={giteaMessageURL(detail)} target="_blank" rel="noreferrer">
+                    {t("deliveries.openMessageShort")}
+                  </a>
+                ) : null}
+                {giteaWebhookURL(detail.project) ? (
+                  <a
+                    href={giteaWebhookURL(detail.project)}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={t("deliveries.openGiteaWebhookHint")}
+                  >
+                    {t("deliveries.openGiteaWebhook")}
+                  </a>
+                ) : null}
+                {!giteaMessageURL(detail) && !giteaWebhookURL(detail.project) ? "-" : null}
+              </Space>
+            </Descriptions.Item>
           </Descriptions>
         ) : null}
       </Drawer>

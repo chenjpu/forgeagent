@@ -121,6 +121,11 @@ export function DeliveryHistoryTab() {
     const path = rec.domain === "pr" ? `/pulls/${rec.number}` : `/issues/${rec.number}`;
     return `${base}${path}#issuecomment-${commentId.toString()}`;
   };
+  const giteaWebhookURL = (projectId: string) => {
+    const project = projectById.get(projectId);
+    if (!project?.giteaUrl || !project.repo) return "";
+    return `${project.giteaUrl.replace(/\/+$/, "")}/${project.repo}/settings/hooks`;
+  };
 
   const rows = history.data?.deliveries ?? [];
   const available = history.data?.available ?? false;
@@ -338,16 +343,41 @@ export function DeliveryHistoryTab() {
         width="min(760px, 100vw)"
         extra={
           detailRecord ? (
-            <Button
-              size="small"
-              icon={<PlayCircleOutlined />}
-              title={t("deliveries.replayCurrentStateHint")}
-              disabled={!canOperator || detailReplayInProgress}
-              loading={replay.isPending}
-              onClick={() => replay.mutate(detailRecord)}
-            >
-              {t("deliveries.replay")}
-            </Button>
+            <Space size={6} wrap>
+              {detailRecord.url ? (
+                <Button
+                  size="small"
+                  icon={<ExportOutlined />}
+                  href={detailRecord.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {t("deliveries.openMessageShort")}
+                </Button>
+              ) : null}
+              {giteaWebhookURL(detailRecord.project) ? (
+                <Button
+                  size="small"
+                  icon={<ExportOutlined />}
+                  href={giteaWebhookURL(detailRecord.project)}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={t("deliveries.openGiteaWebhookHint")}
+                >
+                  {t("deliveries.openGiteaWebhook")}
+                </Button>
+              ) : null}
+              <Button
+                size="small"
+                icon={<PlayCircleOutlined />}
+                title={t("deliveries.replayCurrentStateHint")}
+                disabled={!canOperator || detailReplayInProgress}
+                loading={replay.isPending}
+                onClick={() => replay.mutate(detailRecord)}
+              >
+                {t("deliveries.replay")}
+              </Button>
+            </Space>
           ) : null
         }
       >
