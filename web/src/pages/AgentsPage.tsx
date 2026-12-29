@@ -12,6 +12,7 @@ import {
 import {
   Alert,
   App,
+  Badge,
   Button,
   Card,
   Checkbox,
@@ -474,7 +475,10 @@ export function AgentsPage() {
                   dataIndex: "workerId",
                   render: (_: string, a) => (
                     <div>
-                      <Typography.Text strong>{a.workerId}</Typography.Text>
+                      <Space size={6}>
+                        <Badge status={a.disabled ? "default" : a.online ? "success" : "default"} />
+                        <Typography.Text strong>{a.workerId}</Typography.Text>
+                      </Space>
                       <div style={{ color: "rgba(0,0,0,.45)" }}>{a.name || "-"}</div>
                     </div>
                   ),
@@ -556,20 +560,26 @@ export function AgentsPage() {
                   render: (_: unknown, a) => {
                     const incompatible =
                       a.versionStatus === "unsupported" || (Boolean(a.version) && !a.compatible);
+                    const statusText = a.disabled
+                      ? t("agents.statusManualOffline")
+                      : a.online
+                        ? t("agents.versionOnline")
+                        : t("agents.versionOffline");
+                    const unavailableReason = a.disabled
+                      ? t("agents.statusManualOffline")
+                      : incompatible
+                        ? t("agents.versionUnsupported")
+                        : t("agents.versionOffline");
                     return (
                       <Space size={4} wrap>
-                        {incompatible ? (
-                          <Tag color="error" title={a.versionWarning}>
-                            {t("agents.versionUnavailable")}
-                          </Tag>
-                        ) : null}
-                        {a.disabled ? (
-                          <Tag color="default">{t("agents.statusOffline")}</Tag>
-                        ) : !incompatible ? (
-                          <Tag color={a.online ? "success" : "default"}>
-                            {a.online ? t("agents.versionOnline") : t("agents.versionOffline")}
-                          </Tag>
-                        ) : null}
+                        <Tag color={a.disabled ? "default" : a.online ? "success" : "default"}>
+                          {statusText}
+                        </Tag>
+                        {a.available ? (
+                          <Tag color="green">{t("agents.dispatchAvailable")}</Tag>
+                        ) : (
+                          <Tag title={unavailableReason}>{t("agents.dispatchUnavailable")}</Tag>
+                        )}
                       </Space>
                     );
                   },

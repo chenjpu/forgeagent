@@ -759,9 +759,8 @@ func (s *Server) applyWorkerCompatibility(w *state.WorkerStatus, disabled bool) 
 	w.ServerVersion = compat.ServerVersion
 	w.MinWorkerVersion = compat.MinWorkerVersion
 	w.Compatible = compat.Compatible
-	if !w.Compatible {
-		w.Online = false
-	}
+	// Online reflects real heartbeat connectivity; version compatibility only
+	// controls routing availability and must not overwrite online state.
 	w.Available = w.Online && !disabled && w.Compatible
 }
 
@@ -1643,13 +1642,17 @@ func (s *Server) handleOverview(w http.ResponseWriter, _ *http.Request) {
 		pendingTotal += len(list)
 	}
 	online := 0
+	available := 0
 	outdated := 0
 	incompatible := 0
 	var lastReconcileAt string
 	var lastChecked, lastSubmitted int
 	for _, wk := range workers {
-		if wk.Available {
+		if wk.Online {
 			online++
+		}
+		if wk.Available {
+			available++
 		}
 		switch wk.VersionStatus {
 		case version.StatusOutdated:
@@ -1676,6 +1679,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, _ *http.Request) {
 		"config_updated_at":        doc.UpdatedAt,
 		"workers_total":            len(workers),
 		"workers_online":           online,
+		"workers_available":        available,
 		"resources":                len(resources),
 		"pending":                  pendingTotal,
 		"dlq":                      dlqTotal,

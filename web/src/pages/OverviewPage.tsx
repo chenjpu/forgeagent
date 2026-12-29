@@ -2,6 +2,7 @@ import { CheckCircleOutlined, DeleteOutlined, StopOutlined, UnorderedListOutline
 import {
   Alert,
   App,
+  Badge,
   Button,
   Card,
   Col,
@@ -151,6 +152,15 @@ export function OverviewPage() {
                 </Card>
               </Col>
               <Col xs={12} sm={12} lg={8} xl={4}>
+                <Card>
+                  <Statistic
+                    title={t("overview.workersAvailable")}
+                    value={o.workersAvailable}
+                    suffix={`/ ${o.workersOnline}`}
+                  />
+                </Card>
+              </Col>
+              <Col xs={12} sm={12} lg={8} xl={4}>
                 <Card><Statistic title={t("overview.resources")} value={o.resources} /></Card>
               </Col>
               <Col xs={12} sm={12} lg={8} xl={4}>
@@ -201,7 +211,10 @@ export function OverviewPage() {
                         dataIndex: "workerId",
                         render: (_: string, w) => (
                           <div>
-                            <Typography.Text strong>{w.workerId}</Typography.Text>
+                            <Space size={6}>
+                              <Badge status={w.disabled ? "default" : w.online ? "success" : "default"} />
+                              <Typography.Text strong>{w.workerId}</Typography.Text>
+                            </Space>
                             {w.name ? (
                               <div style={{ color: "rgba(0,0,0,.45)", fontSize: 12 }}>{w.name}</div>
                             ) : null}
@@ -260,23 +273,19 @@ export function OverviewPage() {
                         render: (_: unknown, w) => {
                           const errorCount = w.summary?.recentErrors?.length ?? 0;
                           const incompatible = w.versionStatus === "unsupported" || !w.compatible;
+                          const unavailable = w.online && !w.disabled && !w.available;
                           return (
                             <Space size={4} wrap>
-                              {incompatible ? (
-                                <Tag color="error" title={w.versionWarning}>
-                                  {t("overview.versionUnsupportedTag")}
-                                </Tag>
-                              ) : null}
                               {w.disabled ? (
                                 <Tag color="default">{t("overview.manuallyOffline")}</Tag>
-                              ) : !incompatible ? (
+                              ) : (
                                 <Tag color={w.online ? "success" : "default"}>
                                   {w.online ? t("overview.online") : t("overview.offline")}
                                 </Tag>
-                              ) : null}
-                              {w.versionStatus === "outdated" ? (
-                                <Tag color="warning" title={w.versionWarning}>
-                                  {t("overview.versionOutdatedTag")}
+                              )}
+                              {unavailable ? (
+                                <Tag color="default" title={w.versionWarning || (incompatible ? t("overview.versionUnsupportedTag") : undefined)}>
+                                  {t("agents.dispatchUnavailable")}
                                 </Tag>
                               ) : null}
                               {errorCount > 0 ? (

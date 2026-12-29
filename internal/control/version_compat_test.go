@@ -138,7 +138,7 @@ func TestControlBootstrapVersionCompatibilityAndSnapshots(t *testing.T) {
 		t.Fatalf("outdated worker view = %+v", w)
 	}
 	if w := byID["worker-bad"]; w == nil || w["versionStatus"] != version.StatusUnsupported ||
-		mapBool(w, "compatible") || mapBool(w, "available") || mapBool(w, "online") {
+		mapBool(w, "compatible") || mapBool(w, "available") || !mapBool(w, "online") {
 		t.Fatalf("incompatible worker view = %+v", w)
 	}
 	if w := byID["worker-1"]; w == nil || w["versionStatus"] != version.StatusUnsupported ||
@@ -146,8 +146,8 @@ func TestControlBootstrapVersionCompatibilityAndSnapshots(t *testing.T) {
 		t.Fatalf("unsupported bootstrap snapshot view = %+v", w)
 	}
 
-	// Overview counts only available workers as online and reports version
-	// issue counts plus the server minimum version.
+	// Overview reports real online and routable/available counts separately,
+	// plus version issue counts and the server minimum version.
 	resp, body = rpcCall(t, ts2.URL, "/forgeagent.v1.SystemService/GetOverview", admin2, map[string]any{})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("overview = %d %s", resp.StatusCode, body)
@@ -156,8 +156,11 @@ func TestControlBootstrapVersionCompatibilityAndSnapshots(t *testing.T) {
 	if err := json.Unmarshal(body, &overview); err != nil {
 		t.Fatal(err)
 	}
-	if overview["workersOnline"] != "1" && overview["workersOnline"] != float64(1) {
-		t.Fatalf("workersOnline = %v, want 1", overview["workersOnline"])
+	if overview["workersOnline"] != float64(2) {
+		t.Fatalf("workersOnline = %v, want 2 (real online)", overview["workersOnline"])
+	}
+	if overview["workersAvailable"] != float64(1) {
+		t.Fatalf("workersAvailable = %v, want 1", overview["workersAvailable"])
 	}
 	if overview["workersOutdated"] != "1" && overview["workersOutdated"] != float64(1) {
 		t.Fatalf("workersOutdated = %v, want 1", overview["workersOutdated"])

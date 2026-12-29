@@ -35,4 +35,5 @@ message GetOverviewResponse {
   string min_worker_version = 13;
   uint32 workers_outdated = 14;
   uint32 workers_incompatible = 15;
+  uint32 workers_available = 16;
 }

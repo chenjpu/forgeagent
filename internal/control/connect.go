@@ -387,13 +387,17 @@ func (h *connectService) GetOverview(ctx context.Context, _ *v1.GetOverviewReque
 		pendingTotal += len(list)
 	}
 	online := 0
+	available := 0
 	outdated := 0
 	incompatible := 0
 	var lastReconcileAt string
 	var lastChecked, lastSubmitted int
 	for _, wk := range workers {
-		if wk.Available {
+		if wk.Online {
 			online++
+		}
+		if wk.Available {
+			available++
 		}
 		switch wk.VersionStatus {
 		case version.StatusOutdated:
@@ -422,6 +426,7 @@ func (h *connectService) GetOverview(ctx context.Context, _ *v1.GetOverviewReque
 		MinWorkerVersion:       h.s.cfg.MinWorkerVersionValue(),
 		WorkersOutdated:        uint32(outdated),
 		WorkersIncompatible:    uint32(incompatible),
+		WorkersAvailable:       uint32(available),
 	}, nil
 }
 

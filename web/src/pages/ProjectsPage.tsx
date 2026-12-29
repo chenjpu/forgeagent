@@ -218,18 +218,19 @@ export function ProjectsPage() {
         .sort((a, b) => a.workerId.localeCompare(b.workerId))
         .map((w) => {
           const incompatible = w.versionStatus === "unsupported" || !w.compatible;
-          const status = incompatible
-            ? t("overview.versionUnsupportedTag")
+          const status = w.disabled
+            ? t("overview.manuallyOffline")
+            : w.online
+              ? t("overview.online")
+              : t("overview.offline");
+          const versionSuffix = incompatible
+            ? ` · ${t("overview.versionUnsupportedTag")}`
             : w.versionStatus === "outdated"
-              ? t("overview.versionOutdatedTag")
-              : w.disabled
-                ? t("overview.manuallyOffline")
-                : w.online
-                  ? t("overview.online")
-                  : t("overview.offline");
+              ? ` · ${t("overview.versionOutdatedTag")}`
+              : "";
           return {
             value: w.workerId,
-            label: `${w.workerId}${w.name ? ` · ${w.name}` : ""}${w.hostname ? ` · ${w.hostname}` : ""} · ${status}`,
+            label: `${w.workerId}${w.name ? ` · ${w.name}` : ""}${w.hostname ? ` · ${w.hostname}` : ""} · ${status}${versionSuffix}`,
             disabled: incompatible,
           };
         }),
@@ -722,20 +723,21 @@ export function ProjectsPage() {
                         ) : (
                           assigned.map((w) => {
                             const incompatible = w.versionStatus === "unsupported" || !w.compatible;
-                            const status = incompatible
-                              ? t("overview.versionUnsupportedTag")
+                            const status = w.disabled
+                              ? t("overview.manuallyOffline")
+                              : w.online
+                                ? t("overview.online")
+                                : t("overview.offline");
+                            const versionSuffix = incompatible
+                              ? ` · ${t("overview.versionUnsupportedTag")}`
                               : w.versionStatus === "outdated"
-                                ? t("overview.versionOutdatedTag")
-                                : w.disabled
-                                  ? t("overview.manuallyOffline")
-                                  : w.online
-                                    ? t("overview.online")
-                                    : t("overview.offline");
+                                ? ` · ${t("overview.versionOutdatedTag")}`
+                                : "";
                             const isPrimary = Boolean(p.primaryWorker && p.primaryWorker === w.workerId);
                             return (
                               <Tooltip
                                 key={w.workerId}
-                                title={`${w.name || w.workerId} · ${status}${isPrimary ? ` · ${t("projects.primaryRole")}` : ""}${w.hostname ? ` · ${w.hostname}` : ""}${w.versionWarning ? ` · ${w.versionWarning}` : ""}`}
+                                title={`${w.name || w.workerId} · ${status}${versionSuffix}${isPrimary ? ` · ${t("projects.primaryRole")}` : ""}${w.hostname ? ` · ${w.hostname}` : ""}${w.versionWarning ? ` · ${w.versionWarning}` : ""}`}
                               >
                                 <Tag color={incompatible ? "error" : w.disabled ? "default" : w.online ? "success" : "warning"}>
                                   {isPrimary ? `${w.workerId} ★` : w.workerId}

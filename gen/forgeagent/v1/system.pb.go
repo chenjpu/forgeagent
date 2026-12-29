@@ -162,6 +162,7 @@ type GetOverviewResponse struct {
 	MinWorkerVersion       string                 `protobuf:"bytes,13,opt,name=min_worker_version,json=minWorkerVersion,proto3" json:"min_worker_version,omitempty"`
 	WorkersOutdated        uint32                 `protobuf:"varint,14,opt,name=workers_outdated,json=workersOutdated,proto3" json:"workers_outdated,omitempty"`
 	WorkersIncompatible    uint32                 `protobuf:"varint,15,opt,name=workers_incompatible,json=workersIncompatible,proto3" json:"workers_incompatible,omitempty"`
+	WorkersAvailable       uint32                 `protobuf:"varint,16,opt,name=workers_available,json=workersAvailable,proto3" json:"workers_available,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -301,6 +302,13 @@ func (x *GetOverviewResponse) GetWorkersIncompatible() uint32 {
 	return 0
 }
 
+func (x *GetOverviewResponse) GetWorkersAvailable() uint32 {
+	if x != nil {
+		return x.WorkersAvailable
+	}
+	return 0
+}
+
 var File_forgeagent_v1_system_proto protoreflect.FileDescriptor
 
 const file_forgeagent_v1_system_proto_rawDesc = "" +
@@ -310,7 +318,7 @@ const file_forgeagent_v1_system_proto_rawDesc = "" +
 	"\x0eHealthResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\"\x14\n" +
-	"\x12GetOverviewRequest\"\xde\x04\n" +
+	"\x12GetOverviewRequest\"\x8b\x05\n" +
 	"\x13GetOverviewResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x1a\n" +
 	"\bprojects\x18\x02 \x01(\rR\bprojects\x12'\n" +
@@ -327,7 +335,8 @@ const file_forgeagent_v1_system_proto_rawDesc = "" +
 	"\x18last_reconcile_submitted\x18\f \x01(\rR\x16lastReconcileSubmitted\x12,\n" +
 	"\x12min_worker_version\x18\r \x01(\tR\x10minWorkerVersion\x12)\n" +
 	"\x10workers_outdated\x18\x0e \x01(\rR\x0fworkersOutdated\x121\n" +
-	"\x14workers_incompatible\x18\x0f \x01(\rR\x13workersIncompatible2\xac\x01\n" +
+	"\x14workers_incompatible\x18\x0f \x01(\rR\x13workersIncompatible\x12+\n" +
+	"\x11workers_available\x18\x10 \x01(\rR\x10workersAvailable2\xac\x01\n" +
 	"\rSystemService\x12E\n" +
 	"\x06Health\x12\x1c.forgeagent.v1.HealthRequest\x1a\x1d.forgeagent.v1.HealthResponse\x12T\n" +
 	"\vGetOverview\x12!.forgeagent.v1.GetOverviewRequest\x1a\".forgeagent.v1.GetOverviewResponseB>Z<github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv1b\x06proto3"
