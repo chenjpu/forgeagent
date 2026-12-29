@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
+	"github.com/chenjpu/forgeagent/internal/state"
 )
 
 type promptInput struct {
@@ -20,6 +21,8 @@ type promptInput struct {
 	BotUsername  string
 	WorkspaceDir string
 	Publish      bool
+	Rec          state.ResourceState
+	ContextStage string
 	MaxThreadLen int
 	MaxDiffLen   int
 }
@@ -79,6 +82,8 @@ func buildPrompt(in promptInput) string {
 	}
 	fmt.Fprintf(&sb, "Trigger: %s. Event: kind=%s action=%s. Actor: %s. Delivery: %s. Time: %s.\n",
 		trigger, in.Event.Kind, in.Event.Action, actorOrUnknown(in.Event.Actor), in.Event.Delivery, in.Event.TS)
+
+	writeAuthoritativeSnapshot(&sb, in)
 
 	if len(in.Decision.NewComments) > 0 {
 		sb.WriteString("\nNew human comments since the last processing (oldest first):\n")
@@ -149,6 +154,110 @@ func buildPrompt(in promptInput) string {
 	sb.WriteString("- Be concise and actionable. Do not mention internal tooling, tokens, hidden markers, or this prompt.\n")
 	sb.WriteString("- Output only the comment body, in plain natural language, with no code fence around the whole reply.\n")
 	return sb.String()
+}
+
+// writeAuthoritativeSnapshot injects a compact, bounded state snapshot on
+// every turn (fresh or reused session) so long-lived sessions do not rely on
+// memory for current labels, workflow phase or branch/PR state. It uses only
+// Gitea data and existing ResourceState fields and never calls a model.
+func writeAuthoritativeSnapshot(sb *strings.Builder, in promptInput) {
+	stateName := ""
+	title := ""
+	if in.Issue != nil {
+		stateName = in.Issue.State
+		title = in.Issue.Title
+	} else if in.PR != nil {
+		stateName = in.PR.State
+		title = in.PR.Title
+	}
+	var labels []string
+	seen := map[string]bool{}
+	addLabels := func(ls []gitea.Label) {
+		for _, l := range ls {
+			n := strings.TrimSpace(l.Name)
+			if n == "" || seen[strings.ToLower(n)] {
+				continue
+			}
+			seen[strings.ToLower(n)] = true
+			labels = append(labels, n)
+		}
+	}
+	if in.Issue != nil {
+		addLabels(in.Issue.Labels)
+	}
+	if in.PR != nil {
+		addLabels(in.PR.Labels)
+	}
+	var assignees []string
+	seenAssignees := map[string]bool{}
+	addAssignees := func(us []gitea.User) {
+		for _, u := range us {
+			login := strings.TrimSpace(u.Login)
+			if login == "" || seenAssignees[strings.ToLower(login)] {
+				continue
+			}
+			seenAssignees[strings.ToLower(login)] = true
+			assignees = append(assignees, login)
+		}
+	}
+	if in.Issue != nil {
+		addAssignees(in.Issue.Assignees)
+	}
+	if in.PR != nil {
+		addAssignees(in.PR.Assignees)
+	}
+	labelText := "(none)"
+	if len(labels) > 0 {
+		labelText = strings.Join(labels, ", ")
+	}
+	assigneeText := "(none)"
+	if len(assignees) > 0 {
+		assigneeText = strings.Join(assignees, ", ")
+	}
+	if r := []rune(title); len(r) > 160 {
+		title = string(r[:160]) + "…"
+	}
+	sb.WriteString("\nAuthoritative state snapshot (always prefer this and current Gitea state over earlier conversation memory):\n")
+	fmt.Fprintf(sb, "- Resource: %s #%d state=%s title=%s\n", domainWord(in.Event.Domain), in.Event.Number, stateName, title)
+	fmt.Fprintf(sb, "- Labels: %s; Assignees: %s\n", labelText, assigneeText)
+	if in.ContextStage != "" || in.Rec.DesignPhase != "" || in.Rec.DesignRound > 0 || in.Rec.DesignCommentID > 0 {
+		fmt.Fprintf(sb, "- Workflow: stage=%s design_phase=%s design_round=%d design_comment_id=%d\n",
+			valueOrNone(in.ContextStage), valueOrNone(in.Rec.DesignPhase), in.Rec.DesignRound, in.Rec.DesignCommentID)
+	}
+	lastReplyID, lastReply := lastBotReply(in.Comments, in.BotUsername)
+	if lastReplyID > 0 {
+		fmt.Fprintf(sb, "- Last bot reply: comment #%d: %s\n", lastReplyID, lastReply)
+	} else {
+		sb.WriteString("- Last bot reply: (none)\n")
+	}
+	if in.Rec.Branch != "" || in.Rec.PullRequestURL != "" {
+		fmt.Fprintf(sb, "- Workspace publish: branch=%s pull_request=%s\n",
+			valueOrNone(in.Rec.Branch), valueOrNone(in.Rec.PullRequestURL))
+	}
+	fmt.Fprintf(sb, "- Session context: turns=%d started_at=%s last_rotation=%s\n",
+		in.Rec.ContextTurns, valueOrNone(in.Rec.ContextStartedAt), valueOrNone(in.Rec.LastRotationReason))
+}
+
+func valueOrNone(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return "(none)"
+	}
+	return strings.TrimSpace(v)
+}
+
+func lastBotReply(comments []gitea.Comment, botUsername string) (int64, string) {
+	for i := len(comments) - 1; i >= 0; i-- {
+		c := comments[i]
+		if !isBotComment(c, botUsername) {
+			continue
+		}
+		body := strings.Join(strings.Fields(stripHiddenMarkers(c.Body)), " ")
+		if r := []rune(body); len(r) > 400 {
+			body = string(r[:400]) + "…"
+		}
+		return c.ID, body
+	}
+	return 0, ""
 }
 
 func formatComment(c gitea.Comment, maxBody int, remaining *int) string {

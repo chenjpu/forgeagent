@@ -425,7 +425,13 @@ func (s *KVStore) ResetSession(key string) error {
 		rec.CreatedAt = ""
 		rec.SessionWorkerID = ""
 		rec.SessionInstanceID = ""
-		rec.UpdatedAt = s.now().Format(time.RFC3339)
+		now := s.now()
+		rec.ContextStartedAt = ""
+		rec.ContextTurns = 0
+		rec.ContextStage = ""
+		rec.ContextRotatedAt = now.Format(time.RFC3339)
+		rec.LastRotationReason = "manual_reset"
+		rec.UpdatedAt = now.Format(time.RFC3339)
 		data, err := json.Marshal(rec)
 		if err != nil {
 			return err

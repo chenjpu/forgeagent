@@ -50,11 +50,17 @@ type Config struct {
 	OpenCode          OpenCodeConfig   `json:"opencode"`
 	Retry             RetryConfig      `json:"retry"`
 	Guardrails        GuardrailsConfig `json:"guardrails,omitempty"`
-	Projects          []ProjectConfig  `json:"projects"`
+	// ContextMaxTurns and ContextMaxAge bound one OpenCode session generation
+	// before the worker rotates to a fresh session from Gitea context.
+	ContextMaxTurns int             `json:"context_max_turns,omitempty"`
+	ContextMaxAge   string          `json:"context_max_age,omitempty"`
+	Projects        []ProjectConfig `json:"projects"`
 
 	heartbeatInterval time.Duration
 	waitTimeout       time.Duration
 	retryBackoff      time.Duration
+	contextMaxTurns   int
+	contextMaxAge     time.Duration
 	reconcileInterval time.Duration
 	reconcileLookback time.Duration
 	eventTTL          time.Duration
@@ -141,6 +147,12 @@ func (c *Config) WaitTimeout() time.Duration { return c.waitTimeout }
 
 // RetryBackoff returns the effective retry delay.
 func (c *Config) RetryBackoff() time.Duration { return c.retryBackoff }
+
+// ContextTurnLimit returns the per-session turn rotation threshold.
+func (c *Config) ContextTurnLimit() int { return c.contextMaxTurns }
+
+// ContextAgeLimit returns the per-session age rotation threshold.
+func (c *Config) ContextAgeLimit() time.Duration { return c.contextMaxAge }
 
 // HeartbeatPeriod returns the effective heartbeat interval.
 func (c *Config) HeartbeatPeriod() time.Duration { return c.heartbeatInterval }
@@ -537,6 +549,20 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("invalid retry.backoff %q", c.Retry.Backoff)
 		}
 		c.retryBackoff = d
+	}
+	c.contextMaxTurns = 20
+	if c.ContextMaxTurns < 0 {
+		return fmt.Errorf("invalid context_max_turns %d", c.ContextMaxTurns)
+	} else if c.ContextMaxTurns > 0 {
+		c.contextMaxTurns = c.ContextMaxTurns
+	}
+	c.contextMaxAge = 72 * time.Hour
+	if s := strings.TrimSpace(c.ContextMaxAge); s != "" {
+		d, err := time.ParseDuration(s)
+		if err != nil || d <= 0 {
+			return fmt.Errorf("invalid context_max_age %q", c.ContextMaxAge)
+		}
+		c.contextMaxAge = d
 	}
 	if err := c.parseGuardrails(); err != nil {
 		return err

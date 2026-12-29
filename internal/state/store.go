@@ -36,6 +36,14 @@ type ResourceState struct {
 	// one from Gitea authoritative context.
 	SessionWorkerID   string `json:"session_worker_id,omitempty"`
 	SessionInstanceID string `json:"session_instance_id,omitempty"`
+	// Context lifecycle metadata (session context v1). ContextStartedAt and
+	// ContextTurns describe the current OpenCode session generation; rotation
+	// triggers create a fresh session from Gitea authoritative context.
+	ContextStartedAt   string `json:"context_started_at,omitempty"`
+	ContextTurns       int    `json:"context_turns,omitempty"`
+	ContextStage       string `json:"context_stage,omitempty"`
+	ContextRotatedAt   string `json:"context_rotated_at,omitempty"`
+	LastRotationReason string `json:"last_rotation_reason,omitempty"`
 	// Branch / PullRequestURL record the last published change for this
 	// resource when publish.enabled is turned on.
 	Branch         string `json:"branch,omitempty"`

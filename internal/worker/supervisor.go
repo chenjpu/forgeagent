@@ -1449,21 +1449,33 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	}
 	perms := s.sessionPermissions(project, wsDir)
 	policy := sessionPolicyFingerprint(agent, modelRaw, wsDir, perms)
+	contextStage := currentContextStage(project, b, wf, &rec)
 	sessionID := rec.SessionID
 	fresh := !hasSession
-	if sessionID != "" && !s.sessionOwnerMatches(rec) {
-		s.logf("worker: session owner changed key=%s session=%s old_worker=%s old_instance=%s new_worker=%s new_instance=%s; recreating session",
-			b.Key(), sessionID, rec.SessionWorkerID, rec.SessionInstanceID, s.cfg.WorkerID, s.sessionOwnerInstance)
-		sessionID = ""
-		rec.SessionID = ""
-		rec.SessionPolicy = ""
-		fresh = true
-	}
-	if sessionID != "" && rec.SessionPolicy != policy {
-		s.logf("worker: session policy changed key=%s session=%s; recreating session", b.Key(), sessionID)
-		sessionID = ""
-		rec.SessionID = ""
-		fresh = true
+	if sessionID != "" {
+		rotationReason := ""
+		if !s.sessionOwnerMatches(rec) {
+			rotationReason = "session_owner_changed"
+			s.logf("worker: session owner changed key=%s session=%s old_worker=%s old_instance=%s new_worker=%s new_instance=%s; recreating session",
+				b.Key(), sessionID, rec.SessionWorkerID, rec.SessionInstanceID, s.cfg.WorkerID, s.sessionOwnerInstance)
+		} else if rec.SessionPolicy != policy {
+			rotationReason = "session_policy_changed"
+			s.logf("worker: session policy changed key=%s session=%s; recreating session", b.Key(), sessionID)
+		} else if reason := s.contextRotationReason(rec, contextStage, s.now().UTC()); reason != "" {
+			rotationReason = reason
+			s.logf("worker: context rotation key=%s session=%s reason=%s; recreating session", b.Key(), sessionID, reason)
+		}
+		if rotationReason != "" {
+			sessionID = ""
+			rec.SessionID = ""
+			rec.SessionPolicy = ""
+			rec.ContextStartedAt = ""
+			rec.ContextTurns = 0
+			rec.ContextStage = ""
+			rec.ContextRotatedAt = s.now().UTC().Format(time.RFC3339)
+			rec.LastRotationReason = rotationReason
+			fresh = true
+		}
 	}
 	var msgID string
 	var reply string
@@ -1497,6 +1509,9 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			rec.Title = title
 			rec.CreatedAt = now
 			rec.UpdatedAt = now
+			rec.ContextStartedAt = now
+			rec.ContextTurns = 0
+			rec.ContextStage = contextStage
 			if err := s.store.PutResource(b.Key(), rec); err != nil {
 				return fmt.Errorf("persist session mapping: %w", err)
 			}
@@ -1508,6 +1523,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			Project: project, Event: b, Issue: res.issue, PR: res.pr, Comments: res.comments,
 			Decision: decision, Diff: res.diff, Fresh: fresh, BotUsername: project.BotUsername,
 			WorkspaceDir: wsDir, Publish: pubCtx != nil,
+			Rec: rec, ContextStage: contextStage,
 		})
 		text, usage, err := s.promptOpenCode(ctx, sessionID, msgID, prompt)
 		if err == nil {
@@ -1519,6 +1535,11 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			s.logf("worker: opencode session %s not found; recreating for key=%s delivery=%s", sessionID, b.Key(), b.Delivery)
 			sessionID = ""
 			rec.SessionID = ""
+			rec.ContextStartedAt = ""
+			rec.ContextTurns = 0
+			rec.ContextStage = ""
+			rec.ContextRotatedAt = s.now().UTC().Format(time.RFC3339)
+			rec.LastRotationReason = "session_not_found"
 			continue
 		}
 		return fmt.Errorf("opencode turn (key=%s session=%s msg=%s): %w", b.Key(), sessionID, msgID, err)
@@ -1628,6 +1649,11 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		rec.CreatedAt = now
 	}
 	rec.UpdatedAt = now
+	if rec.ContextStartedAt == "" {
+		rec.ContextStartedAt = now
+	}
+	rec.ContextTurns++
+	rec.ContextStage = currentContextStage(project, b, wf, &rec)
 	rec.Deliveries++
 	if decision.MaxCommentID > rec.LastCommentID {
 		rec.LastCommentID = decision.MaxCommentID
@@ -1668,6 +1694,50 @@ func excerpt(s string, limit int) string {
 func (s *Supervisor) sessionPermissions(project *ProjectConfig, wsDir string) []opencode.PermissionRule {
 	profile, explicit := effectiveToolPolicy(project.ToolProfile, project.Permissions, s.cfg.OpenCode.ToolProfile, s.cfg.OpenCode.Permissions)
 	return buildSessionPermissions(profile, explicit, wsDir)
+}
+
+// currentContextStage maps the current workflow phase into a coarse stage
+// label. Workflow stage changes are deterministic session-rotation triggers.
+func currentContextStage(project *ProjectConfig, b event.Event, wf *workflowDecision, rec *state.ResourceState) string {
+	if project == nil || !workflowEnabled(project) {
+		return ""
+	}
+	if b.Domain == event.DomainPR {
+		if wf != nil && wf.Action == "pr_post_merge_cleanup" {
+			return "pr:cleanup"
+		}
+		return "pr:review"
+	}
+	if rec != nil {
+		switch strings.TrimSpace(rec.DesignPhase) {
+		case "approved":
+			return "design:approved"
+		case "review":
+			return "design:review"
+		}
+	}
+	if wf != nil && wf.Action == "design_start" {
+		return "design:start"
+	}
+	return "design"
+}
+
+// contextRotationReason evaluates deterministic context-v1 rotation triggers
+// (turn count, session age, workflow stage transition) using only persisted
+// state and the current stage; no model call is involved.
+func (s *Supervisor) contextRotationReason(rec state.ResourceState, currentStage string, now time.Time) string {
+	if maxTurns := s.cfg.ContextTurnLimit(); maxTurns > 0 && rec.ContextTurns >= maxTurns {
+		return "context_max_turns"
+	}
+	if maxAge := s.cfg.ContextAgeLimit(); maxAge > 0 && strings.TrimSpace(rec.ContextStartedAt) != "" {
+		if started, err := time.Parse(time.RFC3339, rec.ContextStartedAt); err == nil && !started.IsZero() && now.Sub(started) >= maxAge {
+			return "context_max_age"
+		}
+	}
+	if currentStage != "" && strings.TrimSpace(rec.ContextStage) != "" && currentStage != rec.ContextStage {
+		return "workflow_stage_changed"
+	}
+	return ""
 }
 
 // sessionOwnerMatches reports whether the recorded session belongs to this

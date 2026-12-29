@@ -34,6 +34,8 @@
 
 ## 硬规则（违反即缺陷）
 
+- **会话上下文 v1**：复用 OpenCode session 时每轮 prompt 注入权威状态快照（当前 Gitea 状态/labels/assignees/workflow 阶段/最近回复/发布信息），并按 `context_max_turns`、`context_max_age`、workflow 关键阶段切换确定性轮换会话；上下文元数据保存在 `ResourceState`，轮换走 fresh prompt 从 Gitea 恢复，不依赖模型自身压缩。
+
 - **Gitea 是权威数据源**：Issue/PR、评论正文、标签、diff、会话历史以 Gitea 为准；ForgeAgent 只保存元数据、最小协调状态、会话指针与有限 TTL 的死信/观测缓存。
 - **事件只带元数据**：`forgeagent.v1` 事件不得包含评论正文、标题、diff、分支名、token/secret；正文由 worker 回查 Gitea。
 - **凭据隔离**：项目 Gitea 凭据只在线配置：`token` 供控制面管理 webhook；`bot_token` 供 worker 后端 Gitea 操作（缺省回退 `token`）；`webhook_secret` 与 Gitea webhook 配置一致。项目级 `*_env`（`token_env`/`bot_token_env`/`webhook_secret_env`）已移除，proto 仅保留 deprecated wire 占位且服务端忽略；响应中 secret 字段清空，仅返回 `*_set`；日志不得输出 token/secret/password。Agent 注册 token 只存 SHA-256 哈希，明文仅在创建/轮换响应返回一次；进程级凭据（`worker_token_env`、`nats_password_env`、`admin_password_env`、`opencode.password_env`）仍走环境变量引用；禁止把真实密钥写入仓库。

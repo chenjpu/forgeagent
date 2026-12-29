@@ -6,6 +6,8 @@
   "heartbeat_interval": "15s",
   "state_store": "jetstream",
   "reconcile_interval": "5m",
+  "context_max_turns": 20,
+  "context_max_age": "72h",
   "reconcile_lookback": "24h",
   "reconcile_on_start": false,
   "event_ttl": "24h",
