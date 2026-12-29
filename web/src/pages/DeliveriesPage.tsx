@@ -406,6 +406,11 @@ export function DeliveriesPage() {
               ),
             },
             {
+              key: "history",
+              label: t("deliveries.historyTab"),
+              children: <DeliveryHistoryTab />,
+            },
+            {
               key: "receipts",
               label: `${t("deliveries.receiptsTab")}（${receiptRows.length}）`,
               children: (
@@ -480,11 +485,6 @@ export function DeliveriesPage() {
                   )}
                 </AsyncView>
               ),
-            },
-            {
-              key: "history",
-              label: t("deliveries.historyTab"),
-              children: <DeliveryHistoryTab />,
             },
           ]}
         />
