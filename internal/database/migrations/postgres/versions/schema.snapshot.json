@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dialect": "postgres",
-  "latest": "0006_add_platform_projection_state",
+  "latest": "0007_delivery_history",
   "tables": [
     {
       "name": "agent_configs",
@@ -161,6 +161,262 @@
           "id"
         ]
       }
+    },
+    {
+      "name": "delivery_attempts",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "project_id",
+          "type": "text"
+        },
+        {
+          "name": "root_delivery",
+          "type": "text"
+        },
+        {
+          "name": "attempt_no",
+          "type": "bigint"
+        },
+        {
+          "name": "attempt_delivery",
+          "type": "text"
+        },
+        {
+          "name": "trigger",
+          "type": "text"
+        },
+        {
+          "name": "replay_of",
+          "type": "text"
+        },
+        {
+          "name": "requested_by",
+          "type": "text"
+        },
+        {
+          "name": "requested_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "worker_id",
+          "type": "text"
+        },
+        {
+          "name": "session_id",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        },
+        {
+          "name": "started_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "finished_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "duration_ms",
+          "type": "bigint"
+        },
+        {
+          "name": "error_code",
+          "type": "text"
+        },
+        {
+          "name": "error_summary",
+          "type": "text"
+        },
+        {
+          "name": "reply_comment_id",
+          "type": "bigint"
+        },
+        {
+          "name": "reply_action",
+          "type": "text"
+        },
+        {
+          "name": "usage_delivery",
+          "type": "text"
+        }
+      ],
+      "primaryKey": {
+        "name": "delivery_attempts_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "indexes": [
+        {
+          "name": "delivery_attempts_project_id_attempt_delivery_idx",
+          "parts": [
+            {
+              "column": "project_id"
+            },
+            {
+              "column": "attempt_delivery"
+            }
+          ],
+          "unique": true
+        },
+        {
+          "name": "delivery_attempts_project_id_root_delivery_attempt_no_idx",
+          "parts": [
+            {
+              "column": "project_id"
+            },
+            {
+              "column": "root_delivery"
+            },
+            {
+              "column": "attempt_no"
+            }
+          ],
+          "unique": true
+        }
+      ]
+    },
+    {
+      "name": "delivery_records",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "project_id",
+          "type": "text"
+        },
+        {
+          "name": "delivery",
+          "type": "text"
+        },
+        {
+          "name": "repo",
+          "type": "text"
+        },
+        {
+          "name": "domain",
+          "type": "text"
+        },
+        {
+          "name": "number",
+          "type": "bigint"
+        },
+        {
+          "name": "kind",
+          "type": "text"
+        },
+        {
+          "name": "action",
+          "type": "text"
+        },
+        {
+          "name": "actor",
+          "type": "text"
+        },
+        {
+          "name": "url",
+          "type": "text"
+        },
+        {
+          "name": "trigger_comment_id",
+          "type": "bigint"
+        },
+        {
+          "name": "received_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "replay_count",
+          "type": "bigint"
+        },
+        {
+          "name": "latest_attempt_no",
+          "type": "bigint"
+        },
+        {
+          "name": "latest_status",
+          "type": "text"
+        },
+        {
+          "name": "latest_worker_id",
+          "type": "text"
+        },
+        {
+          "name": "latest_session_id",
+          "type": "text"
+        },
+        {
+          "name": "current_reply_comment_id",
+          "type": "bigint"
+        },
+        {
+          "name": "original_reply_comment_id",
+          "type": "bigint"
+        },
+        {
+          "name": "replay_in_progress",
+          "type": "boolean"
+        },
+        {
+          "name": "last_processed_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "last_replayed_at",
+          "type": "timestamptz",
+          "nullable": true
+        }
+      ],
+      "primaryKey": {
+        "name": "delivery_records_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "indexes": [
+        {
+          "name": "delivery_records_project_id_delivery_idx",
+          "parts": [
+            {
+              "column": "project_id"
+            },
+            {
+              "column": "delivery"
+            }
+          ],
+          "unique": true
+        }
+      ]
     },
     {
       "name": "platform_projection_states",

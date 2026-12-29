@@ -28,18 +28,19 @@ type connectService struct {
 }
 
 var (
-	_ forgeagentv1connect.SystemServiceHandler  = (*connectService)(nil)
-	_ forgeagentv1connect.ProjectServiceHandler = (*connectService)(nil)
-	_ forgeagentv1connect.WebhookServiceHandler = (*connectService)(nil)
-	_ forgeagentv1connect.EventServiceHandler   = (*connectService)(nil)
-	_ forgeagentv1connect.DLQServiceHandler     = (*connectService)(nil)
-	_ forgeagentv1connect.WorkerServiceHandler  = (*connectService)(nil)
-	_ forgeagentv1connect.StateServiceHandler   = (*connectService)(nil)
-	_ forgeagentv1connect.ReplyServiceHandler   = (*connectService)(nil)
-	_ forgeagentv1connect.AgentServiceHandler   = (*connectService)(nil)
-	_ forgeagentv1connect.UsageServiceHandler   = (*connectService)(nil)
-	_ forgeagentv1connect.AuditServiceHandler   = (*connectService)(nil)
-	_ forgeagentv1connect.ConfigServiceHandler  = (*connectService)(nil)
+	_ forgeagentv1connect.SystemServiceHandler   = (*connectService)(nil)
+	_ forgeagentv1connect.ProjectServiceHandler  = (*connectService)(nil)
+	_ forgeagentv1connect.WebhookServiceHandler  = (*connectService)(nil)
+	_ forgeagentv1connect.EventServiceHandler    = (*connectService)(nil)
+	_ forgeagentv1connect.DeliveryServiceHandler = (*connectService)(nil)
+	_ forgeagentv1connect.DLQServiceHandler      = (*connectService)(nil)
+	_ forgeagentv1connect.WorkerServiceHandler   = (*connectService)(nil)
+	_ forgeagentv1connect.StateServiceHandler    = (*connectService)(nil)
+	_ forgeagentv1connect.ReplyServiceHandler    = (*connectService)(nil)
+	_ forgeagentv1connect.AgentServiceHandler    = (*connectService)(nil)
+	_ forgeagentv1connect.UsageServiceHandler    = (*connectService)(nil)
+	_ forgeagentv1connect.AuditServiceHandler    = (*connectService)(nil)
+	_ forgeagentv1connect.ConfigServiceHandler   = (*connectService)(nil)
 )
 
 func connectErr(code connect.Code, msg string) error {

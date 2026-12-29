@@ -10,7 +10,378 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file forgeagent/v1/delivery.proto.
  */
 export const file_forgeagent_v1_delivery: GenFile = /*@__PURE__*/
-  fileDesc("Chxmb3JnZWFnZW50L3YxL2RlbGl2ZXJ5LnByb3RvEg1mb3JnZWFnZW50LnYxIo4CCgVFdmVudBIOCgZzY2hlbWEYASABKAkSEAoIZGVsaXZlcnkYAiABKAkSEAoIcHJvdmlkZXIYAyABKAkSDwoHcHJvamVjdBgEIAEoCRIPCgdyZXBvX2lkGAUgASgDEgwKBHJlcG8YBiABKAkSDgoGZG9tYWluGAcgASgJEg4KBm51bWJlchgIIAEoBRIMCgRraW5kGAkgASgJEg4KBmFjdGlvbhgKIAEoCRINCgVhY3RvchgLIAEoCRILCgN1cmwYDCABKAkSCgoCdHMYDSABKAkSDgoGcmVwbGF5GA4gASgIEhEKCXJlcGxheV9vZhgPIAEoCRIYChByZXBseV9jb21tZW50X2lkGBAgASgDIuUCCglIb29rRXZlbnQSDAoEdGltZRgBIAEoCRIPCgdwcm9qZWN0GAIgASgJEhAKCGRlbGl2ZXJ5GAMgASgJEg0KBWV2ZW50GAQgASgJEg4KBnN0YXR1cxgFIAEoCRIOCgZyZWFzb24YBiABKAkSDwoHc3ViamVjdBgHIAEoCRINCgVhY3RvchgIIAEoCRIMCgRraW5kGAkgASgJEg4KBmFjdGlvbhgKIAEoCRIOCgZkb21haW4YCyABKAkSDgoGbnVtYmVyGAwgASgFEhQKDHdvcmtlcl9zdGF0ZRgNIAEoCRIUCgx3b3JrZXJfZXJyb3IYDiABKAkSFwoPd29ya2VyX2Vycm9yX2F0GA8gASgJEhsKE3dvcmtlcl9lcnJvcl9zb3VyY2UYECABKAkSGAoQcHJvY2Vzc2luZ19zdGF0ZRgRIAEoCRILCgN1cmwYEiABKAkSEQoJd29ya2VyX2lkGBMgASgJIiIKEUxpc3RFdmVudHNSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFIj4KEkxpc3RFdmVudHNSZXNwb25zZRIoCgZldmVudHMYASADKAsyGC5mb3JnZWFnZW50LnYxLkhvb2tFdmVudCKRAQoSUmVwbGF5RXZlbnRSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDgoGZG9tYWluGAIgASgJEg4KBm51bWJlchgDIAEoBRIMCgRraW5kGAQgASgJEg4KBmFjdGlvbhgFIAEoCRINCgVhY3RvchgGIAEoCRILCgN1cmwYByABKAkSEAoIZGVsaXZlcnkYCCABKAkibQoTUmVwbGF5RXZlbnRSZXNwb25zZRIOCgZzdGF0dXMYASABKAkSEAoIZGVsaXZlcnkYAiABKAkSDwoHc3ViamVjdBgDIAEoCRIjCgVldmVudBgEIAEoCzIULmZvcmdlYWdlbnQudjEuRXZlbnQizAIKCURMUVJlY29yZBIKCgJpZBgBIAEoCRIQCghkZWxpdmVyeRgCIAEoCRIPCgdwcm9qZWN0GAMgASgJEgsKA2tleRgEIAEoCRIOCgZkb21haW4YBSABKAkSDgoGbnVtYmVyGAYgASgFEgwKBGtpbmQYByABKAkSDgoGYWN0aW9uGAggASgJEg4KBnJlYXNvbhgJIAEoCRINCgVlcnJvchgKIAEoCRIQCghhdHRlbXB0cxgLIAEoBRIVCg1udW1fZGVsaXZlcmVkGAwgASgEEg4KBnN0cmVhbRgNIAEoCRIQCghjb25zdW1lchgOIAEoCRISCgpzdHJlYW1fc2VxGA8gASgEEg8KB3N1YmplY3QYECABKAkSIwoFZXZlbnQYESABKAsyFC5mb3JnZWFnZW50LnYxLkV2ZW50EhEKCWZhaWxlZF9hdBgSIAEoCSIfCg5MaXN0RExRUmVxdWVzdBINCgVsaW1pdBgBIAEoBSJPCg9MaXN0RExRUmVzcG9uc2USKQoHcmVjb3JkcxgBIAMoCzIYLmZvcmdlYWdlbnQudjEuRExRUmVjb3JkEhEKCXN1cHBvcnRlZBgCIAEoCCIbCg1HZXRETFFSZXF1ZXN0EgoKAmlkGAEgASgJIjoKDkdldERMUVJlc3BvbnNlEigKBnJlY29yZBgBIAEoCzIYLmZvcmdlYWdlbnQudjEuRExRUmVjb3JkIh4KEERlbGV0ZURMUVJlcXVlc3QSCgoCaWQYASABKAkiJAoRRGVsZXRlRExRUmVzcG9uc2USDwoHZGVsZXRlZBgBIAEoCSIeChBSZXBsYXlETFFSZXF1ZXN0EgoKAmlkGAEgASgJImsKEVJlcGxheURMUVJlc3BvbnNlEg4KBnN0YXR1cxgBIAEoCRIQCghkZWxpdmVyeRgCIAEoCRIPCgdzdWJqZWN0GAMgASgJEiMKBWV2ZW50GAQgASgLMhQuZm9yZ2VhZ2VudC52MS5FdmVudDK3AQoMRXZlbnRTZXJ2aWNlElEKCkxpc3RFdmVudHMSIC5mb3JnZWFnZW50LnYxLkxpc3RFdmVudHNSZXF1ZXN0GiEuZm9yZ2VhZ2VudC52MS5MaXN0RXZlbnRzUmVzcG9uc2USVAoLUmVwbGF5RXZlbnQSIS5mb3JnZWFnZW50LnYxLlJlcGxheUV2ZW50UmVxdWVzdBoiLmZvcmdlYWdlbnQudjEuUmVwbGF5RXZlbnRSZXNwb25zZTK9AgoKRExRU2VydmljZRJICgdMaXN0RExREh0uZm9yZ2VhZ2VudC52MS5MaXN0RExRUmVxdWVzdBoeLmZvcmdlYWdlbnQudjEuTGlzdERMUVJlc3BvbnNlEkUKBkdldERMURIcLmZvcmdlYWdlbnQudjEuR2V0RExRUmVxdWVzdBodLmZvcmdlYWdlbnQudjEuR2V0RExRUmVzcG9uc2USTgoJRGVsZXRlRExREh8uZm9yZ2VhZ2VudC52MS5EZWxldGVETFFSZXF1ZXN0GiAuZm9yZ2VhZ2VudC52MS5EZWxldGVETFFSZXNwb25zZRJOCglSZXBsYXlETFESHy5mb3JnZWFnZW50LnYxLlJlcGxheURMUVJlcXVlc3QaIC5mb3JnZWFnZW50LnYxLlJlcGxheURMUVJlc3BvbnNlQj5aPGdpdGh1Yi5jb20vY2hlbmpwdS9mb3JnZWFnZW50L2dlbi9mb3JnZWFnZW50L3YxO2ZvcmdlYWdlbnR2MWIGcHJvdG8z");
+  fileDesc("Chxmb3JnZWFnZW50L3YxL2RlbGl2ZXJ5LnByb3RvEg1mb3JnZWFnZW50LnYxIvcCCg9EZWxpdmVyeUF0dGVtcHQSEgoKYXR0ZW1wdF9ubxgBIAEoBRIYChBhdHRlbXB0X2RlbGl2ZXJ5GAIgASgJEg8KB3RyaWdnZXIYAyABKAkSEQoJcmVwbGF5X29mGAQgASgJEhQKDHJlcXVlc3RlZF9ieRgFIAEoCRIUCgxyZXF1ZXN0ZWRfYXQYBiABKAkSEQoJd29ya2VyX2lkGAcgASgJEhIKCnNlc3Npb25faWQYCCABKAkSDgoGc3RhdHVzGAkgASgJEhIKCnN0YXJ0ZWRfYXQYCiABKAkSEwoLZmluaXNoZWRfYXQYCyABKAkSEwoLZHVyYXRpb25fbXMYDCABKAMSEgoKZXJyb3JfY29kZRgNIAEoCRIVCg1lcnJvcl9zdW1tYXJ5GA4gASgJEhgKEHJlcGx5X2NvbW1lbnRfaWQYDyABKAMSFAoMcmVwbHlfYWN0aW9uGBAgASgJEhYKDnVzYWdlX2RlbGl2ZXJ5GBEgASgJIvQDCg5EZWxpdmVyeVJlY29yZBIPCgdwcm9qZWN0GAEgASgJEhAKCGRlbGl2ZXJ5GAIgASgJEgwKBHJlcG8YAyABKAkSDgoGZG9tYWluGAQgASgJEg4KBm51bWJlchgFIAEoBRIMCgRraW5kGAYgASgJEg4KBmFjdGlvbhgHIAEoCRINCgVhY3RvchgIIAEoCRILCgN1cmwYCSABKAkSGgoSdHJpZ2dlcl9jb21tZW50X2lkGAogASgDEhMKC3JlY2VpdmVkX2F0GAsgASgJEg4KBnN0YXR1cxgMIAEoCRIRCgl3b3JrZXJfaWQYDSABKAkSEgoKc2Vzc2lvbl9pZBgOIAEoCRIYChByZXBseV9jb21tZW50X2lkGA8gASgDEiEKGW9yaWdpbmFsX3JlcGx5X2NvbW1lbnRfaWQYECABKAMSFAoMcmVwbGF5X2NvdW50GBEgASgFEhkKEWxhdGVzdF9hdHRlbXB0X25vGBIgASgFEhkKEWxhc3RfcHJvY2Vzc2VkX2F0GBMgASgJEhgKEGxhc3RfcmVwbGF5ZWRfYXQYFCABKAkSGgoScmVwbGF5X2luX3Byb2dyZXNzGBUgASgIEjAKCGF0dGVtcHRzGBYgAygLMh4uZm9yZ2VhZ2VudC52MS5EZWxpdmVyeUF0dGVtcHQiWgoVTGlzdERlbGl2ZXJpZXNSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFEg8KB3Byb2plY3QYAiABKAkSDgoGc3RhdHVzGAMgASgJEhEKCXdvcmtlcl9pZBgEIAEoCSJeChZMaXN0RGVsaXZlcmllc1Jlc3BvbnNlEjEKCmRlbGl2ZXJpZXMYASADKAsyHS5mb3JnZWFnZW50LnYxLkRlbGl2ZXJ5UmVjb3JkEhEKCWF2YWlsYWJsZRgCIAEoCCI3ChJHZXREZWxpdmVyeVJlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIQCghkZWxpdmVyeRgCIAEoCSJZChNHZXREZWxpdmVyeVJlc3BvbnNlEi8KCGRlbGl2ZXJ5GAEgASgLMh0uZm9yZ2VhZ2VudC52MS5EZWxpdmVyeVJlY29yZBIRCglhdmFpbGFibGUYAiABKAgiOgoVUmVwbGF5RGVsaXZlcnlSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSEAoIZGVsaXZlcnkYAiABKAkicAoWUmVwbGF5RGVsaXZlcnlSZXNwb25zZRIOCgZzdGF0dXMYASABKAkSEAoIZGVsaXZlcnkYAiABKAkSDwoHc3ViamVjdBgDIAEoCRIjCgVldmVudBgEIAEoCzIULmZvcmdlYWdlbnQudjEuRXZlbnQijgIKBUV2ZW50Eg4KBnNjaGVtYRgBIAEoCRIQCghkZWxpdmVyeRgCIAEoCRIQCghwcm92aWRlchgDIAEoCRIPCgdwcm9qZWN0GAQgASgJEg8KB3JlcG9faWQYBSABKAMSDAoEcmVwbxgGIAEoCRIOCgZkb21haW4YByABKAkSDgoGbnVtYmVyGAggASgFEgwKBGtpbmQYCSABKAkSDgoGYWN0aW9uGAogASgJEg0KBWFjdG9yGAsgASgJEgsKA3VybBgMIAEoCRIKCgJ0cxgNIAEoCRIOCgZyZXBsYXkYDiABKAgSEQoJcmVwbGF5X29mGA8gASgJEhgKEHJlcGx5X2NvbW1lbnRfaWQYECABKAMi5QIKCUhvb2tFdmVudBIMCgR0aW1lGAEgASgJEg8KB3Byb2plY3QYAiABKAkSEAoIZGVsaXZlcnkYAyABKAkSDQoFZXZlbnQYBCABKAkSDgoGc3RhdHVzGAUgASgJEg4KBnJlYXNvbhgGIAEoCRIPCgdzdWJqZWN0GAcgASgJEg0KBWFjdG9yGAggASgJEgwKBGtpbmQYCSABKAkSDgoGYWN0aW9uGAogASgJEg4KBmRvbWFpbhgLIAEoCRIOCgZudW1iZXIYDCABKAUSFAoMd29ya2VyX3N0YXRlGA0gASgJEhQKDHdvcmtlcl9lcnJvchgOIAEoCRIXCg93b3JrZXJfZXJyb3JfYXQYDyABKAkSGwoTd29ya2VyX2Vycm9yX3NvdXJjZRgQIAEoCRIYChBwcm9jZXNzaW5nX3N0YXRlGBEgASgJEgsKA3VybBgSIAEoCRIRCgl3b3JrZXJfaWQYEyABKAkiIgoRTGlzdEV2ZW50c1JlcXVlc3QSDQoFbGltaXQYASABKAUiPgoSTGlzdEV2ZW50c1Jlc3BvbnNlEigKBmV2ZW50cxgBIAMoCzIYLmZvcmdlYWdlbnQudjEuSG9va0V2ZW50IpEBChJSZXBsYXlFdmVudFJlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIOCgZkb21haW4YAiABKAkSDgoGbnVtYmVyGAMgASgFEgwKBGtpbmQYBCABKAkSDgoGYWN0aW9uGAUgASgJEg0KBWFjdG9yGAYgASgJEgsKA3VybBgHIAEoCRIQCghkZWxpdmVyeRgIIAEoCSJtChNSZXBsYXlFdmVudFJlc3BvbnNlEg4KBnN0YXR1cxgBIAEoCRIQCghkZWxpdmVyeRgCIAEoCRIPCgdzdWJqZWN0GAMgASgJEiMKBWV2ZW50GAQgASgLMhQuZm9yZ2VhZ2VudC52MS5FdmVudCLMAgoJRExRUmVjb3JkEgoKAmlkGAEgASgJEhAKCGRlbGl2ZXJ5GAIgASgJEg8KB3Byb2plY3QYAyABKAkSCwoDa2V5GAQgASgJEg4KBmRvbWFpbhgFIAEoCRIOCgZudW1iZXIYBiABKAUSDAoEa2luZBgHIAEoCRIOCgZhY3Rpb24YCCABKAkSDgoGcmVhc29uGAkgASgJEg0KBWVycm9yGAogASgJEhAKCGF0dGVtcHRzGAsgASgFEhUKDW51bV9kZWxpdmVyZWQYDCABKAQSDgoGc3RyZWFtGA0gASgJEhAKCGNvbnN1bWVyGA4gASgJEhIKCnN0cmVhbV9zZXEYDyABKAQSDwoHc3ViamVjdBgQIAEoCRIjCgVldmVudBgRIAEoCzIULmZvcmdlYWdlbnQudjEuRXZlbnQSEQoJZmFpbGVkX2F0GBIgASgJIh8KDkxpc3RETFFSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFIk8KD0xpc3RETFFSZXNwb25zZRIpCgdyZWNvcmRzGAEgAygLMhguZm9yZ2VhZ2VudC52MS5ETFFSZWNvcmQSEQoJc3VwcG9ydGVkGAIgASgIIhsKDUdldERMUVJlcXVlc3QSCgoCaWQYASABKAkiOgoOR2V0RExRUmVzcG9uc2USKAoGcmVjb3JkGAEgASgLMhguZm9yZ2VhZ2VudC52MS5ETFFSZWNvcmQiHgoQRGVsZXRlRExRUmVxdWVzdBIKCgJpZBgBIAEoCSIkChFEZWxldGVETFFSZXNwb25zZRIPCgdkZWxldGVkGAEgASgJIh4KEFJlcGxheURMUVJlcXVlc3QSCgoCaWQYASABKAkiawoRUmVwbGF5RExRUmVzcG9uc2USDgoGc3RhdHVzGAEgASgJEhAKCGRlbGl2ZXJ5GAIgASgJEg8KB3N1YmplY3QYAyABKAkSIwoFZXZlbnQYBCABKAsyFC5mb3JnZWFnZW50LnYxLkV2ZW50MrcBCgxFdmVudFNlcnZpY2USUQoKTGlzdEV2ZW50cxIgLmZvcmdlYWdlbnQudjEuTGlzdEV2ZW50c1JlcXVlc3QaIS5mb3JnZWFnZW50LnYxLkxpc3RFdmVudHNSZXNwb25zZRJUCgtSZXBsYXlFdmVudBIhLmZvcmdlYWdlbnQudjEuUmVwbGF5RXZlbnRSZXF1ZXN0GiIuZm9yZ2VhZ2VudC52MS5SZXBsYXlFdmVudFJlc3BvbnNlMqUCCg9EZWxpdmVyeVNlcnZpY2USXQoOTGlzdERlbGl2ZXJpZXMSJC5mb3JnZWFnZW50LnYxLkxpc3REZWxpdmVyaWVzUmVxdWVzdBolLmZvcmdlYWdlbnQudjEuTGlzdERlbGl2ZXJpZXNSZXNwb25zZRJUCgtHZXREZWxpdmVyeRIhLmZvcmdlYWdlbnQudjEuR2V0RGVsaXZlcnlSZXF1ZXN0GiIuZm9yZ2VhZ2VudC52MS5HZXREZWxpdmVyeVJlc3BvbnNlEl0KDlJlcGxheURlbGl2ZXJ5EiQuZm9yZ2VhZ2VudC52MS5SZXBsYXlEZWxpdmVyeVJlcXVlc3QaJS5mb3JnZWFnZW50LnYxLlJlcGxheURlbGl2ZXJ5UmVzcG9uc2UyvQIKCkRMUVNlcnZpY2USSAoHTGlzdERMURIdLmZvcmdlYWdlbnQudjEuTGlzdERMUVJlcXVlc3QaHi5mb3JnZWFnZW50LnYxLkxpc3RETFFSZXNwb25zZRJFCgZHZXRETFESHC5mb3JnZWFnZW50LnYxLkdldERMUVJlcXVlc3QaHS5mb3JnZWFnZW50LnYxLkdldERMUVJlc3BvbnNlEk4KCURlbGV0ZURMURIfLmZvcmdlYWdlbnQudjEuRGVsZXRlRExRUmVxdWVzdBogLmZvcmdlYWdlbnQudjEuRGVsZXRlRExRUmVzcG9uc2USTgoJUmVwbGF5RExREh8uZm9yZ2VhZ2VudC52MS5SZXBsYXlETFFSZXF1ZXN0GiAuZm9yZ2VhZ2VudC52MS5SZXBsYXlETFFSZXNwb25zZUI+WjxnaXRodWIuY29tL2NoZW5qcHUvZm9yZ2VhZ2VudC9nZW4vZm9yZ2VhZ2VudC92MTtmb3JnZWFnZW50djFiBnByb3RvMw");
+
+/**
+ * @generated from message forgeagent.v1.DeliveryAttempt
+ */
+export type DeliveryAttempt = Message<"forgeagent.v1.DeliveryAttempt"> & {
+  /**
+   * @generated from field: int32 attempt_no = 1;
+   */
+  attemptNo: number;
+
+  /**
+   * @generated from field: string attempt_delivery = 2;
+   */
+  attemptDelivery: string;
+
+  /**
+   * @generated from field: string trigger = 3;
+   */
+  trigger: string;
+
+  /**
+   * @generated from field: string replay_of = 4;
+   */
+  replayOf: string;
+
+  /**
+   * @generated from field: string requested_by = 5;
+   */
+  requestedBy: string;
+
+  /**
+   * @generated from field: string requested_at = 6;
+   */
+  requestedAt: string;
+
+  /**
+   * @generated from field: string worker_id = 7;
+   */
+  workerId: string;
+
+  /**
+   * @generated from field: string session_id = 8;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string status = 9;
+   */
+  status: string;
+
+  /**
+   * @generated from field: string started_at = 10;
+   */
+  startedAt: string;
+
+  /**
+   * @generated from field: string finished_at = 11;
+   */
+  finishedAt: string;
+
+  /**
+   * @generated from field: int64 duration_ms = 12;
+   */
+  durationMs: bigint;
+
+  /**
+   * @generated from field: string error_code = 13;
+   */
+  errorCode: string;
+
+  /**
+   * @generated from field: string error_summary = 14;
+   */
+  errorSummary: string;
+
+  /**
+   * @generated from field: int64 reply_comment_id = 15;
+   */
+  replyCommentId: bigint;
+
+  /**
+   * @generated from field: string reply_action = 16;
+   */
+  replyAction: string;
+
+  /**
+   * @generated from field: string usage_delivery = 17;
+   */
+  usageDelivery: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.DeliveryAttempt.
+ * Use `create(DeliveryAttemptSchema)` to create a new message.
+ */
+export const DeliveryAttemptSchema: GenMessage<DeliveryAttempt> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_delivery, 0);
+
+/**
+ * @generated from message forgeagent.v1.DeliveryRecord
+ */
+export type DeliveryRecord = Message<"forgeagent.v1.DeliveryRecord"> & {
+  /**
+   * @generated from field: string project = 1;
+   */
+  project: string;
+
+  /**
+   * @generated from field: string delivery = 2;
+   */
+  delivery: string;
+
+  /**
+   * @generated from field: string repo = 3;
+   */
+  repo: string;
+
+  /**
+   * @generated from field: string domain = 4;
+   */
+  domain: string;
+
+  /**
+   * @generated from field: int32 number = 5;
+   */
+  number: number;
+
+  /**
+   * @generated from field: string kind = 6;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string action = 7;
+   */
+  action: string;
+
+  /**
+   * @generated from field: string actor = 8;
+   */
+  actor: string;
+
+  /**
+   * @generated from field: string url = 9;
+   */
+  url: string;
+
+  /**
+   * @generated from field: int64 trigger_comment_id = 10;
+   */
+  triggerCommentId: bigint;
+
+  /**
+   * @generated from field: string received_at = 11;
+   */
+  receivedAt: string;
+
+  /**
+   * @generated from field: string status = 12;
+   */
+  status: string;
+
+  /**
+   * @generated from field: string worker_id = 13;
+   */
+  workerId: string;
+
+  /**
+   * @generated from field: string session_id = 14;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: int64 reply_comment_id = 15;
+   */
+  replyCommentId: bigint;
+
+  /**
+   * @generated from field: int64 original_reply_comment_id = 16;
+   */
+  originalReplyCommentId: bigint;
+
+  /**
+   * @generated from field: int32 replay_count = 17;
+   */
+  replayCount: number;
+
+  /**
+   * @generated from field: int32 latest_attempt_no = 18;
+   */
+  latestAttemptNo: number;
+
+  /**
+   * @generated from field: string last_processed_at = 19;
+   */
+  lastProcessedAt: string;
+
+  /**
+   * @generated from field: string last_replayed_at = 20;
+   */
+  lastReplayedAt: string;
+
+  /**
+   * @generated from field: bool replay_in_progress = 21;
+   */
+  replayInProgress: boolean;
+
+  /**
+   * @generated from field: repeated forgeagent.v1.DeliveryAttempt attempts = 22;
+   */
+  attempts: DeliveryAttempt[];
+};
+
+/**
+ * Describes the message forgeagent.v1.DeliveryRecord.
+ * Use `create(DeliveryRecordSchema)` to create a new message.
+ */
+export const DeliveryRecordSchema: GenMessage<DeliveryRecord> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_delivery, 1);
+
+/**
+ * @generated from message forgeagent.v1.ListDeliveriesRequest
+ */
+export type ListDeliveriesRequest = Message<"forgeagent.v1.ListDeliveriesRequest"> & {
+  /**
+   * @generated from field: int32 limit = 1;
+   */
+  limit: number;
+
+  /**
+   * @generated from field: string project = 2;
+   */
+  project: string;
+
+  /**
+   * @generated from field: string status = 3;
+   */
+  status: string;
+
+  /**
+   * @generated from field: string worker_id = 4;
+   */
+  workerId: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.ListDeliveriesRequest.
+ * Use `create(ListDeliveriesRequestSchema)` to create a new message.
+ */
+export const ListDeliveriesRequestSchema: GenMessage<ListDeliveriesRequest> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_delivery, 2);
+
+/**
+ * @generated from message forgeagent.v1.ListDeliveriesResponse
+ */
+export type ListDeliveriesResponse = Message<"forgeagent.v1.ListDeliveriesResponse"> & {
+  /**
+   * @generated from field: repeated forgeagent.v1.DeliveryRecord deliveries = 1;
+   */
+  deliveries: DeliveryRecord[];
+
+  /**
+   * @generated from field: bool available = 2;
+   */
+  available: boolean;
+};
+
+/**
+ * Describes the message forgeagent.v1.ListDeliveriesResponse.
+ * Use `create(ListDeliveriesResponseSchema)` to create a new message.
+ */
+export const ListDeliveriesResponseSchema: GenMessage<ListDeliveriesResponse> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_delivery, 3);
+
+/**
+ * @generated from message forgeagent.v1.GetDeliveryRequest
+ */
+export type GetDeliveryRequest = Message<"forgeagent.v1.GetDeliveryRequest"> & {
+  /**
+   * @generated from field: string project = 1;
+   */
+  project: string;
+
+  /**
+   * @generated from field: string delivery = 2;
+   */
+  delivery: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.GetDeliveryRequest.
+ * Use `create(GetDeliveryRequestSchema)` to create a new message.
+ */
+export const GetDeliveryRequestSchema: GenMessage<GetDeliveryRequest> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_delivery, 4);
+
+/**
+ * @generated from message forgeagent.v1.GetDeliveryResponse
+ */
+export type GetDeliveryResponse = Message<"forgeagent.v1.GetDeliveryResponse"> & {
+  /**
+   * @generated from field: forgeagent.v1.DeliveryRecord delivery = 1;
+   */
+  delivery?: DeliveryRecord | undefined;
+
+  /**
+   * @generated from field: bool available = 2;
+   */
+  available: boolean;
+};
+
+/**
+ * Describes the message forgeagent.v1.GetDeliveryResponse.
+ * Use `create(GetDeliveryResponseSchema)` to create a new message.
+ */
+export const GetDeliveryResponseSchema: GenMessage<GetDeliveryResponse> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_delivery, 5);
+
+/**
+ * @generated from message forgeagent.v1.ReplayDeliveryRequest
+ */
+export type ReplayDeliveryRequest = Message<"forgeagent.v1.ReplayDeliveryRequest"> & {
+  /**
+   * @generated from field: string project = 1;
+   */
+  project: string;
+
+  /**
+   * @generated from field: string delivery = 2;
+   */
+  delivery: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.ReplayDeliveryRequest.
+ * Use `create(ReplayDeliveryRequestSchema)` to create a new message.
+ */
+export const ReplayDeliveryRequestSchema: GenMessage<ReplayDeliveryRequest> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_delivery, 6);
+
+/**
+ * @generated from message forgeagent.v1.ReplayDeliveryResponse
+ */
+export type ReplayDeliveryResponse = Message<"forgeagent.v1.ReplayDeliveryResponse"> & {
+  /**
+   * @generated from field: string status = 1;
+   */
+  status: string;
+
+  /**
+   * @generated from field: string delivery = 2;
+   */
+  delivery: string;
+
+  /**
+   * @generated from field: string subject = 3;
+   */
+  subject: string;
+
+  /**
+   * @generated from field: forgeagent.v1.Event event = 4;
+   */
+  event?: Event | undefined;
+};
+
+/**
+ * Describes the message forgeagent.v1.ReplayDeliveryResponse.
+ * Use `create(ReplayDeliveryResponseSchema)` to create a new message.
+ */
+export const ReplayDeliveryResponseSchema: GenMessage<ReplayDeliveryResponse> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_delivery, 7);
 
 /**
  * @generated from message forgeagent.v1.Event
@@ -108,7 +479,7 @@ export type Event = Message<"forgeagent.v1.Event"> & {
  * Use `create(EventSchema)` to create a new message.
  */
 export const EventSchema: GenMessage<Event> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 0);
+  messageDesc(file_forgeagent_v1_delivery, 8);
 
 /**
  * @generated from message forgeagent.v1.HookEvent
@@ -232,7 +603,7 @@ export type HookEvent = Message<"forgeagent.v1.HookEvent"> & {
  * Use `create(HookEventSchema)` to create a new message.
  */
 export const HookEventSchema: GenMessage<HookEvent> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 1);
+  messageDesc(file_forgeagent_v1_delivery, 9);
 
 /**
  * @generated from message forgeagent.v1.ListEventsRequest
@@ -249,7 +620,7 @@ export type ListEventsRequest = Message<"forgeagent.v1.ListEventsRequest"> & {
  * Use `create(ListEventsRequestSchema)` to create a new message.
  */
 export const ListEventsRequestSchema: GenMessage<ListEventsRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 2);
+  messageDesc(file_forgeagent_v1_delivery, 10);
 
 /**
  * @generated from message forgeagent.v1.ListEventsResponse
@@ -266,7 +637,7 @@ export type ListEventsResponse = Message<"forgeagent.v1.ListEventsResponse"> & {
  * Use `create(ListEventsResponseSchema)` to create a new message.
  */
 export const ListEventsResponseSchema: GenMessage<ListEventsResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 3);
+  messageDesc(file_forgeagent_v1_delivery, 11);
 
 /**
  * @generated from message forgeagent.v1.ReplayEventRequest
@@ -318,7 +689,7 @@ export type ReplayEventRequest = Message<"forgeagent.v1.ReplayEventRequest"> & {
  * Use `create(ReplayEventRequestSchema)` to create a new message.
  */
 export const ReplayEventRequestSchema: GenMessage<ReplayEventRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 4);
+  messageDesc(file_forgeagent_v1_delivery, 12);
 
 /**
  * @generated from message forgeagent.v1.ReplayEventResponse
@@ -350,7 +721,7 @@ export type ReplayEventResponse = Message<"forgeagent.v1.ReplayEventResponse"> &
  * Use `create(ReplayEventResponseSchema)` to create a new message.
  */
 export const ReplayEventResponseSchema: GenMessage<ReplayEventResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 5);
+  messageDesc(file_forgeagent_v1_delivery, 13);
 
 /**
  * @generated from message forgeagent.v1.DLQRecord
@@ -452,7 +823,7 @@ export type DLQRecord = Message<"forgeagent.v1.DLQRecord"> & {
  * Use `create(DLQRecordSchema)` to create a new message.
  */
 export const DLQRecordSchema: GenMessage<DLQRecord> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 6);
+  messageDesc(file_forgeagent_v1_delivery, 14);
 
 /**
  * @generated from message forgeagent.v1.ListDLQRequest
@@ -469,7 +840,7 @@ export type ListDLQRequest = Message<"forgeagent.v1.ListDLQRequest"> & {
  * Use `create(ListDLQRequestSchema)` to create a new message.
  */
 export const ListDLQRequestSchema: GenMessage<ListDLQRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 7);
+  messageDesc(file_forgeagent_v1_delivery, 15);
 
 /**
  * @generated from message forgeagent.v1.ListDLQResponse
@@ -491,7 +862,7 @@ export type ListDLQResponse = Message<"forgeagent.v1.ListDLQResponse"> & {
  * Use `create(ListDLQResponseSchema)` to create a new message.
  */
 export const ListDLQResponseSchema: GenMessage<ListDLQResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 8);
+  messageDesc(file_forgeagent_v1_delivery, 16);
 
 /**
  * @generated from message forgeagent.v1.GetDLQRequest
@@ -508,7 +879,7 @@ export type GetDLQRequest = Message<"forgeagent.v1.GetDLQRequest"> & {
  * Use `create(GetDLQRequestSchema)` to create a new message.
  */
 export const GetDLQRequestSchema: GenMessage<GetDLQRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 9);
+  messageDesc(file_forgeagent_v1_delivery, 17);
 
 /**
  * @generated from message forgeagent.v1.GetDLQResponse
@@ -525,7 +896,7 @@ export type GetDLQResponse = Message<"forgeagent.v1.GetDLQResponse"> & {
  * Use `create(GetDLQResponseSchema)` to create a new message.
  */
 export const GetDLQResponseSchema: GenMessage<GetDLQResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 10);
+  messageDesc(file_forgeagent_v1_delivery, 18);
 
 /**
  * @generated from message forgeagent.v1.DeleteDLQRequest
@@ -542,7 +913,7 @@ export type DeleteDLQRequest = Message<"forgeagent.v1.DeleteDLQRequest"> & {
  * Use `create(DeleteDLQRequestSchema)` to create a new message.
  */
 export const DeleteDLQRequestSchema: GenMessage<DeleteDLQRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 11);
+  messageDesc(file_forgeagent_v1_delivery, 19);
 
 /**
  * @generated from message forgeagent.v1.DeleteDLQResponse
@@ -559,7 +930,7 @@ export type DeleteDLQResponse = Message<"forgeagent.v1.DeleteDLQResponse"> & {
  * Use `create(DeleteDLQResponseSchema)` to create a new message.
  */
 export const DeleteDLQResponseSchema: GenMessage<DeleteDLQResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 12);
+  messageDesc(file_forgeagent_v1_delivery, 20);
 
 /**
  * @generated from message forgeagent.v1.ReplayDLQRequest
@@ -576,7 +947,7 @@ export type ReplayDLQRequest = Message<"forgeagent.v1.ReplayDLQRequest"> & {
  * Use `create(ReplayDLQRequestSchema)` to create a new message.
  */
 export const ReplayDLQRequestSchema: GenMessage<ReplayDLQRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 13);
+  messageDesc(file_forgeagent_v1_delivery, 21);
 
 /**
  * @generated from message forgeagent.v1.ReplayDLQResponse
@@ -608,7 +979,7 @@ export type ReplayDLQResponse = Message<"forgeagent.v1.ReplayDLQResponse"> & {
  * Use `create(ReplayDLQResponseSchema)` to create a new message.
  */
 export const ReplayDLQResponseSchema: GenMessage<ReplayDLQResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_delivery, 14);
+  messageDesc(file_forgeagent_v1_delivery, 22);
 
 /**
  * EventService reads recent delivery audit events and publishes manual replay
@@ -635,6 +1006,40 @@ export const EventService: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_forgeagent_v1_delivery, 0);
+
+/**
+ * DeliveryService exposes long-term delivery history (immutable root records
+ * with append-only processing/replay attempt snapshots) and history replay.
+ *
+ * @generated from service forgeagent.v1.DeliveryService
+ */
+export const DeliveryService: GenService<{
+  /**
+   * @generated from rpc forgeagent.v1.DeliveryService.ListDeliveries
+   */
+  listDeliveries: {
+    methodKind: "unary";
+    input: typeof ListDeliveriesRequestSchema;
+    output: typeof ListDeliveriesResponseSchema;
+  },
+  /**
+   * @generated from rpc forgeagent.v1.DeliveryService.GetDelivery
+   */
+  getDelivery: {
+    methodKind: "unary";
+    input: typeof GetDeliveryRequestSchema;
+    output: typeof GetDeliveryResponseSchema;
+  },
+  /**
+   * @generated from rpc forgeagent.v1.DeliveryService.ReplayDelivery
+   */
+  replayDelivery: {
+    methodKind: "unary";
+    input: typeof ReplayDeliveryRequestSchema;
+    output: typeof ReplayDeliveryResponseSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_forgeagent_v1_delivery, 1);
 
 /**
  * DLQService exposes dead-letter records and replay/delete operations.
@@ -675,5 +1080,5 @@ export const DLQService: GenService<{
     output: typeof ReplayDLQResponseSchema;
   },
 }> = /*@__PURE__*/
-  serviceDesc(file_forgeagent_v1_delivery, 1);
+  serviceDesc(file_forgeagent_v1_delivery, 2);
 

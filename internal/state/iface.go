@@ -161,6 +161,9 @@ type HookEvent struct {
 	// WorkerID is computed when listing events: the virtual employee that
 	// processed (or is currently handling) this delivery.
 	WorkerID string `json:"worker_id,omitempty"`
+	// ReplayOf records the root delivery for manual replay audit entries so
+	// the history projector can fold the replay attempt into its root record.
+	ReplayOf string `json:"replay_of,omitempty"`
 }
 
 // FileAdapter makes the file-backed FileStore satisfy Store. KV is the

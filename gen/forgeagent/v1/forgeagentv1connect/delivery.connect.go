@@ -14,6 +14,8 @@ import (
 const (
 	// EventServiceName is the fully-qualified name of the EventService service.
 	EventServiceName = "forgeagent.v1.EventService"
+	// DeliveryServiceName is the fully-qualified name of the DeliveryService service.
+	DeliveryServiceName = "forgeagent.v1.DeliveryService"
 	// DLQServiceName is the fully-qualified name of the DLQService service.
 	DLQServiceName = "forgeagent.v1.DLQService"
 )
@@ -30,6 +32,15 @@ const (
 	EventServiceListEventsProcedure = "/forgeagent.v1.EventService/ListEvents"
 	// EventServiceReplayEventProcedure is the procedure name of the EventService's ReplayEvent RPC.
 	EventServiceReplayEventProcedure = "/forgeagent.v1.EventService/ReplayEvent"
+	// DeliveryServiceListDeliveriesProcedure is the procedure name of the DeliveryService's
+	// ListDeliveries RPC.
+	DeliveryServiceListDeliveriesProcedure = "/forgeagent.v1.DeliveryService/ListDeliveries"
+	// DeliveryServiceGetDeliveryProcedure is the procedure name of the DeliveryService's GetDelivery
+	// RPC.
+	DeliveryServiceGetDeliveryProcedure = "/forgeagent.v1.DeliveryService/GetDelivery"
+	// DeliveryServiceReplayDeliveryProcedure is the procedure name of the DeliveryService's
+	// ReplayDelivery RPC.
+	DeliveryServiceReplayDeliveryProcedure = "/forgeagent.v1.DeliveryService/ReplayDelivery"
 	// DLQServiceListDLQProcedure is the procedure name of the DLQService's ListDLQ RPC.
 	DLQServiceListDLQProcedure = "/forgeagent.v1.DLQService/ListDLQ"
 	// DLQServiceGetDLQProcedure is the procedure name of the DLQService's GetDLQ RPC.
@@ -136,6 +147,142 @@ func (h eventServiceHandler) replayEvent(ctx context.Context, _ connect.Spec, st
 		return err
 	}
 	res, err := h.svc.ReplayEvent(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+var (
+	deliveryServiceListDeliveriesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_delivery_proto.Services().ByName("DeliveryService").Methods().ByName("ListDeliveries"),
+			Procedure:  DeliveryServiceListDeliveriesProcedure,
+		}
+	})
+	deliveryServiceGetDeliverySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_delivery_proto.Services().ByName("DeliveryService").Methods().ByName("GetDelivery"),
+			Procedure:  DeliveryServiceGetDeliveryProcedure,
+		}
+	})
+	deliveryServiceReplayDeliverySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_delivery_proto.Services().ByName("DeliveryService").Methods().ByName("ReplayDelivery"),
+			Procedure:  DeliveryServiceReplayDeliveryProcedure,
+		}
+	})
+)
+
+// DeliveryServiceClient is a client for the forgeagent.v1.DeliveryService service.
+type DeliveryServiceClient interface {
+	ListDeliveries(context.Context, *v1.ListDeliveriesRequest) (*v1.ListDeliveriesResponse, error)
+	GetDelivery(context.Context, *v1.GetDeliveryRequest) (*v1.GetDeliveryResponse, error)
+	ReplayDelivery(context.Context, *v1.ReplayDeliveryRequest) (*v1.ReplayDeliveryResponse, error)
+}
+
+// NewDeliveryServiceClient constructs a client for the forgeagent.v1.DeliveryService service.
+// Multiple service clients may share a single connect.Client.
+func NewDeliveryServiceClient(client *connect.Client) DeliveryServiceClient {
+	return &deliveryServiceClient{client: client}
+}
+
+// DeliveryServiceHandler is an implementation of the forgeagent.v1.DeliveryService service.
+type DeliveryServiceHandler interface {
+	ListDeliveries(context.Context, *v1.ListDeliveriesRequest) (*v1.ListDeliveriesResponse, error)
+	GetDelivery(context.Context, *v1.GetDeliveryRequest) (*v1.GetDeliveryResponse, error)
+	ReplayDelivery(context.Context, *v1.ReplayDeliveryRequest) (*v1.ReplayDeliveryResponse, error)
+}
+
+// RegisterDeliveryServiceHandler registers svc as the forgeagent.v1.DeliveryService implementation
+// on server.
+func RegisterDeliveryServiceHandler(server *connect.Server, svc DeliveryServiceHandler) {
+	adapter := deliveryServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: deliveryServiceListDeliveriesSpec(), Handler: adapter.listDeliveries},
+		connect.Method{Spec: deliveryServiceGetDeliverySpec(), Handler: adapter.getDelivery},
+		connect.Method{Spec: deliveryServiceReplayDeliverySpec(), Handler: adapter.replayDelivery},
+	)
+}
+
+// UnimplementedDeliveryServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedDeliveryServiceHandler struct{}
+
+func (UnimplementedDeliveryServiceHandler) ListDeliveries(context.Context, *v1.ListDeliveriesRequest) (*v1.ListDeliveriesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.DeliveryService.ListDeliveries is not implemented")
+}
+
+func (UnimplementedDeliveryServiceHandler) GetDelivery(context.Context, *v1.GetDeliveryRequest) (*v1.GetDeliveryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.DeliveryService.GetDelivery is not implemented")
+}
+
+func (UnimplementedDeliveryServiceHandler) ReplayDelivery(context.Context, *v1.ReplayDeliveryRequest) (*v1.ReplayDeliveryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.DeliveryService.ReplayDelivery is not implemented")
+}
+
+type deliveryServiceClient struct {
+	client *connect.Client
+}
+
+func (c *deliveryServiceClient) ListDeliveries(ctx context.Context, req *v1.ListDeliveriesRequest) (*v1.ListDeliveriesResponse, error) {
+	var res v1.ListDeliveriesResponse
+	if err := c.client.CallUnary(ctx, deliveryServiceListDeliveriesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *deliveryServiceClient) GetDelivery(ctx context.Context, req *v1.GetDeliveryRequest) (*v1.GetDeliveryResponse, error) {
+	var res v1.GetDeliveryResponse
+	if err := c.client.CallUnary(ctx, deliveryServiceGetDeliverySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *deliveryServiceClient) ReplayDelivery(ctx context.Context, req *v1.ReplayDeliveryRequest) (*v1.ReplayDeliveryResponse, error) {
+	var res v1.ReplayDeliveryResponse
+	if err := c.client.CallUnary(ctx, deliveryServiceReplayDeliverySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type deliveryServiceHandler struct{ svc DeliveryServiceHandler }
+
+func (h deliveryServiceHandler) listDeliveries(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListDeliveriesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListDeliveries(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h deliveryServiceHandler) getDelivery(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetDeliveryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetDelivery(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h deliveryServiceHandler) replayDelivery(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReplayDeliveryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReplayDelivery(ctx, &req)
 	if err != nil {
 		return err
 	}

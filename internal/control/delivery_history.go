@@ -1,0 +1,486 @@
+package control
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/chenjpu/forgeagent/internal/auth"
+	"github.com/chenjpu/forgeagent/internal/database"
+	"github.com/chenjpu/forgeagent/internal/event"
+	"github.com/chenjpu/forgeagent/internal/state"
+)
+
+// DeliveryHistoryRecord is the root immutable delivery identity plus the
+// latest summary derived from all processing attempts.
+type DeliveryHistoryRecord struct {
+	Project                string
+	Delivery               string
+	Repo                   string
+	Domain                 string
+	Number                 int
+	Kind                   string
+	Action                 string
+	Actor                  string
+	URL                    string
+	TriggerCommentID       int64
+	ReceivedAt             time.Time
+	ReplayCount            int
+	LatestAttemptNo        int
+	LatestStatus           string
+	LatestWorkerID         string
+	LatestSessionID        string
+	CurrentReplyCommentID  int64
+	OriginalReplyCommentID int64
+	ReplayInProgress       bool
+	LastProcessedAt        *time.Time
+	LastReplayedAt         *time.Time
+}
+
+// DeliveryAttemptRecord is one append-only processing/replay attempt snapshot.
+// It contains metadata and outcome only, never raw payloads or comment text.
+type DeliveryAttemptRecord struct {
+	ProjectID       string
+	RootDelivery    string
+	AttemptNo       int
+	AttemptDelivery string
+	Trigger         string
+	ReplayOf        string
+	RequestedBy     string
+	RequestedAt     *time.Time
+	WorkerID        string
+	SessionID       string
+	Status          string
+	StartedAt       *time.Time
+	FinishedAt      *time.Time
+	DurationMS      int64
+	ErrorCode       string
+	ErrorSummary    string
+	ReplyCommentID  int64
+	ReplyAction     string
+	UsageDelivery   string
+}
+
+// DeliveryHistoryQuery narrows persisted history listing.
+type DeliveryHistoryQuery struct {
+	Project  string
+	Status   string
+	WorkerID string
+}
+
+// DeliveryHistoryBackend is implemented by the relational DB backend. NATS-only
+// deployments do not expose long-term delivery history.
+type DeliveryHistoryBackend interface {
+	UpsertDeliveryAttempt(record DeliveryHistoryRecord, attempt DeliveryAttemptRecord) error
+	RecordDeliveryReplay(record DeliveryHistoryRecord, attempt DeliveryAttemptRecord) error
+	ListDeliveryHistory(query DeliveryHistoryQuery, limit int) ([]DeliveryHistoryRecord, error)
+	GetDeliveryHistory(project, delivery string) (DeliveryHistoryRecord, []DeliveryAttemptRecord, bool, error)
+	FindDeliveryReplyComment(delivery string) (int64, bool, error)
+}
+
+func deliveryHistoryRecordFromDB(r database.DeliveryRecord) DeliveryHistoryRecord {
+	return DeliveryHistoryRecord{
+		Project: r.ProjectID, Delivery: r.Delivery, Repo: r.Repo, Domain: r.Domain, Number: r.Number,
+		Kind: r.Kind, Action: r.Action, Actor: r.Actor, URL: r.URL, TriggerCommentID: r.TriggerCommentID,
+		ReceivedAt: r.ReceivedAt, ReplayCount: r.ReplayCount, LatestAttemptNo: r.LatestAttemptNo,
+		LatestStatus: r.LatestStatus, LatestWorkerID: r.LatestWorkerID, LatestSessionID: r.LatestSessionID,
+		CurrentReplyCommentID: r.CurrentReplyCommentID, OriginalReplyCommentID: r.OriginalReplyCommentID,
+		ReplayInProgress: r.ReplayInProgress, LastProcessedAt: r.LastProcessedAt, LastReplayedAt: r.LastReplayedAt,
+	}
+}
+
+func deliveryRecordToDB(r DeliveryHistoryRecord) database.DeliveryRecord {
+	return database.DeliveryRecord{
+		ProjectID: r.Project, Delivery: r.Delivery, Repo: r.Repo, Domain: r.Domain, Number: r.Number,
+		Kind: r.Kind, Action: r.Action, Actor: r.Actor, URL: r.URL, TriggerCommentID: r.TriggerCommentID,
+		ReceivedAt: r.ReceivedAt, ReplayCount: r.ReplayCount, LatestAttemptNo: r.LatestAttemptNo,
+		LatestStatus: r.LatestStatus, LatestWorkerID: r.LatestWorkerID, LatestSessionID: r.LatestSessionID,
+		CurrentReplyCommentID: r.CurrentReplyCommentID, OriginalReplyCommentID: r.OriginalReplyCommentID,
+		ReplayInProgress: r.ReplayInProgress, LastProcessedAt: r.LastProcessedAt, LastReplayedAt: r.LastReplayedAt,
+	}
+}
+
+func deliveryAttemptToDB(a DeliveryAttemptRecord) database.DeliveryAttempt {
+	return database.DeliveryAttempt{
+		ProjectID: a.ProjectID, RootDelivery: a.RootDelivery, AttemptNo: a.AttemptNo,
+		AttemptDelivery: a.AttemptDelivery, Trigger: a.Trigger, ReplayOf: a.ReplayOf,
+		RequestedBy: a.RequestedBy, RequestedAt: a.RequestedAt, WorkerID: a.WorkerID,
+		SessionID: a.SessionID, Status: a.Status, StartedAt: a.StartedAt, FinishedAt: a.FinishedAt,
+		DurationMS: a.DurationMS, ErrorCode: a.ErrorCode, ErrorSummary: a.ErrorSummary,
+		ReplyCommentID: a.ReplyCommentID, ReplyAction: a.ReplyAction, UsageDelivery: a.UsageDelivery,
+	}
+}
+
+func deliveryAttemptFromDB(a database.DeliveryAttempt) DeliveryAttemptRecord {
+	return DeliveryAttemptRecord{
+		ProjectID: a.ProjectID, RootDelivery: a.RootDelivery, AttemptNo: a.AttemptNo,
+		AttemptDelivery: a.AttemptDelivery, Trigger: a.Trigger, ReplayOf: a.ReplayOf,
+		RequestedBy: a.RequestedBy, RequestedAt: a.RequestedAt, WorkerID: a.WorkerID,
+		SessionID: a.SessionID, Status: a.Status, StartedAt: a.StartedAt, FinishedAt: a.FinishedAt,
+		DurationMS: a.DurationMS, ErrorCode: a.ErrorCode, ErrorSummary: a.ErrorSummary,
+		ReplyCommentID: a.ReplyCommentID, ReplyAction: a.ReplyAction, UsageDelivery: a.UsageDelivery,
+	}
+}
+
+// UpsertDeliveryAttempt persists one idempotent processing attempt snapshot.
+func (b *DBBackend) UpsertDeliveryAttempt(record DeliveryHistoryRecord, attempt DeliveryAttemptRecord) error {
+	return b.db.UpsertDeliveryAttempt(deliveryRecordToDB(record), deliveryAttemptToDB(attempt))
+}
+
+// RecordDeliveryReplay appends a queued manual replay attempt.
+func (b *DBBackend) RecordDeliveryReplay(record DeliveryHistoryRecord, attempt DeliveryAttemptRecord) error {
+	return b.db.RecordReplayQueued(deliveryRecordToDB(record), deliveryAttemptToDB(attempt))
+}
+
+// ListDeliveryHistory returns persisted root records newest-updated first.
+func (b *DBBackend) ListDeliveryHistory(query DeliveryHistoryQuery, limit int) ([]DeliveryHistoryRecord, error) {
+	rows, err := b.db.ListDeliveries(database.DeliveryFilter{
+		Project: query.Project, Status: query.Status, WorkerID: query.WorkerID,
+	}, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DeliveryHistoryRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, deliveryHistoryRecordFromDB(row))
+	}
+	return out, nil
+}
+
+// GetDeliveryHistory returns one root record and its append-only attempts.
+func (b *DBBackend) GetDeliveryHistory(project, delivery string) (DeliveryHistoryRecord, []DeliveryAttemptRecord, bool, error) {
+	root, attempts, found, err := b.db.GetDelivery(project, delivery)
+	if err != nil || !found {
+		return DeliveryHistoryRecord{}, nil, found, err
+	}
+	out := make([]DeliveryAttemptRecord, 0, len(attempts))
+	for _, a := range attempts {
+		out = append(out, deliveryAttemptFromDB(a))
+	}
+	return deliveryHistoryRecordFromDB(root), out, true, nil
+}
+
+// FindDeliveryReplyComment resolves a root delivery's current bot comment ID.
+func (b *DBBackend) FindDeliveryReplyComment(delivery string) (int64, bool, error) {
+	return b.db.FindDeliveryReplyComment(delivery)
+}
+
+func (s *Server) deliveryHistory() (DeliveryHistoryBackend, bool) {
+	h, ok := s.backend.(DeliveryHistoryBackend)
+	return h, ok
+}
+
+func parseHistoryTime(raw string) *time.Time {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
+		if t, err := time.Parse(layout, raw); err == nil {
+			u := t.UTC()
+			return &u
+		}
+	}
+	return nil
+}
+
+func triggerCommentIDFromURL(raw string) int64 {
+	idx := strings.LastIndex(raw, "#issuecomment-")
+	if idx < 0 {
+		return 0
+	}
+	rest := raw[idx+len("#issuecomment-"):]
+	end := 0
+	for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
+		end++
+	}
+	if end == 0 {
+		return 0
+	}
+	id, err := strconv.ParseInt(rest[:end], 10, 64)
+	if err != nil || id < 0 {
+		return 0
+	}
+	return id
+}
+
+func eventHookEventStatus(ev state.HookEvent) string {
+	return strings.ToLower(strings.TrimSpace(ev.Status))
+}
+
+// SyncDeliveryHistory projects the bounded KV event/reply/processed/DLQ view
+// into the append-only PostgreSQL/SQLite delivery history ledger. It is
+// idempotent: terminal attempts are never rewritten and root summaries are
+// recomputed from attempt snapshots. NATS-only backends are a no-op.
+func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
+	history, ok := s.deliveryHistory()
+	if !ok {
+		return nil
+	}
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	events, err := s.backend.ListEvents(500)
+	if err != nil {
+		return err
+	}
+	events = s.attachWorkerStates(events)
+	events = s.attachEventErrors(events)
+	events = s.attachProcessingStates(events)
+	events = s.attachEventWorkers(events)
+	events = s.attachEventURLs(events)
+	replies, err := s.backend.ListReplies(500)
+	if err != nil {
+		replies = nil
+	}
+	replyByDelivery := make(map[string]state.ReplyRecord, len(replies))
+	var replyOrder []string
+	for _, r := range replies {
+		if r.Delivery == "" {
+			continue
+		}
+		prev, exists := replyByDelivery[r.Delivery]
+		if !exists {
+			replyOrder = append(replyOrder, r.Delivery)
+			replyByDelivery[r.Delivery] = r
+			continue
+		}
+		pt, rt := parseHistoryTime(prev.Time), parseHistoryTime(r.Time)
+		if rt != nil && (pt == nil || rt.After(*pt)) {
+			replyByDelivery[r.Delivery] = r
+		}
+	}
+	dlqByDelivery := map[string]state.DLQRecord{}
+	if b, ok := s.dlqBackend(); ok {
+		if records, err := b.ListDLQ(500); err == nil {
+			for _, rec := range records {
+				if rec.Delivery != "" {
+					dlqByDelivery[rec.Delivery] = rec
+				}
+			}
+		}
+	}
+	repoByProject := map[string]string{}
+	if doc, ok, err := s.loadDoc(); err == nil && ok {
+		for _, p := range doc.Projects {
+			repoByProject[p.ID] = p.Repo
+		}
+	}
+	processedLookup, hasProcessed := s.backend.(ProcessedWorkerBackend)
+	accepted := map[string]bool{}
+	for _, ev := range events {
+		if ev.Delivery != "" && eventHookEventStatus(ev) == "accepted" {
+			accepted[ev.Project+":"+ev.Delivery] = true
+		}
+	}
+	rootReplyCache := map[string]int64{}
+	currentReply := func(project, root string) int64 {
+		key := project + ":" + root
+		if v, ok := rootReplyCache[key]; ok {
+			return v
+		}
+		var v int64
+		if rec, _, found, err := history.GetDeliveryHistory(project, root); err == nil && found {
+			v = rec.CurrentReplyCommentID
+		}
+		rootReplyCache[key] = v
+		return v
+	}
+
+	// Process oldest first so replay attempts see the root's previous reply ID.
+	for i := len(events) - 1; i >= 0; i-- {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		ev := events[i]
+		project := strings.TrimSpace(ev.Project)
+		delivery := strings.TrimSpace(ev.Delivery)
+		if project == "" || delivery == "" {
+			continue
+		}
+		status := eventHookEventStatus(ev)
+		if (status == "ignored" || status == "duplicate") && accepted[project+":"+delivery] {
+			continue
+		}
+		reply, hasReply := replyByDelivery[delivery]
+		rootDelivery := delivery
+		trigger := "initial"
+		if ro := strings.TrimSpace(ev.ReplayOf); ro != "" {
+			rootDelivery = ro
+		} else if repOf := strings.TrimSpace(reply.ReplayOf); repOf != "" && repOf != delivery {
+			rootDelivery = repOf
+		}
+		if rootDelivery != delivery {
+			trigger = "manual_replay"
+			if ev.Event == "dlq_replay" {
+				trigger = "dlq_replay"
+			}
+		}
+		attemptStatus := ""
+		errorCode := ""
+		var startedAt, finishedAt *time.Time
+		startedAt = parseHistoryTime(ev.Time)
+		workerID := strings.TrimSpace(ev.WorkerID)
+		sessionID := ""
+		replyCommentID := int64(0)
+		replyAction := "none"
+		switch status {
+		case "ignored", "duplicate":
+			attemptStatus = status
+			finishedAt = startedAt
+		case "error":
+			attemptStatus = "failed"
+			errorCode = "publish_failed"
+			finishedAt = startedAt
+		case "rejected", "invalid":
+			attemptStatus = "failed"
+			errorCode = status
+			finishedAt = startedAt
+		case "accepted":
+			if rec, dead := dlqByDelivery[delivery]; dead {
+				attemptStatus = "dlq"
+				errorCode = strings.TrimSpace(rec.Reason)
+				if errorCode == "" {
+					errorCode = "dead_lettered"
+				}
+				finishedAt = parseHistoryTime(rec.FailedAt)
+				if finishedAt == nil {
+					finishedAt = startedAt
+				}
+			} else {
+				var processed state.ProcessedDelivery
+				hasProcessedRec := false
+				if hasProcessed {
+					if rec, found, err := processedLookup.GetProcessedDelivery(project + ":" + delivery); err == nil && found {
+						processed = rec
+						hasProcessedRec = true
+					}
+				}
+				if hasProcessedRec || hasReply {
+					if hasReply {
+						attemptStatus = "success"
+						finishedAt = parseHistoryTime(reply.Time)
+						if workerID == "" {
+							workerID = strings.TrimSpace(reply.WorkerID)
+						}
+						sessionID = strings.TrimSpace(reply.SessionID)
+						replyCommentID = reply.CommentID
+						if replyCommentID > 0 {
+							if trigger == "initial" {
+								replyAction = "created"
+							} else if prev := currentReply(project, rootDelivery); prev > 0 && prev == replyCommentID {
+								replyAction = "edited"
+							} else {
+								replyAction = "created"
+							}
+						}
+					} else {
+						attemptStatus = "skipped"
+					}
+					if hasProcessedRec {
+						if workerID == "" {
+							workerID = strings.TrimSpace(processed.WorkerID)
+						}
+						if finishedAt == nil {
+							finishedAt = parseHistoryTime(processed.FinishedAt)
+						}
+					}
+					if finishedAt == nil {
+						finishedAt = startedAt
+					}
+				} else if ev.ProcessingState == "success" {
+					attemptStatus = "success"
+					finishedAt = startedAt
+				} else {
+					// Still in-flight/queued; a replay queued attempt (if any)
+					// stays queued until a terminal outcome is observable.
+					continue
+				}
+			}
+		default:
+			continue
+		}
+		var durationMS int64
+		if startedAt != nil && finishedAt != nil && finishedAt.After(*startedAt) {
+			durationMS = finishedAt.Sub(*startedAt).Milliseconds()
+		}
+		url := strings.TrimSpace(ev.URL)
+		rootRecord := DeliveryHistoryRecord{
+			Project: project, Delivery: rootDelivery, Repo: repoByProject[project],
+			Domain: ev.Domain, Number: ev.Number, Kind: ev.Kind, Action: ev.Action,
+			Actor: ev.Actor, URL: url, TriggerCommentID: triggerCommentIDFromURL(url),
+		}
+		if startedAt != nil {
+			rootRecord.ReceivedAt = *startedAt
+		}
+		attemptRecord := DeliveryAttemptRecord{
+			ProjectID: project, RootDelivery: rootDelivery, AttemptDelivery: delivery,
+			Trigger: trigger, ReplayOf: rootDelivery, WorkerID: workerID, SessionID: sessionID,
+			Status: attemptStatus, StartedAt: startedAt, FinishedAt: finishedAt, DurationMS: durationMS,
+			ErrorCode: errorCode, ErrorSummary: "", ReplyCommentID: replyCommentID,
+			ReplyAction: replyAction, UsageDelivery: delivery,
+		}
+		if trigger != "initial" {
+			attemptRecord.RequestedAt = startedAt
+		}
+		if err := history.UpsertDeliveryAttempt(rootRecord, attemptRecord); err != nil {
+			s.logf("control: sync delivery history project=%s delivery=%s failed: %v", project, delivery, err)
+			continue
+		}
+		if trigger == "initial" && replyCommentID > 0 {
+			rootReplyCache[project+":"+rootDelivery] = replyCommentID
+		} else if replyCommentID > 0 {
+			rootReplyCache[project+":"+rootDelivery] = replyCommentID
+		}
+	}
+	_ = replyOrder
+	return nil
+}
+
+func requestedByFromContext(ctx context.Context) string {
+	if principal, ok := auth.PrincipalFromContext(ctx); ok {
+		return strings.TrimSpace(principal.Username)
+	}
+	return ""
+}
+
+// recordReplayQueued stores the queued attempt snapshot after a replay event is
+// published. Failures are logged and never roll back the published event; the
+// history projector will backfill the attempt once a terminal outcome appears.
+func (s *Server) recordReplayQueued(ctx context.Context, b event.Event, auditEvent, requestedBy string) {
+	history, ok := s.deliveryHistory()
+	if !ok || b.ReplayOf == "" {
+		return
+	}
+	now := s.now()
+	trigger := "manual_replay"
+	if auditEvent == "dlq_replay" {
+		trigger = "dlq_replay"
+	}
+	repo := strings.TrimSpace(b.Repo)
+	if repo == "" {
+		if doc, ok, err := s.loadDoc(); err == nil && ok {
+			if idx := findProject(&doc, b.Project); idx >= 0 {
+				repo = doc.Projects[idx].Repo
+			}
+		}
+	}
+	root := DeliveryHistoryRecord{
+		Project: b.Project, Delivery: b.ReplayOf, Repo: repo, Domain: b.Domain, Number: b.Number,
+		Kind: b.Kind, Action: b.Action, Actor: b.Actor, URL: b.URL,
+		ReceivedAt: now, TriggerCommentID: triggerCommentIDFromURL(b.URL),
+	}
+	attempt := DeliveryAttemptRecord{
+		ProjectID: b.Project, RootDelivery: b.ReplayOf, AttemptDelivery: b.Delivery,
+		Trigger: trigger, ReplayOf: b.ReplayOf, RequestedBy: requestedBy, RequestedAt: &now,
+		Status: "queued", StartedAt: &now, UsageDelivery: b.Delivery,
+	}
+	if err := history.RecordDeliveryReplay(root, attempt); err != nil {
+		if errors.Is(err, database.ErrDeliveryReplayInProgress) {
+			s.logf("control: replay already in progress project=%s delivery=%s", b.Project, b.Delivery)
+			return
+		}
+		s.logf("control: record replay attempt project=%s delivery=%s failed: %v", b.Project, b.Delivery, err)
+	}
+}

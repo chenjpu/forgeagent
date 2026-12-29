@@ -179,6 +179,69 @@ func (ProjectGuardDelivery) Configure(b *ant.ModelBuilder[ProjectGuardDelivery])
 	b.Index(&ProjectGuardDeliveries.ProjectID).And(&ProjectGuardDeliveries.Delivery).Unique()
 }
 
+// DeliveryRecord is the immutable identity and current summary of one webhook
+// delivery kept as long-term metadata history. Every manual replay appends a
+// DeliveryAttempt snapshot instead of creating another root record.
+type DeliveryRecord struct {
+	ant.Base
+	ProjectID              string
+	Delivery               string
+	Repo                   string
+	Domain                 string
+	Number                 int
+	Kind                   string
+	Action                 string
+	Actor                  string
+	URL                    string
+	TriggerCommentID       int64
+	ReceivedAt             time.Time
+	ReplayCount            int
+	LatestAttemptNo        int
+	LatestStatus           string
+	LatestWorkerID         string
+	LatestSessionID        string
+	CurrentReplyCommentID  int64
+	OriginalReplyCommentID int64
+	ReplayInProgress       bool
+	LastProcessedAt        *time.Time
+	LastReplayedAt         *time.Time
+}
+
+func (DeliveryRecord) Configure(b *ant.ModelBuilder[DeliveryRecord]) {
+	b.Index(&DeliveryRecords.ProjectID).And(&DeliveryRecords.Delivery).Unique()
+}
+
+// DeliveryAttempt is one append-only processing attempt snapshot for a root
+// delivery (initial processing or a manual replay). It stores metadata and
+// outcome only; comment bodies and raw webhook payloads never enter this table.
+type DeliveryAttempt struct {
+	ant.Base
+	ProjectID       string
+	RootDelivery    string
+	AttemptNo       int
+	AttemptDelivery string
+	Trigger         string
+	ReplayOf        string
+	RequestedBy     string
+	RequestedAt     *time.Time
+	WorkerID        string
+	SessionID       string
+	Status          string
+	StartedAt       *time.Time
+	FinishedAt      *time.Time
+	DurationMS      int64
+	ErrorCode       string
+	ErrorSummary    string
+	ReplyCommentID  int64
+	ReplyAction     string
+	UsageDelivery   string
+}
+
+func (DeliveryAttempt) Configure(b *ant.ModelBuilder[DeliveryAttempt]) {
+	b.Index(&DeliveryAttempts.ProjectID).And(&DeliveryAttempts.AttemptDelivery).Unique()
+	b.Index(&DeliveryAttempts.ProjectID).And(&DeliveryAttempts.RootDelivery).And(&DeliveryAttempts.AttemptNo).Unique()
+}
+
 // PlatformProjectionState tracks the newest DB-authored platform config
 // revision that must be projected into the NATS KV runtime cache. It is a
 // single-row cursor updated in the same transaction as the platform snapshot.
@@ -204,6 +267,8 @@ type AppDB struct {
 	ProjectGuardSlots        ant.Table[ProjectGuardSlot]
 	ProjectGuardResources    ant.Table[ProjectGuardResource]
 	ProjectGuardDeliveries   ant.Table[ProjectGuardDelivery]
+	DeliveryRecords          ant.Table[DeliveryRecord]
+	DeliveryAttempts         ant.Table[DeliveryAttempt]
 }
 
 var (
@@ -220,4 +285,6 @@ var (
 	ProjectGuardSlots        = ant.Fields[ProjectGuardSlot]()
 	ProjectGuardResources    = ant.Fields[ProjectGuardResource]()
 	ProjectGuardDeliveries   = ant.Fields[ProjectGuardDelivery]()
+	DeliveryRecords          = ant.Fields[DeliveryRecord]()
+	DeliveryAttempts         = ant.Fields[DeliveryAttempt]()
 )

@@ -2,10 +2,10 @@
 id: 3
 title: "中间层只存有界协调状态与短 TTL 观测，不做事件历史库"
 area: storage
-status: active
+status: amended
 tags: [KV, TTL, DLQ, inflight, pending, resources, audit, capacity]
-related: [2]
-changed_by: []
+related: [2, 40]
+changed_by: [40]
 code: [internal/state/kv.go, internal/state/journal.go, internal/state/store.go, internal/eventstream/eventstream.go]
 tests: [internal/state/journal_test.go, internal/state/kv_test.go]
 ---
@@ -22,3 +22,7 @@ tests: [internal/state/journal_test.go, internal/state/kv_test.go]
 - 数据量过大时应迁出长期审计/分析到外部日志/数据库，而不是把 JetStream KV 当数据仓库。
 
 拒绝的方案：无限保留全部 webhook/回复历史；用外部数据库作为默认强依赖（保留可选扩展位）。
+
+## Amendment（决策 40）
+
+启用关系型数据库时，已完成的投递长期元数据台账（`delivery_records` + `delivery_attempts`）写入 DB（决策 40），不写入 JetStream KV；KV 仍只保留有界协调状态与短 TTL 观测缓存。NATS-only 部署保持原有行为，历史不可用。

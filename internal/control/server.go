@@ -42,8 +42,9 @@ type Server struct {
 	logger  *log.Logger
 	now     func() time.Time
 
-	setupMu sync.Mutex // serialises read-modify-write of the platform doc
-	replay  atomic.Uint64
+	setupMu   sync.Mutex // serialises read-modify-write of the platform doc
+	historyMu sync.Mutex // serialises delivery history projection within this process
+	replay    atomic.Uint64
 }
 
 // NewServer builds a control server. logger may be nil.
@@ -144,6 +145,7 @@ func (s *Server) Handler() http.Handler {
 	forgeagentv1connect.RegisterProjectServiceHandler(connectServer, connectSvc)
 	forgeagentv1connect.RegisterWebhookServiceHandler(connectServer, connectSvc)
 	forgeagentv1connect.RegisterEventServiceHandler(connectServer, connectSvc)
+	forgeagentv1connect.RegisterDeliveryServiceHandler(connectServer, connectSvc)
 	forgeagentv1connect.RegisterDLQServiceHandler(connectServer, connectSvc)
 	forgeagentv1connect.RegisterWorkerServiceHandler(connectServer, connectSvc)
 	forgeagentv1connect.RegisterStateServiceHandler(connectServer, connectSvc)
@@ -1403,21 +1405,30 @@ func (s *Server) replayReplyTarget(delivery string) (replayOf string, replyComme
 		} else if found && rec.CommentID > 0 {
 			return delivery, rec.CommentID
 		}
-		return delivery, 0
-	}
-	replies, err := s.backend.ListReplies(500)
-	if err != nil {
-		s.logf("control: lookup replay reply delivery=%s failed: %v", delivery, err)
-		return delivery, 0
-	}
-	for _, rec := range replies {
-		if rec.Delivery == delivery && rec.CommentID > 0 {
-			return delivery, rec.CommentID
+	} else {
+		replies, err := s.backend.ListReplies(500)
+		if err != nil {
+			s.logf("control: lookup replay reply delivery=%s failed: %v", delivery, err)
+		} else {
+			for _, rec := range replies {
+				if rec.Delivery == delivery && rec.CommentID > 0 {
+					return delivery, rec.CommentID
+				}
+			}
+			for _, rec := range replies {
+				if rec.ReplayOf == delivery && rec.CommentID > 0 {
+					return delivery, rec.CommentID
+				}
+			}
 		}
 	}
-	for _, rec := range replies {
-		if rec.ReplayOf == delivery && rec.CommentID > 0 {
-			return delivery, rec.CommentID
+	// KV replies are TTL-bounded; fall back to the long-term history ledger so
+	// an older delivery can still be replayed and edit its bot comment.
+	if history, ok := s.deliveryHistory(); ok {
+		if commentID, found, err := history.FindDeliveryReplyComment(delivery); err != nil {
+			s.logf("control: lookup history replay reply delivery=%s failed: %v", delivery, err)
+		} else if found && commentID > 0 {
+			return delivery, commentID
 		}
 	}
 	return delivery, 0
@@ -1436,6 +1447,7 @@ func (s *Server) publishReplay(ctx context.Context, b event.Event, raw []byte, a
 			Time: now.Format(time.RFC3339Nano), Project: b.Project, Delivery: b.Delivery,
 			Event: auditEvent, Status: "error", Reason: "failed to publish replay",
 			Subject: subject, Kind: b.Kind, Action: b.Action, Domain: b.Domain, Number: b.Number, URL: b.URL,
+			ReplayOf: b.ReplayOf,
 		})
 		return subject, err
 	}
@@ -1443,8 +1455,10 @@ func (s *Server) publishReplay(ctx context.Context, b event.Event, raw []byte, a
 		Time: now.Format(time.RFC3339Nano), Project: b.Project, Delivery: b.Delivery,
 		Event: auditEvent, Status: "accepted", Reason: auditReason,
 		Subject: subject, Actor: b.Actor, Kind: b.Kind, Action: b.Action, Domain: b.Domain, Number: b.Number, URL: b.URL,
+		ReplayOf: b.ReplayOf,
 	})
 	s.audit(ctx, "replay."+auditEvent, "project:"+b.Project, fmt.Sprintf("domain=%s number=%d delivery=%s", b.Domain, b.Number, b.Delivery))
+	s.recordReplayQueued(ctx, b, auditEvent, requestedByFromContext(ctx))
 	s.logf("control: replay published project=%s subject=%s delivery=%s", b.Project, subject, b.Delivery)
 	return subject, nil
 }

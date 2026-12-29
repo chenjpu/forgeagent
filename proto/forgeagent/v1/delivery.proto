@@ -11,6 +11,93 @@ service EventService {
   rpc ReplayEvent(ReplayEventRequest) returns (ReplayEventResponse);
 }
 
+// DeliveryService exposes long-term delivery history (immutable root records
+// with append-only processing/replay attempt snapshots) and history replay.
+service DeliveryService {
+  rpc ListDeliveries(ListDeliveriesRequest) returns (ListDeliveriesResponse);
+  rpc GetDelivery(GetDeliveryRequest) returns (GetDeliveryResponse);
+  rpc ReplayDelivery(ReplayDeliveryRequest) returns (ReplayDeliveryResponse);
+}
+
+message DeliveryAttempt {
+  int32 attempt_no = 1;
+  string attempt_delivery = 2;
+  string trigger = 3;
+  string replay_of = 4;
+  string requested_by = 5;
+  string requested_at = 6;
+  string worker_id = 7;
+  string session_id = 8;
+  string status = 9;
+  string started_at = 10;
+  string finished_at = 11;
+  int64 duration_ms = 12;
+  string error_code = 13;
+  string error_summary = 14;
+  int64 reply_comment_id = 15;
+  string reply_action = 16;
+  string usage_delivery = 17;
+}
+
+message DeliveryRecord {
+  string project = 1;
+  string delivery = 2;
+  string repo = 3;
+  string domain = 4;
+  int32 number = 5;
+  string kind = 6;
+  string action = 7;
+  string actor = 8;
+  string url = 9;
+  int64 trigger_comment_id = 10;
+  string received_at = 11;
+  string status = 12;
+  string worker_id = 13;
+  string session_id = 14;
+  int64 reply_comment_id = 15;
+  int64 original_reply_comment_id = 16;
+  int32 replay_count = 17;
+  int32 latest_attempt_no = 18;
+  string last_processed_at = 19;
+  string last_replayed_at = 20;
+  bool replay_in_progress = 21;
+  repeated DeliveryAttempt attempts = 22;
+}
+
+message ListDeliveriesRequest {
+  int32 limit = 1;
+  string project = 2;
+  string status = 3;
+  string worker_id = 4;
+}
+
+message ListDeliveriesResponse {
+  repeated DeliveryRecord deliveries = 1;
+  bool available = 2;
+}
+
+message GetDeliveryRequest {
+  string project = 1;
+  string delivery = 2;
+}
+
+message GetDeliveryResponse {
+  DeliveryRecord delivery = 1;
+  bool available = 2;
+}
+
+message ReplayDeliveryRequest {
+  string project = 1;
+  string delivery = 2;
+}
+
+message ReplayDeliveryResponse {
+  string status = 1;
+  string delivery = 2;
+  string subject = 3;
+  Event event = 4;
+}
+
 // DLQService exposes dead-letter records and replay/delete operations.
 service DLQService {
   rpc ListDLQ(ListDLQRequest) returns (ListDLQResponse);

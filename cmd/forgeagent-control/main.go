@@ -115,7 +115,7 @@ func run(configPath string) error {
 			}
 		}()
 		backend = dbBackend
-		logger.Printf("control: relational database enabled driver=%s (users/agents/sessions/config history/audit/usage)", cfg.Database.Driver)
+		logger.Printf("control: relational database enabled driver=%s (users/agents/sessions/config history/audit/usage/delivery history)", cfg.Database.Driver)
 	}
 	if seeded, err := control.SeedIfEmpty(backend, cfg.SeedFile); err != nil {
 		return fmt.Errorf("seed platform config: %w", err)
@@ -129,6 +129,31 @@ func run(configPath string) error {
 	srv, err := control.NewServer(cfg, backend, pub, logger)
 	if err != nil {
 		return err
+	}
+	if cfg.Database.Enabled() {
+		historyDone := make(chan struct{})
+		defer func() { stop(); <-historyDone }()
+		go func() {
+			defer close(historyDone)
+			sync := func() {
+				syncCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+				defer cancel()
+				if err := srv.SyncDeliveryHistory(syncCtx); err != nil && ctx.Err() == nil {
+					logger.Printf("control: delivery history sync failed: %v", err)
+				}
+			}
+			sync()
+			ticker := time.NewTicker(2 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					sync()
+				}
+			}
+		}()
 	}
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {

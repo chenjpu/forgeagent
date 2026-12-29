@@ -48,7 +48,7 @@ tests: [path/to/test]
 |---|---|---|---|
 | [1](001-three-process-jetstream-gateway.md) | 三进程网关：relay / control / worker + NATS JetStream | active | architecture |
 | [2](002-metadata-only-events-gitea-authoritative.md) | 事件只带元数据，Gitea 是权威历史与上下文源 | active | architecture |
-| [3](003-bounded-ttl-state-not-history-store.md) | 中间层只存有界协调状态与短 TTL 观测，不做事件历史库 | active | storage |
+| [3](003-bounded-ttl-state-not-history-store.md) | 中间层只存有界协调状态与短 TTL 观测，不做事件历史库 | amended | storage |
 | [4](004-bot-credentials-separated-and-controlled.md) | 机器人账号凭据与操作凭据分离，由控制面配置并校验 | active | security |
 | [5](005-connectrpc-protobuf-single-api-react-spa.md) | 控制面以 protobuf + ConnectRPC v2 为唯一契约，React 纯静态 SPA | active | api/frontend |
 | [6](006-project-workspace-and-runtime-evolution.md) | 项目工作区与 Agent Runtime 适配器作为演进边界 | amended | architecture |
@@ -85,3 +85,4 @@ tests: [path/to/test]
 | [37](037-workflow-kit-export.md) | 项目接入套件 Phase 1：workflow 模板导出与标签清单 | active | api |
 | [38](038-replay-edit-original-reply.md) | 手动重放覆盖原回复评论并保留投递关联 | active | architecture |
 | [39](039-worker-version-compatibility.md) | Worker 版本兼容检查、警告与自动不可用 | active | architecture |
+| [40](040-delivery-history-and-attempt-snapshots.md) | 投递历史台账：根投递记录 + 只追加的处理/重放尝试快照 | active | storage |

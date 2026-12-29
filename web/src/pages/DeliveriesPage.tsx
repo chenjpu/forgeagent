@@ -1,5 +1,5 @@
 import { ExportOutlined, EyeOutlined, PlayCircleOutlined, SearchOutlined } from "@ant-design/icons";
-import { Alert, App, Button, Card, Descriptions, Drawer, Input, Select, Space, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Descriptions, Drawer, Input, Select, Space, Table, Tabs, Tag, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,6 +13,7 @@ import { errorMessageKey } from "../lib/errors";
 import { matchesQuery, uniqueSorted } from "../lib/filter";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import { formatDateTime } from "../lib/time";
+import { DeliveryHistoryTab } from "./DeliveryHistoryTab";
 import type { HookEvent } from "../gen/forgeagent/v1/delivery_pb";
 
 function statusColor(status: string): string {
@@ -38,6 +39,7 @@ export function DeliveriesPage() {
   const me = useMe();
   const role = me.data?.user?.role ?? "viewer";
   const canOperator = role === "owner" || role === "admin" || role === "operator";
+  const [activeTab, setActiveTab] = useState("active");
   const [query, setQuery] = useState("");
   const [projectFilter, setProjectFilter] = useState<string | undefined>();
   const [statusFilter, setStatusFilter] = useState<string | undefined>("accepted");
@@ -84,6 +86,11 @@ export function DeliveriesPage() {
       rows.filter((ev) => {
         if (scopedProjects.length && !scopedProjects.includes(ev.project)) return false;
         if (scopedWorker && ev.workerId !== scopedWorker) return false;
+        // The active tab only shows in-flight deliveries; terminal records
+        // move to the persistent History tab.
+        if (ev.status !== "accepted") return false;
+        if (ev.processingState === "success") return false;
+        if (ev.workerErrorSource === "dlq") return false;
         return true;
       }),
     [rows, scopedProjects, scopedWorker],
@@ -172,15 +179,23 @@ export function DeliveriesPage() {
         />
       </div>
       <Card>
-        <AsyncView
-          query={events}
-          isEmpty={(d) => d.events.length === 0}
-          emptyTitle={t("deliveries.empty")}
-          onRetry={() => void events.refetch()}
-          retrying={events.isFetching}
-        >
-          {() => (
-            <>
+        <Tabs
+          activeKey={activeTab}
+          onChange={setActiveTab}
+          items={[
+            {
+              key: "active",
+              label: `${t("deliveries.activeTab")}（${scopedRows.length}）`,
+              children: (
+                <AsyncView
+                  query={events}
+                  isEmpty={(d) => d.events.length === 0}
+                  emptyTitle={t("deliveries.empty")}
+                  onRetry={() => void events.refetch()}
+                  retrying={events.isFetching}
+                >
+                  {() => (
+                    <>
               {scopedWorker || scopedProjects.length > 0 ? (
                 <Alert
                   type="info"
@@ -318,8 +333,17 @@ export function DeliveriesPage() {
                 ]}
               />
             </>
-          )}
-        </AsyncView>
+                  )}
+                </AsyncView>
+              ),
+            },
+            {
+              key: "history",
+              label: t("deliveries.historyTab"),
+              children: <DeliveryHistoryTab />,
+            },
+          ]}
+        />
       </Card>
 
       <Drawer
