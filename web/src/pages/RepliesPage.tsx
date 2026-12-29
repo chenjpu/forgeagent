@@ -91,6 +91,12 @@ export function RepliesPage() {
                     render: (v: string) => <span className="mono">{v}</span>,
                   },
                   {
+                    title: t("replies.comment"),
+                    dataIndex: "commentId",
+                    width: 100,
+                    render: (v: bigint) => (v ? `#${v.toString()}` : "-"),
+                  },
+                  {
                     title: t("replies.delivery"),
                     dataIndex: "delivery",
                     render: (v: string) => <span className="mono">{v}</span>,
@@ -141,6 +147,14 @@ export function RepliesPage() {
             <Descriptions.Item label={t("replies.delivery")}>
               <Typography.Text className="mono" copyable>
                 {detail.delivery || "-"}
+              </Typography.Text>
+            </Descriptions.Item>
+            <Descriptions.Item label={t("replies.comment")}>
+              {detail.commentId ? `#${detail.commentId.toString()}` : "-"}
+            </Descriptions.Item>
+            <Descriptions.Item label={t("replies.replayOf")}>
+              <Typography.Text className="mono" copyable>
+                {detail.replayOf || "-"}
               </Typography.Text>
             </Descriptions.Item>
             <Descriptions.Item label={t("replies.session")}>

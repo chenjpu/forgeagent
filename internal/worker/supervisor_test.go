@@ -46,6 +46,9 @@ type fakeGitea struct {
 	nextPR             int
 	failNextCreate     int
 	createAttempts     int
+	failNextEdit       int
+	notFoundNextEdit   int
+	commentEdits       []int64
 	pullCreateAttempts int
 	failNextPRCreate   int
 }
@@ -135,6 +138,38 @@ func (f *fakeGitea) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeTestJSON(w, http.StatusOK, issue)
+
+	case len(parts) == 3 && parts[0] == "issues" && parts[1] == "comments" && r.Method == http.MethodPatch:
+		id, _ := strconv.ParseInt(parts[2], 10, 64)
+		if f.failNextEdit > 0 {
+			f.failNextEdit--
+			http.Error(w, "injected edit failure", http.StatusInternalServerError)
+			return
+		}
+		if f.notFoundNextEdit > 0 {
+			f.notFoundNextEdit--
+			http.Error(w, "comment not found", http.StatusNotFound)
+			return
+		}
+		var in struct {
+			Body string `json:"body"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		for n, list := range f.comments {
+			for i := range list {
+				if list[i].ID == id {
+					list[i].Body = in.Body
+					f.comments[n] = list
+					f.commentEdits = append(f.commentEdits, id)
+					writeTestJSON(w, http.StatusOK, list[i])
+					return
+				}
+			}
+		}
+		http.Error(w, "comment not found", http.StatusNotFound)
 
 	case len(parts) == 3 && parts[0] == "issues" && parts[2] == "comments":
 		n, _ := strconv.Atoi(parts[1])
@@ -259,6 +294,42 @@ func (f *fakeGitea) failNextCreates(n int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failNextCreate = n
+}
+
+func (f *fakeGitea) failNextEdits(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failNextEdit = n
+}
+
+func (f *fakeGitea) notFoundNextEdits(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.notFoundNextEdit = n
+}
+
+func (f *fakeGitea) deleteComment(number int, id int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var kept []gitea.Comment
+	for _, c := range f.comments[number] {
+		if c.ID != id {
+			kept = append(kept, c)
+		}
+	}
+	f.comments[number] = kept
+}
+
+func (f *fakeGitea) editsFor(id int64) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, edited := range f.commentEdits {
+		if edited == id {
+			n++
+		}
+	}
+	return n
 }
 
 func (f *fakeGitea) failNextPRCreates(n int) {
@@ -871,6 +942,159 @@ func TestSupervisorManualReplayForcesTurn(t *testing.T) {
 	}
 	if !f.processed("demo:replay-1") || f.pendingCount() != 0 {
 		t.Fatalf("after replay: processed=%v pending=%d", f.processed("demo:replay-1"), f.pendingCount())
+	}
+}
+
+func TestSupervisorManualReplayEditsOriginalReplyComment(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.g.seedIssue(15, gitea.Issue{Title: "Replay edit", Body: "Body", State: "open"})
+	human := f.g.addHumanComment(15, "alice", "@agent explain the issue")
+	if err := f.sup.handle(ctx, issueCommentEvent("d-1", 15)); err != nil {
+		t.Fatalf("handle d-1: %v", err)
+	}
+	comments := f.g.commentsFor(15)
+	if len(comments) != 2 {
+		t.Fatalf("comments after d-1 = %d, want 2", len(comments))
+	}
+	original := comments[1]
+
+	replay := issueCommentEvent("replay-edit-1", 15)
+	replay.Replay = true
+	replay.ReplayOf = "d-1"
+	replay.ReplyCommentID = original.ID
+	if err := f.sup.handle(ctx, replay); err != nil {
+		t.Fatalf("handle replay-edit-1: %v", err)
+	}
+	comments = f.g.commentsFor(15)
+	if len(comments) != 2 {
+		t.Fatalf("replay must edit the original reply, comments = %d", len(comments))
+	}
+	if comments[1].ID != original.ID {
+		t.Fatalf("replay changed comment identity: got %d want %d", comments[1].ID, original.ID)
+	}
+	if !strings.Contains(comments[1].Body, "assistant reply #2") ||
+		!strings.Contains(comments[1].Body, "<!-- forgeagent:v1 delivery=replay-edit-1 ") ||
+		!strings.Contains(comments[1].Body, "replay_of=d-1") {
+		t.Fatalf("edited replay reply = %q", comments[1].Body)
+	}
+	if f.g.editsFor(original.ID) != 1 {
+		t.Fatalf("edits for original = %d, want 1", f.g.editsFor(original.ID))
+	}
+	rec, _ := f.resource("gitea/demo/issue/15")
+	if rec.Checkpoint == nil || rec.Checkpoint.LastReplyID != original.ID {
+		t.Fatalf("checkpoint after replay = %+v", rec.Checkpoint)
+	}
+
+	// A second replay of the original delivery (looked up via the replay_of
+	// marker, without an explicit comment ID) still edits the same comment.
+	replay2 := issueCommentEvent("replay-edit-2", 15)
+	replay2.Replay = true
+	replay2.ReplayOf = "d-1"
+	if err := f.sup.handle(ctx, replay2); err != nil {
+		t.Fatalf("handle replay-edit-2: %v", err)
+	}
+	comments = f.g.commentsFor(15)
+	if len(comments) != 2 || comments[1].ID != original.ID ||
+		!strings.Contains(comments[1].Body, "assistant reply #3") ||
+		!strings.Contains(comments[1].Body, "delivery=replay-edit-2") ||
+		!strings.Contains(comments[1].Body, "replay_of=d-1") {
+		t.Fatalf("second replay comments = %+v", comments)
+	}
+	if f.g.editsFor(original.ID) != 2 {
+		t.Fatalf("edits after second replay = %d, want 2", f.g.editsFor(original.ID))
+	}
+
+	// A target ID that no longer exists falls back to creating a new comment.
+	f.g.deleteComment(15, original.ID)
+	replay3 := issueCommentEvent("replay-edit-3", 15)
+	replay3.Replay = true
+	replay3.ReplayOf = "d-1"
+	replay3.ReplyCommentID = original.ID
+	if err := f.sup.handle(ctx, replay3); err != nil {
+		t.Fatalf("handle replay-edit-3: %v", err)
+	}
+	comments = f.g.commentsFor(15)
+	if len(comments) != 2 {
+		t.Fatalf("missing target fallback should create one comment, got %d", len(comments))
+	}
+	recreated := comments[len(comments)-1]
+	if recreated.ID == original.ID || !strings.Contains(recreated.Body, "assistant reply #4") ||
+		!strings.Contains(recreated.Body, "delivery=replay-edit-3") ||
+		!strings.Contains(recreated.Body, "replay_of=d-1") {
+		t.Fatalf("recreated reply = %+v", recreated)
+	}
+
+	// A human target is never edited, even if it quotes a forgeagent marker.
+	humanWithMarker := f.g.addHumanComment(15, "alice", human.Body+"\n\n<!-- forgeagent:v1 delivery=x msg=y worker_id=worker-1 -->")
+	beforeHuman := humanWithMarker.Body
+	replay4 := issueCommentEvent("replay-edit-4", 15)
+	replay4.Replay = true
+	replay4.ReplayOf = "d-1"
+	replay4.ReplyCommentID = humanWithMarker.ID
+	if err := f.sup.handle(ctx, replay4); err != nil {
+		t.Fatalf("handle replay-edit-4: %v", err)
+	}
+	comments = f.g.commentsFor(15)
+	if f.g.editsFor(humanWithMarker.ID) != 0 {
+		t.Fatalf("human comment %d must never be edited", humanWithMarker.ID)
+	}
+	for _, c := range comments {
+		if c.ID == humanWithMarker.ID && c.Body != beforeHuman {
+			t.Fatalf("human comment body changed: %q", c.Body)
+		}
+	}
+	if len(comments) != 4 {
+		t.Fatalf("invalid target fallback comments = %d, want 4", len(comments))
+	}
+
+	// Edit failures do not append a duplicate and can be retried safely.
+	validTarget := comments[len(comments)-1]
+	f.g.failNextEdits(1)
+	replay5 := issueCommentEvent("replay-edit-5", 15)
+	replay5.Replay = true
+	replay5.ReplayOf = "replay-edit-4"
+	replay5.ReplyCommentID = validTarget.ID
+	beforeCount := len(f.g.commentsFor(15))
+	err := f.sup.handle(ctx, replay5)
+	if err == nil || !strings.Contains(err.Error(), "edit gitea comment") {
+		t.Fatalf("handle replay-edit-5 error = %v, want edit failure", err)
+	}
+	if f.processed("demo:replay-edit-5") {
+		t.Fatal("failed edit must not be marked processed")
+	}
+	if got := len(f.g.commentsFor(15)); got != beforeCount {
+		t.Fatalf("failed edit created duplicate comment: %d -> %d", beforeCount, got)
+	}
+	if err := f.sup.handle(ctx, replay5); err != nil {
+		t.Fatalf("retry replay-edit-5: %v", err)
+	}
+	if got := len(f.g.commentsFor(15)); got != beforeCount {
+		t.Fatalf("retried edit created duplicate comment: %d -> %d", beforeCount, got)
+	}
+	if f.g.editsFor(validTarget.ID) != 1 {
+		t.Fatalf("valid target edits = %d, want 1", f.g.editsFor(validTarget.ID))
+	}
+
+	// A race where the target disappeared between fetch and edit (404) also
+	// falls back to creating a new reply instead of failing or overwriting.
+	beforeCount = len(f.g.commentsFor(15))
+	f.g.notFoundNextEdits(1)
+	replay6 := issueCommentEvent("replay-edit-6", 15)
+	replay6.Replay = true
+	replay6.ReplayOf = "replay-edit-5"
+	replay6.ReplyCommentID = validTarget.ID
+	if err := f.sup.handle(ctx, replay6); err != nil {
+		t.Fatalf("handle replay-edit-6: %v", err)
+	}
+	comments = f.g.commentsFor(15)
+	if len(comments) != beforeCount+1 {
+		t.Fatalf("404 fallback comments = %d, want %d", len(comments), beforeCount+1)
+	}
+	created := comments[len(comments)-1]
+	if created.User.Login != "botuser" || !strings.Contains(created.Body, "delivery=replay-edit-6") ||
+		!strings.Contains(created.Body, "replay_of=replay-edit-5") {
+		t.Fatalf("404 fallback reply = %+v", created)
 	}
 }
 

@@ -55,7 +55,19 @@ func workerAttributionLine(workerID, role string) string {
 // the hidden marker. The marker keeps delivery/msg first for backward
 // compatible duplicate detection and appends worker_id for audit correlation.
 func buildReplyBody(reply, workerID, role, delivery, msgID string) string {
-	marker := fmt.Sprintf(replyMarkerFmt, delivery, msgID, markerSafeWorkerID(workerID))
+	return buildReplyBodyWithReplay(reply, workerID, role, delivery, msgID, "")
+}
+
+// buildReplyBodyWithReplay additionally records replay_of=<root> in the hidden
+// marker so repeated manual replays can still find the edited bot comment even
+// after its delivery token has been updated.
+func buildReplyBodyWithReplay(reply, workerID, role, delivery, msgID, replayOf string) string {
+	var marker string
+	if replayOf = strings.TrimSpace(replayOf); replayOf != "" {
+		marker = fmt.Sprintf(replyReplayMarkerFmt, delivery, msgID, markerSafeWorkerID(workerID), replayOf)
+	} else {
+		marker = fmt.Sprintf(replyMarkerFmt, delivery, msgID, markerSafeWorkerID(workerID))
+	}
 	return workerAttributionLine(workerID, role) + "\n\n" + reply + marker
 }
 

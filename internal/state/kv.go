@@ -608,6 +608,45 @@ func (s *KVStore) ListReplies(limit int) ([]ReplyRecord, error) {
 	return out, nil
 }
 
+// FindReplyByDelivery resolves the most specific reply record associated with
+// a delivery. It prefers an exact delivery match with a saved Gitea comment ID,
+// then any replay record whose replay_of points at the delivery, and finally a
+// legacy exact match without a comment ID. The replies bucket is TTL-bounded.
+func (s *KVStore) FindReplyByDelivery(delivery string) (ReplyRecord, bool, error) {
+	delivery = strings.TrimSpace(delivery)
+	if delivery == "" {
+		return ReplyRecord{}, false, nil
+	}
+	entries, err := s.allEntries(s.replies, true)
+	if err != nil {
+		return ReplyRecord{}, false, err
+	}
+	var best ReplyRecord
+	var bestRank int
+	found := false
+	for _, e := range entries {
+		var rec ReplyRecord
+		if err := json.Unmarshal(e.Value(), &rec); err != nil {
+			continue
+		}
+		rank := 0
+		switch {
+		case rec.Delivery == delivery && rec.CommentID > 0:
+			rank = 3
+		case rec.ReplayOf == delivery && rec.CommentID > 0:
+			rank = 2
+		case rec.Delivery == delivery:
+			rank = 1
+		default:
+			continue
+		}
+		if !found || rank > bestRank || (rank == bestRank && rec.Time > best.Time) {
+			best, bestRank, found = rec, rank, true
+		}
+	}
+	return best, found, nil
+}
+
 // DeleteProjectState removes all KV state belonging to one project (resources,
 // pending outbox, processed delivery markers, replies and events). It is used
 // by the control plane when decommissioning or resetting a project.

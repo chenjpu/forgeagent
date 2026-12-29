@@ -464,6 +464,11 @@ message Reply {
   string session_id = 8;
   int32 bytes = 9;
   string excerpt = 10;
+  // comment_id is the Gitea comment this reply was posted to / edited in place.
+  int64 comment_id = 11;
+  // replay_of is the original delivery when this reply was produced by a
+  // manual replay that edited the original reply comment in place.
+  string replay_of = 12;
 }
 
 message ListRepliesRequest {

@@ -34,8 +34,13 @@ type ReplyRecord struct {
 	Number    int    `json:"number,omitempty"`
 	Delivery  string `json:"delivery"`
 	SessionID string `json:"session_id"`
-	Bytes     int    `json:"bytes"`
-	Excerpt   string `json:"excerpt,omitempty"`
+	// CommentID is the Gitea comment created or edited in place for this reply.
+	CommentID int64 `json:"comment_id,omitempty"`
+	// ReplayOf records the original delivery when a manual replay updated an
+	// existing bot reply comment instead of creating a new one.
+	ReplayOf string `json:"replay_of,omitempty"`
+	Bytes    int    `json:"bytes"`
+	Excerpt  string `json:"excerpt,omitempty"`
 }
 
 // WorkerHeartbeat is posted by workers to relay /api/workers/heartbeat.

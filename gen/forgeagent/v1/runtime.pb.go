@@ -3506,17 +3506,22 @@ func (x *ResetSessionResponse) GetKey() string {
 }
 
 type Reply struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Time          string                 `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
-	WorkerId      string                 `protobuf:"bytes,2,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
-	Project       string                 `protobuf:"bytes,3,opt,name=project,proto3" json:"project,omitempty"`
-	Key           string                 `protobuf:"bytes,4,opt,name=key,proto3" json:"key,omitempty"`
-	Domain        string                 `protobuf:"bytes,5,opt,name=domain,proto3" json:"domain,omitempty"`
-	Number        int32                  `protobuf:"varint,6,opt,name=number,proto3" json:"number,omitempty"`
-	Delivery      string                 `protobuf:"bytes,7,opt,name=delivery,proto3" json:"delivery,omitempty"`
-	SessionId     string                 `protobuf:"bytes,8,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Bytes         int32                  `protobuf:"varint,9,opt,name=bytes,proto3" json:"bytes,omitempty"`
-	Excerpt       string                 `protobuf:"bytes,10,opt,name=excerpt,proto3" json:"excerpt,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Time      string                 `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
+	WorkerId  string                 `protobuf:"bytes,2,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	Project   string                 `protobuf:"bytes,3,opt,name=project,proto3" json:"project,omitempty"`
+	Key       string                 `protobuf:"bytes,4,opt,name=key,proto3" json:"key,omitempty"`
+	Domain    string                 `protobuf:"bytes,5,opt,name=domain,proto3" json:"domain,omitempty"`
+	Number    int32                  `protobuf:"varint,6,opt,name=number,proto3" json:"number,omitempty"`
+	Delivery  string                 `protobuf:"bytes,7,opt,name=delivery,proto3" json:"delivery,omitempty"`
+	SessionId string                 `protobuf:"bytes,8,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Bytes     int32                  `protobuf:"varint,9,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	Excerpt   string                 `protobuf:"bytes,10,opt,name=excerpt,proto3" json:"excerpt,omitempty"`
+	// comment_id is the Gitea comment this reply was posted to / edited in place.
+	CommentId int64 `protobuf:"varint,11,opt,name=comment_id,json=commentId,proto3" json:"comment_id,omitempty"`
+	// replay_of is the original delivery when this reply was produced by a
+	// manual replay that edited the original reply comment in place.
+	ReplayOf      string `protobuf:"bytes,12,opt,name=replay_of,json=replayOf,proto3" json:"replay_of,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3617,6 +3622,20 @@ func (x *Reply) GetBytes() int32 {
 func (x *Reply) GetExcerpt() string {
 	if x != nil {
 		return x.Excerpt
+	}
+	return ""
+}
+
+func (x *Reply) GetCommentId() int64 {
+	if x != nil {
+		return x.CommentId
+	}
+	return 0
+}
+
+func (x *Reply) GetReplayOf() string {
+	if x != nil {
+		return x.ReplayOf
 	}
 	return ""
 }
@@ -4024,7 +4043,7 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\x06number\x18\x04 \x01(\x05R\x06number\"@\n" +
 	"\x14ResetSessionResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x10\n" +
-	"\x03key\x18\x02 \x01(\tR\x03key\"\xff\x01\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key\"\xbb\x02\n" +
 	"\x05Reply\x12\x12\n" +
 	"\x04time\x18\x01 \x01(\tR\x04time\x12\x1b\n" +
 	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12\x18\n" +
@@ -4037,7 +4056,10 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"session_id\x18\b \x01(\tR\tsessionId\x12\x14\n" +
 	"\x05bytes\x18\t \x01(\x05R\x05bytes\x12\x18\n" +
 	"\aexcerpt\x18\n" +
-	" \x01(\tR\aexcerpt\"*\n" +
+	" \x01(\tR\aexcerpt\x12\x1d\n" +
+	"\n" +
+	"comment_id\x18\v \x01(\x03R\tcommentId\x12\x1b\n" +
+	"\treplay_of\x18\f \x01(\tR\breplayOf\"*\n" +
 	"\x12ListRepliesRequest\x12\x14\n" +
 	"\x05limit\x18\x01 \x01(\x05R\x05limit\"E\n" +
 	"\x13ListRepliesResponse\x12.\n" +

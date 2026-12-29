@@ -49,6 +49,12 @@ type Publisher interface {
 	Publish(ctx context.Context, subject string, data []byte) error
 }
 
+// ReplyLookupBackend resolves the reply record produced by an original
+// delivery so manual replay events can edit the same bot comment in place.
+type ReplyLookupBackend interface {
+	FindReplyByDelivery(delivery string) (state.ReplyRecord, bool, error)
+}
+
 // ProjectLeaseLister is the optional project-level active-worker ownership
 // surface (sticky Phase 0) exposed by KV-backed control planes.
 type ProjectLeaseLister interface {

@@ -75,6 +75,9 @@ type ResourceState struct {
 	ApprovedRound           int    `json:"approved_round,omitempty"`
 	ApprovedCommentID       int64  `json:"approved_comment_id,omitempty"`
 	ApprovedDesignCommentID int64  `json:"approved_design_comment_id,omitempty"`
+	// ApprovedReplyCommentID is the bot confirmation comment for the approval;
+	// replays of the approval event edit this comment in place.
+	ApprovedReplyCommentID int64 `json:"approved_reply_comment_id,omitempty"`
 	// Branch / PullRequestURL record the last published change for this
 	// resource when publish.enabled is turned on.
 	Branch         string `json:"branch,omitempty"`

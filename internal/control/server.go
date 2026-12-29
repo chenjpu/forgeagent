@@ -1271,11 +1271,13 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	delivery := fmt.Sprintf("replay-%d-%d", now.UnixNano(), s.replay.Add(1))
+	replayOf, replyCommentID := s.replayReplyTarget(req.Delivery)
 	b := event.Event{
 		Schema: event.SchemaV1, Delivery: delivery, Provider: event.ProviderGitea,
 		Project: p.ID, Repo: p.Repo, Domain: req.Domain, Number: req.Number,
 		Kind: req.Kind, Action: req.Action, Actor: strings.TrimSpace(req.Actor),
 		URL: req.URL, TS: now.Format(time.RFC3339), Replay: true,
+		ReplayOf: replayOf, ReplyCommentID: replyCommentID,
 	}
 	if err := b.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid replay event: "+err.Error())
@@ -1287,6 +1289,42 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.publishReplayEvent(w, r, b, raw, "replay", "manual replay")
+}
+
+// replayReplyTarget returns the original delivery being replayed and, when a
+// previously recorded bot reply exists for it, the Gitea comment ID that the
+// worker should edit in place. Lookup failures are best effort: the worker can
+// still find the bot reply via the replay_of marker.
+func (s *Server) replayReplyTarget(delivery string) (replayOf string, replyCommentID int64) {
+	delivery = strings.TrimSpace(delivery)
+	if delivery == "" {
+		return "", 0
+	}
+	if lookup, ok := s.backend.(ReplyLookupBackend); ok {
+		rec, found, err := lookup.FindReplyByDelivery(delivery)
+		if err != nil {
+			s.logf("control: lookup replay reply delivery=%s failed: %v", delivery, err)
+		} else if found && rec.CommentID > 0 {
+			return delivery, rec.CommentID
+		}
+		return delivery, 0
+	}
+	replies, err := s.backend.ListReplies(500)
+	if err != nil {
+		s.logf("control: lookup replay reply delivery=%s failed: %v", delivery, err)
+		return delivery, 0
+	}
+	for _, rec := range replies {
+		if rec.Delivery == delivery && rec.CommentID > 0 {
+			return delivery, rec.CommentID
+		}
+	}
+	for _, rec := range replies {
+		if rec.ReplayOf == delivery && rec.CommentID > 0 {
+			return delivery, rec.CommentID
+		}
+	}
+	return delivery, 0
 }
 
 // publishReplay publishes a replay event to the prefixed JetStream event
@@ -1468,11 +1506,20 @@ func (s *Server) handleReplayDLQ(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	delivery := fmt.Sprintf("replay-%d-%d", now.UnixNano(), s.replay.Add(1))
+	originalDelivery := strings.TrimSpace(stored.ReplayOf)
+	if originalDelivery == "" {
+		originalDelivery = strings.TrimSpace(stored.Delivery)
+	}
+	if originalDelivery == "" {
+		originalDelivery = strings.TrimSpace(rec.Delivery)
+	}
+	replayOf, replyCommentID := s.replayReplyTarget(originalDelivery)
 	nb := event.Event{
 		Schema: event.SchemaV1, Delivery: delivery, Provider: event.ProviderGitea,
 		Project: p.ID, Repo: p.Repo, Domain: domain, Number: number,
 		Kind: kind, Action: action, Actor: stored.Actor, URL: stored.URL,
 		TS: now.Format(time.RFC3339), Replay: true,
+		ReplayOf: replayOf, ReplyCommentID: replyCommentID,
 	}
 	if strings.TrimSpace(nb.URL) == "" {
 		nb.URL = resourceURL(p, domain, number)

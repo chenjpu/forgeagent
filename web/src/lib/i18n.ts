@@ -428,6 +428,8 @@ const resources = {
         project: "项目",
         key: "资源 Key",
         delivery: "Delivery",
+        comment: "Gitea 评论",
+        replayOf: "原投递（覆盖重放）",
         session: "Session ID",
         bytes: "字节数",
         excerpt: "摘要",

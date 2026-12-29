@@ -299,6 +299,14 @@ func (b *DBBackend) DeleteWorker(workerID string) error { return b.kv.DeleteWork
 func (b *DBBackend) ListReplies(limit int) ([]state.ReplyRecord, error) {
 	return b.kv.ListReplies(limit)
 }
+
+// FindReplyByDelivery delegates replay reply lookup to the hot KV reply log.
+func (b *DBBackend) FindReplyByDelivery(delivery string) (state.ReplyRecord, bool, error) {
+	if lookup, ok := b.kv.(ReplyLookupBackend); ok {
+		return lookup.FindReplyByDelivery(delivery)
+	}
+	return state.ReplyRecord{}, false, nil
+}
 func (b *DBBackend) Resources() (map[string]state.ResourceState, error) { return b.kv.Resources() }
 
 // ListProjectLeases delegates the hot project-lease records to KV.

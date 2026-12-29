@@ -118,6 +118,30 @@ func (m *memBackend) ListReplies(limit int) ([]state.ReplyRecord, error) {
 	return out, nil
 }
 
+func (m *memBackend) FindReplyByDelivery(delivery string) (state.ReplyRecord, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var best state.ReplyRecord
+	bestRank, found := 0, false
+	for _, rec := range m.replies {
+		rank := 0
+		switch {
+		case rec.Delivery == delivery && rec.CommentID > 0:
+			rank = 3
+		case rec.ReplayOf == delivery && rec.CommentID > 0:
+			rank = 2
+		case rec.Delivery == delivery:
+			rank = 1
+		default:
+			continue
+		}
+		if !found || rank > bestRank || (rank == bestRank && rec.Time > best.Time) {
+			best, bestRank, found = rec, rank, true
+		}
+	}
+	return best, found, nil
+}
+
 func (m *memBackend) Resources() (map[string]state.ResourceState, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -736,6 +760,132 @@ func TestControlWebhookRegistrationAndReplay(t *testing.T) {
 	}
 	if resp, _ := doReq(t, "POST", ts.URL+"/api/replay", replayRequest{Project: "demo", Number: 1, Kind: "Bad Kind!"}, true); resp.StatusCode != 400 {
 		t.Fatalf("bad kind replay = %d", resp.StatusCode)
+	}
+}
+
+func TestControlReplayCarriesOriginalReplyTarget(t *testing.T) {
+	mem := newMemBackend()
+	mem.doc = settings.Document{Revision: 1, Projects: []settings.Project{{
+		ID: "demo", GiteaURL: "https://git.example.com", Repo: "o/r",
+		Token: "gitea-token", WebhookSecret: "hook-secret",
+	}}}
+	mem.hasDoc = true
+	origEvent := event.Event{
+		Schema: event.SchemaV1, Delivery: "orig-1", Provider: event.ProviderGitea,
+		Project: "demo", Repo: "o/r", Domain: event.DomainIssue, Number: 12,
+		Kind: "comment", Action: "created", Actor: "alice",
+	}
+	mem.events = append(mem.events, state.HookEvent{
+		Time: "2026-12-25T00:00:00Z", Project: "demo", Delivery: "orig-1", Event: "issue_comment",
+		Status: "accepted", Subject: origEvent.Subject(), Actor: "alice",
+		Kind: "comment", Action: "created", Domain: event.DomainIssue, Number: 12,
+	})
+	mem.replies = append(mem.replies, state.ReplyRecord{
+		Time: "2026-12-25T00:00:01Z", Project: "demo", Key: "gitea/demo/issue/12",
+		Domain: event.DomainIssue, Number: 12, Delivery: "orig-1", CommentID: 77,
+		SessionID: "ses_1", Bytes: 10, Excerpt: "reply",
+	})
+	// A superseded replay record for the same root also resolves the comment
+	// when the original record is still present; newest CommentID wins by rank.
+	mem.replies = append(mem.replies, state.ReplyRecord{
+		Time: "2026-12-25T00:00:02Z", Project: "demo", Key: "gitea/demo/issue/12",
+		Domain: event.DomainIssue, Number: 12, Delivery: "replay-a", ReplayOf: "orig-1",
+		CommentID: 77, SessionID: "ses_1", Bytes: 10, Excerpt: "updated",
+	})
+
+	dlqID := state.DLQKey("demo", "orig-2")
+	dlqEvent := event.Event{
+		Schema: event.SchemaV1, Delivery: "orig-2", Provider: event.ProviderGitea,
+		Project: "demo", Repo: "o/r", Domain: event.DomainIssue, Number: 13,
+		Kind: "comment", Action: "created", Actor: "bob",
+	}
+	mem.dlq[dlqID] = state.DLQRecord{
+		ID: dlqID, Delivery: "orig-2", Project: "demo", Key: dlqEvent.Key(),
+		Domain: event.DomainIssue, Number: 13, Kind: "comment", Action: "created",
+		Reason: "max_deliver_exceeded", Event: dlqEvent, FailedAt: "2026-12-25T01:00:00Z",
+	}
+	mem.replies = append(mem.replies, state.ReplyRecord{
+		Time: "2026-12-25T00:00:03Z", Project: "demo", Key: "gitea/demo/issue/13",
+		Domain: event.DomainIssue, Number: 13, Delivery: "orig-2", CommentID: 88,
+		SessionID: "ses_2", Bytes: 10, Excerpt: "reply",
+	})
+
+	pub := &fakePublisher{}
+	cfg := &Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}
+	srv, err := NewServer(cfg, mem, pub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	resp, body := doReq(t, "POST", ts.URL+"/api/replay", map[string]string{"delivery": "orig-1"}, true)
+	if resp.StatusCode != 200 {
+		t.Fatalf("replay by delivery = %d: %s", resp.StatusCode, body)
+	}
+	var rep struct {
+		Status string      `json:"status"`
+		Event  event.Event `json:"event"`
+	}
+	if err := json.Unmarshal(body, &rep); err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Event.Replay || rep.Event.ReplayOf != "orig-1" || rep.Event.ReplyCommentID != 77 || rep.Event.Delivery == "orig-1" {
+		t.Fatalf("replay event target = %+v", rep.Event)
+	}
+	var published event.Event
+	pub.mu.Lock()
+	if err := json.Unmarshal(pub.payloads[0], &published); err != nil {
+		pub.mu.Unlock()
+		t.Fatal(err)
+	}
+	pub.mu.Unlock()
+	if !published.Replay || published.ReplayOf != "orig-1" || published.ReplyCommentID != 77 {
+		t.Fatalf("published replay event = %+v", published)
+	}
+
+	resp, body = doReq(t, "POST", ts.URL+"/api/dlq/"+url.PathEscape(dlqID)+"/replay", nil, true)
+	if resp.StatusCode != 200 {
+		t.Fatalf("replay dlq = %d: %s", resp.StatusCode, body)
+	}
+	rep.Status, rep.Event = "", event.Event{}
+	if err := json.Unmarshal(body, &rep); err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Event.Replay || rep.Event.ReplayOf != "orig-2" || rep.Event.ReplyCommentID != 88 {
+		t.Fatalf("dlq replay event target = %+v", rep.Event)
+	}
+
+	// Connect ReplayEvent resolves the same target and ListReplies exposes the
+	// comment ID / replay_of audit fields.
+	mem.events = append(mem.events, state.HookEvent{
+		Time: "2026-12-25T00:00:04Z", Project: "demo", Delivery: "orig-3", Event: "issue_comment",
+		Status: "accepted", Actor: "carol", Kind: "comment", Action: "created", Domain: event.DomainIssue, Number: 14,
+	})
+	mem.replies = append(mem.replies, state.ReplyRecord{
+		Time: "2026-12-25T00:00:05Z", Project: "demo", Key: "gitea/demo/issue/14",
+		Domain: event.DomainIssue, Number: 14, Delivery: "orig-3", CommentID: 99,
+		SessionID: "ses_3", Bytes: 12, Excerpt: "reply",
+	})
+	resp, body = connectPost(t, ts.URL, "/forgeagent.v1.EventService/ReplayEvent", map[string]any{"delivery": "orig-3"}, true)
+	if resp.StatusCode != 200 {
+		t.Fatalf("connect replay = %d: %s", resp.StatusCode, body)
+	}
+	var connectRep struct {
+		Event map[string]any `json:"event"`
+	}
+	if err := json.Unmarshal(body, &connectRep); err != nil {
+		t.Fatal(err)
+	}
+	// Connect protojson encodes int64 as a string and uses camelCase field names.
+	if connectRep.Event["replay"] != true || connectRep.Event["replayOf"] != "orig-3" ||
+		connectRep.Event["replyCommentId"] != "99" {
+		t.Fatalf("connect replay event target = %+v", connectRep.Event)
+	}
+	resp, body = connectPost(t, ts.URL, "/forgeagent.v1.ReplyService/ListReplies", map[string]any{"limit": 10}, true)
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"commentId":"99"`) ||
+		!strings.Contains(string(body), `"replayOf":"orig-1"`) {
+		t.Fatalf("connect list replies = %d: %s", resp.StatusCode, body)
 	}
 }
 

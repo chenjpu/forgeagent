@@ -22,23 +22,29 @@ const (
 )
 
 type Event struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Schema        string                 `protobuf:"bytes,1,opt,name=schema,proto3" json:"schema,omitempty"`
-	Delivery      string                 `protobuf:"bytes,2,opt,name=delivery,proto3" json:"delivery,omitempty"`
-	Provider      string                 `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
-	Project       string                 `protobuf:"bytes,4,opt,name=project,proto3" json:"project,omitempty"`
-	RepoId        int64                  `protobuf:"varint,5,opt,name=repo_id,json=repoId,proto3" json:"repo_id,omitempty"`
-	Repo          string                 `protobuf:"bytes,6,opt,name=repo,proto3" json:"repo,omitempty"`
-	Domain        string                 `protobuf:"bytes,7,opt,name=domain,proto3" json:"domain,omitempty"`
-	Number        int32                  `protobuf:"varint,8,opt,name=number,proto3" json:"number,omitempty"`
-	Kind          string                 `protobuf:"bytes,9,opt,name=kind,proto3" json:"kind,omitempty"`
-	Action        string                 `protobuf:"bytes,10,opt,name=action,proto3" json:"action,omitempty"`
-	Actor         string                 `protobuf:"bytes,11,opt,name=actor,proto3" json:"actor,omitempty"`
-	Url           string                 `protobuf:"bytes,12,opt,name=url,proto3" json:"url,omitempty"`
-	Ts            string                 `protobuf:"bytes,13,opt,name=ts,proto3" json:"ts,omitempty"`
-	Replay        bool                   `protobuf:"varint,14,opt,name=replay,proto3" json:"replay,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Schema   string                 `protobuf:"bytes,1,opt,name=schema,proto3" json:"schema,omitempty"`
+	Delivery string                 `protobuf:"bytes,2,opt,name=delivery,proto3" json:"delivery,omitempty"`
+	Provider string                 `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
+	Project  string                 `protobuf:"bytes,4,opt,name=project,proto3" json:"project,omitempty"`
+	RepoId   int64                  `protobuf:"varint,5,opt,name=repo_id,json=repoId,proto3" json:"repo_id,omitempty"`
+	Repo     string                 `protobuf:"bytes,6,opt,name=repo,proto3" json:"repo,omitempty"`
+	Domain   string                 `protobuf:"bytes,7,opt,name=domain,proto3" json:"domain,omitempty"`
+	Number   int32                  `protobuf:"varint,8,opt,name=number,proto3" json:"number,omitempty"`
+	Kind     string                 `protobuf:"bytes,9,opt,name=kind,proto3" json:"kind,omitempty"`
+	Action   string                 `protobuf:"bytes,10,opt,name=action,proto3" json:"action,omitempty"`
+	Actor    string                 `protobuf:"bytes,11,opt,name=actor,proto3" json:"actor,omitempty"`
+	Url      string                 `protobuf:"bytes,12,opt,name=url,proto3" json:"url,omitempty"`
+	Ts       string                 `protobuf:"bytes,13,opt,name=ts,proto3" json:"ts,omitempty"`
+	Replay   bool                   `protobuf:"varint,14,opt,name=replay,proto3" json:"replay,omitempty"`
+	// replay_of is the original delivery whose bot reply is being re-run; the
+	// worker updates that reply comment in place instead of appending a new one.
+	ReplayOf string `protobuf:"bytes,15,opt,name=replay_of,json=replayOf,proto3" json:"replay_of,omitempty"`
+	// reply_comment_id is the original bot reply comment resolved by the control
+	// plane from reply records (optional; workers verify bot ownership).
+	ReplyCommentId int64 `protobuf:"varint,16,opt,name=reply_comment_id,json=replyCommentId,proto3" json:"reply_comment_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Event) Reset() {
@@ -167,6 +173,20 @@ func (x *Event) GetReplay() bool {
 		return x.Replay
 	}
 	return false
+}
+
+func (x *Event) GetReplayOf() string {
+	if x != nil {
+		return x.ReplayOf
+	}
+	return ""
+}
+
+func (x *Event) GetReplyCommentId() int64 {
+	if x != nil {
+		return x.ReplyCommentId
+	}
+	return 0
 }
 
 type HookEvent struct {
@@ -1182,7 +1202,7 @@ var File_forgeagent_v1_delivery_proto protoreflect.FileDescriptor
 
 const file_forgeagent_v1_delivery_proto_rawDesc = "" +
 	"\n" +
-	"\x1cforgeagent/v1/delivery.proto\x12\rforgeagent.v1\"\xca\x02\n" +
+	"\x1cforgeagent/v1/delivery.proto\x12\rforgeagent.v1\"\x91\x03\n" +
 	"\x05Event\x12\x16\n" +
 	"\x06schema\x18\x01 \x01(\tR\x06schema\x12\x1a\n" +
 	"\bdelivery\x18\x02 \x01(\tR\bdelivery\x12\x1a\n" +
@@ -1198,7 +1218,9 @@ const file_forgeagent_v1_delivery_proto_rawDesc = "" +
 	"\x05actor\x18\v \x01(\tR\x05actor\x12\x10\n" +
 	"\x03url\x18\f \x01(\tR\x03url\x12\x0e\n" +
 	"\x02ts\x18\r \x01(\tR\x02ts\x12\x16\n" +
-	"\x06replay\x18\x0e \x01(\bR\x06replay\"\x82\x04\n" +
+	"\x06replay\x18\x0e \x01(\bR\x06replay\x12\x1b\n" +
+	"\treplay_of\x18\x0f \x01(\tR\breplayOf\x12(\n" +
+	"\x10reply_comment_id\x18\x10 \x01(\x03R\x0ereplyCommentId\"\x82\x04\n" +
 	"\tHookEvent\x12\x12\n" +
 	"\x04time\x18\x01 \x01(\tR\x04time\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x1a\n" +

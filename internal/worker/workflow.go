@@ -27,9 +27,12 @@ type workflowDecision struct {
 	NewComments  []gitea.Comment
 	MaxCommentID int64
 	// ApprovalCommentID/Actor identify the human confirmation comment that
-	// deterministically approves the current design round.
+	// deterministically approves the current design round. ReplayApproval is
+	// set when a manual replay updates the existing approval reply in place
+	// instead of recording a new approval.
 	ApprovalCommentID int64
 	ApprovalActor     string
+	ReplayApproval    bool
 
 	PreLabelsAdd     []string
 	PreLabelsRemove  []string
@@ -223,6 +226,8 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 	review := hasLabel(labels, cfg.ReviewLabel)
 	inProgress := hasLabel(labels, cfg.InProgressLabel)
 	implLocked := len(issue.Assignees) > 0 || hasLabel(labels, implementationInProgressLabel)
+	replayTarget, hasReplayTarget := findReplayTargetComment(res.comments, b, project.BotUsername)
+	replayDesign := b.Replay && (rec.DesignRound > 0 || rec.DesignCommentID > 0 || rec.DesignPlaceholderID > 0 || hasReplayTarget)
 
 	if issue.State != "" && !strings.EqualFold(issue.State, "open") {
 		return dec, nil
@@ -238,6 +243,19 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 			rec.ApprovedAt = s.now().UTC().Format(time.RFC3339)
 			rec.ApprovedRound = rec.DesignRound
 			rec.ApprovedDesignCommentID = rec.DesignCommentID
+		}
+		// Replaying the approval event updates its confirmation comment in
+		// place (or recreates it if deleted) without recording a new approval.
+		if approved && b.Replay && rec.ApprovedReplyCommentID > 0 &&
+			((hasReplayTarget && replayTarget.ID == rec.ApprovedReplyCommentID) ||
+				(b.ReplyCommentID > 0 && b.ReplyCommentID == rec.ApprovedReplyCommentID)) {
+			dec.Action = "design_approve"
+			dec.ApprovalCommentID = rec.ApprovedCommentID
+			dec.ApprovalActor = rec.ApprovedBy
+			dec.ReplayApproval = true
+			dec.PreLabelsAdd = []string{cfg.ApprovedLabel}
+			dec.PreLabelsRemove = []string{cfg.ReviewLabel, cfg.InProgressLabel}
+			return dec, nil
 		}
 		return dec, nil
 	}
@@ -270,27 +288,36 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 	labelTriggered := b.Kind == "label" && b.Action != "label_cleared" && hasTriggerLabel(project, labels)
 
 	if !review {
-		if !mentionTriggered && !labelTriggered {
+		if !mentionTriggered && !labelTriggered && !(b.Replay && replayDesign) {
 			if maxID > rec.LastCommentID {
 				rec.LastCommentID = maxID
 			}
 			return dec, nil
 		}
 		round := rec.DesignRound + 1
+		if b.Replay && replayDesign {
+			round = rec.DesignRound
+		}
 		if round <= 0 {
 			round = 1
 		}
 		dec.Triggered = true
 		dec.Action = "design_start"
 		dec.Round = round
-		dec.Placeholder = true
+		dec.Placeholder = !(b.Replay && replayDesign)
 		dec.EditPlaceholder = true
 		dec.NewComments = newHuman
-		clearApprovalState(rec)
+		if !(b.Replay && replayDesign) {
+			clearApprovalState(rec)
+		}
 		dec.PreLabelsAdd = []string{cfg.InProgressLabel}
 		dec.PostLabelsAdd = []string{cfg.ReviewLabel}
 		dec.PostLabelsRemove = []string{cfg.InProgressLabel}
-		dec.Instructions = designInstructions(project, cfg, cfg.Prompt, round, labels, assigneeNames(issue, nil), newHuman, nil)
+		var extra []string
+		if b.Replay {
+			extra = append(extra, "Manual replay: re-evaluate current Gitea state and update the existing bot comment in place; do not create a new comment or increment the design round.")
+		}
+		dec.Instructions = designInstructions(project, cfg, cfg.Prompt, round, labels, assigneeNames(issue, nil), newHuman, extra)
 		return dec, nil
 	}
 
@@ -298,6 +325,31 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 	if len(newHuman) == 0 {
 		if b.Kind == "label" && b.Action != "label_cleared" && hasTriggerLabel(project, labels) {
 			// explicit label re-trigger while waiting for review is ignored
+		}
+		if b.Replay && replayDesign {
+			round := rec.DesignRound
+			if round <= 0 {
+				round = 1
+			}
+			prompt := strings.TrimSpace(cfg.ReviewPrompt)
+			if prompt == "" {
+				prompt = cfg.Prompt
+			}
+			dec.Triggered = true
+			dec.Action = "design_review"
+			dec.Round = round
+			// Replays edit the existing design comment in place and keep the
+			// same round number; no placeholder is created.
+			dec.Placeholder = false
+			dec.EditPlaceholder = true
+			dec.PreLabelsRemove = []string{cfg.ReviewLabel}
+			dec.PreLabelsAdd = []string{cfg.InProgressLabel}
+			dec.PostLabelsAdd = []string{cfg.ReviewLabel}
+			dec.PostLabelsRemove = []string{cfg.InProgressLabel}
+			dec.Instructions = designInstructions(project, cfg, prompt, round, labels, assigneeNames(issue, nil), nil, []string{
+				"Manual replay: re-evaluate current Gitea state and update the existing bot comment in place; do not create a new comment or increment the design round.",
+			})
+			return dec, nil
 		}
 		return dec, nil
 	}
@@ -346,6 +398,7 @@ func clearApprovalState(rec *stateResource) {
 	rec.ApprovedRound = 0
 	rec.ApprovedCommentID = 0
 	rec.ApprovedDesignCommentID = 0
+	rec.ApprovedReplyCommentID = 0
 }
 
 // handleDesignApproval deterministically synces the approval label and posts a
@@ -355,16 +408,17 @@ func (s *Supervisor) handleDesignApproval(ctx context.Context, gc *gitea.Client,
 	if rec == nil || wf == nil {
 		return errors.New("invalid design approval state")
 	}
-	_ = project
 	if err := s.applyWorkflowLabels(ctx, gc, b, wf.PreLabelsAdd, wf.PreLabelsRemove); err != nil {
 		return fmt.Errorf("apply design approval labels: %w", err)
 	}
 	now := s.now().UTC().Format(time.RFC3339)
-	rec.ApprovedBy = strings.TrimSpace(wf.ApprovalActor)
-	rec.ApprovedAt = now
-	rec.ApprovedRound = rec.DesignRound
-	rec.ApprovedCommentID = wf.ApprovalCommentID
-	rec.ApprovedDesignCommentID = rec.DesignCommentID
+	if !wf.ReplayApproval {
+		rec.ApprovedBy = strings.TrimSpace(wf.ApprovalActor)
+		rec.ApprovedAt = now
+		rec.ApprovedRound = rec.DesignRound
+		rec.ApprovedCommentID = wf.ApprovalCommentID
+		rec.ApprovedDesignCommentID = rec.DesignCommentID
+	}
 	rec.DesignPhase = "approved"
 	rec.DesignPlaceholderID = 0
 	rec.ContextStage = "design:approved"
@@ -372,8 +426,13 @@ func (s *Supervisor) handleDesignApproval(ctx context.Context, gc *gitea.Client,
 		rec.LastCommentID = wf.MaxCommentID
 	}
 	rec.UpdatedAt = now
-	updateCheckpoint(rec, resourceDisplayTitle(res), "design:approved", 0, "", b.Delivery, "workflow", now)
-	if !hasCommentWithDelivery(res.comments, b.Delivery) {
+	replayOf := replayOfForEvent(b)
+	approvalReply := ""
+	if existingID, existingBody := commentWithDelivery(res.comments, b.Delivery); existingID > 0 {
+		rec.ApprovedReplyCommentID = existingID
+		approvalReply = stripHiddenMarkers(existingBody)
+		s.logf("worker: design approval comment already posted key=%s delivery=%s; skipping duplicate", b.Key(), b.Delivery)
+	} else {
 		actor := rec.ApprovedBy
 		if actor == "" {
 			actor = "项目参与人"
@@ -392,23 +451,40 @@ func (s *Supervisor) handleDesignApproval(ctx context.Context, gc *gitea.Client,
 		removed := strings.Join(wf.PreLabelsRemove, ", ")
 		reply := fmt.Sprintf("已确认 %s 在评论 #%d 对 %s%s 的设计确认。已同步 `%s` 并移除 `%s`。下一步由认领人按流程设置 assignee 与 `status/in-progress` 后启动实现；虚拟员工不会自动认领。",
 			actor, wf.ApprovalCommentID, roundText, designText, added, removed)
-		body := buildReplyBody(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, "approval-"+b.Delivery)
-		created, err := gc.CreateComment(ctx, b.Number, body)
-		if err != nil {
-			return fmt.Errorf("post design approval comment: %w", err)
+		body := buildReplyBodyWithReplay(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, "approval-"+b.Delivery, replayOf)
+		commentID := int64(0)
+		if target, ok := findReplayTargetComment(res.comments, b, project.BotUsername); ok && b.Replay {
+			if _, err := gc.EditComment(ctx, target.ID, body); err == nil {
+				commentID = target.ID
+				s.logf("worker: design approval comment updated key=%s delivery=%s comment=%d replay_of=%s",
+					b.Key(), b.Delivery, commentID, replayOf)
+			} else if gitea.IsNotFound(err) {
+				s.logf("worker: design approval replay target comment=%d missing; creating new reply", b.Key(), target.ID)
+			} else {
+				return fmt.Errorf("edit design approval comment: %w", err)
+			}
 		}
-		s.logf("worker: design approval comment posted key=%s delivery=%s comment=%d by=%s round=%d",
-			b.Key(), b.Delivery, created.ID, rec.ApprovedBy, rec.DesignRound)
+		if commentID == 0 {
+			created, err := gc.CreateComment(ctx, b.Number, body)
+			if err != nil {
+				return fmt.Errorf("post design approval comment: %w", err)
+			}
+			commentID = created.ID
+			s.logf("worker: design approval comment posted key=%s delivery=%s comment=%d by=%s round=%d",
+				b.Key(), b.Delivery, commentID, rec.ApprovedBy, rec.DesignRound)
+		}
+		rec.ApprovedReplyCommentID = commentID
+		approvalReply = reply
 		if err := s.store.AddReply(state.ReplyRecord{
 			Time: now, WorkerID: s.cfg.WorkerID, Project: b.Project, Key: b.Key(),
 			Domain: b.Domain, Number: b.Number, Delivery: b.Delivery,
-			SessionID: rec.SessionID, Bytes: len(body), Excerpt: excerpt(reply, 240),
+			SessionID: rec.SessionID, CommentID: commentID, ReplayOf: replayOf,
+			Bytes: len(body), Excerpt: excerpt(reply, 240),
 		}); err != nil {
 			s.logf("worker: record approval reply audit failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
 		}
-	} else {
-		s.logf("worker: design approval comment already posted key=%s delivery=%s; skipping duplicate", b.Key(), b.Delivery)
 	}
+	updateCheckpoint(rec, resourceDisplayTitle(res), "design:approved", rec.ApprovedReplyCommentID, approvalReply, b.Delivery, "workflow", now)
 	if err := s.store.PutResource(b.Key(), *rec); err != nil {
 		return fmt.Errorf("persist design approval state: %w", err)
 	}
@@ -1260,11 +1336,11 @@ func (s *Supervisor) applyWorkflowLabels(ctx context.Context, gc *gitea.Client, 
 	return nil
 }
 
-func workflowPlaceholderBody(text, workerID, role, delivery, msgID string) string {
+func workflowPlaceholderBody(text, workerID, role, delivery, msgID, replayOf string) string {
 	if strings.TrimSpace(text) == "" {
 		text = "⏳ 正在处理，完成后将原地更新本评论。"
 	}
-	return buildReplyBody(text, workerID, role, delivery, msgID)
+	return buildReplyBodyWithReplay(text, workerID, role, delivery, msgID, replayOf)
 }
 
 func designPlaceholderText(project *ProjectConfig, wf *workflowDecision) string {
@@ -1294,7 +1370,7 @@ func (s *Supervisor) cleanupFailedDesignTurn(ctx context.Context, gc *gitea.Clie
 	cctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if rec.DesignPlaceholderID > 0 {
-		body := workflowFailureBody(errWorkflowAbort, s.cfg.WorkerID, s.agentRole(), b.Delivery, "failed-"+b.Delivery)
+		body := workflowFailureBody(errWorkflowAbort, s.cfg.WorkerID, s.agentRole(), b.Delivery, "failed-"+b.Delivery, replayOfForEvent(b))
 		if _, err := gc.EditComment(cctx, rec.DesignPlaceholderID, body); err != nil {
 			s.logf("worker: workflow failure comment update failed key=%s comment=%d: %v", b.Key(), rec.DesignPlaceholderID, err)
 		}
@@ -1313,14 +1389,14 @@ func (s *Supervisor) cleanupFailedDesignTurn(ctx context.Context, gc *gitea.Clie
 	}
 }
 
-func workflowFailureBody(err error, workerID, role, delivery, msgID string) string {
+func workflowFailureBody(err error, workerID, role, delivery, msgID, replayOf string) string {
 	msg := "❌ 处理失败，请稍后重试或查看 ForgeAgent 控制台/DLQ。"
 	if err != nil && strings.TrimSpace(err.Error()) != "" {
 		// Do not leak secrets or upstream raw errors; keep a short generic
 		// classification only.
 		msg = "❌ 处理失败，请稍后重试或查看 ForgeAgent 控制台/DLQ。"
 	}
-	return buildReplyBody(msg, workerID, role, delivery, msgID)
+	return buildReplyBodyWithReplay(msg, workerID, role, delivery, msgID, replayOf)
 }
 
 // errWorkflowAbort is returned when a workflow turn failed after cleanup.

@@ -49,6 +49,14 @@ type Event struct {
 	// replay button. Workers treat it as an explicit request to re-run the
 	// assistant turn even when no new human comments exist. Relay never sets it.
 	Replay bool `json:"replay,omitempty"`
+	// ReplayOf is the original delivery this manual replay is re-running.
+	// Workers use it to locate and update the original bot reply comment
+	// instead of appending a duplicate comment.
+	ReplayOf string `json:"replay_of,omitempty"`
+	// ReplyCommentID is the Gitea comment ID previously associated with
+	// ReplayOf (resolved by the control plane from reply records when known).
+	// Workers verify that the comment is a bot reply before editing it.
+	ReplyCommentID int64 `json:"reply_comment_id,omitempty"`
 }
 
 // Key is the logical resource identity used for per-resource serialization
@@ -113,6 +121,12 @@ func (b Event) Validate() error {
 	}
 	if !tokenRe.MatchString(b.Action) {
 		return fmt.Errorf("invalid action %q", b.Action)
+	}
+	if b.ReplayOf != "" && !delivRe.MatchString(b.ReplayOf) {
+		return fmt.Errorf("invalid replay_of delivery %q", b.ReplayOf)
+	}
+	if b.ReplyCommentID < 0 {
+		return fmt.Errorf("invalid reply_comment_id %d", b.ReplyCommentID)
 	}
 	return nil
 }

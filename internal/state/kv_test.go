@@ -68,6 +68,53 @@ func kvTestEvent(delivery, project, domain string, number int) event.Event {
 	}
 }
 
+func TestKVFindReplyByDelivery(t *testing.T) {
+	nc, prefix := startTestNATS(t)
+	kv, err := OpenKV(nc, KVOptions{Prefix: prefix})
+	if err != nil {
+		t.Fatalf("OpenKV: %v", err)
+	}
+	if err := kv.AddReply(ReplyRecord{
+		Time: "2026-12-25T00:00:01Z", Project: "demo", Key: "gitea/demo/issue/7",
+		Delivery: "orig-1", SessionID: "ses_1", CommentID: 77, Excerpt: "reply",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := kv.AddReply(ReplyRecord{
+		Time: "2026-12-25T00:00:02Z", Project: "demo", Key: "gitea/demo/issue/7",
+		Delivery: "replay-1", ReplayOf: "orig-1", SessionID: "ses_1", CommentID: 77, Excerpt: "updated",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec, found, err := kv.FindReplyByDelivery("orig-1")
+	if err != nil || !found || rec.CommentID != 77 || rec.Delivery != "orig-1" {
+		t.Fatalf("FindReplyByDelivery exact = %+v found=%v err=%v", rec, found, err)
+	}
+	rec, found, err = kv.FindReplyByDelivery("replay-1")
+	if err != nil || !found || rec.CommentID != 77 || rec.ReplayOf != "orig-1" {
+		t.Fatalf("FindReplyByDelivery replay = %+v found=%v err=%v", rec, found, err)
+	}
+	rec, found, err = kv.FindReplyByDelivery("orig-1")
+	if err != nil || !found || rec.CommentID != 77 {
+		t.Fatalf("FindReplyByDelivery root via replay = %+v found=%v err=%v", rec, found, err)
+	}
+	// If the original reply record expired but a replay record kept the root
+	// link, lookup still resolves the same comment ID.
+	if err := kv.AddReply(ReplyRecord{
+		Time: "2026-12-25T00:00:03Z", Project: "demo", Key: "gitea/demo/issue/8",
+		Delivery: "replay-only", ReplayOf: "root-2", SessionID: "ses_1", CommentID: 88,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec, found, err = kv.FindReplyByDelivery("root-2")
+	if err != nil || !found || rec.CommentID != 88 || rec.ReplayOf != "root-2" {
+		t.Fatalf("FindReplyByDelivery replay-only root = %+v found=%v err=%v", rec, found, err)
+	}
+	if _, found, err := kv.FindReplyByDelivery("missing"); err != nil || found {
+		t.Fatalf("FindReplyByDelivery missing = found:%v err:%v", found, err)
+	}
+}
+
 func TestKVResourcesPendingProcessedAndSessionReset(t *testing.T) {
 	nc, prefix := startTestNATS(t)
 	kv, err := OpenKV(nc, KVOptions{Prefix: prefix})

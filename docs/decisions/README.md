@@ -83,3 +83,4 @@ tests: [path/to/test]
 | [35](035-context-checkpoint-v2.md) | 会话上下文 v2：结构化 checkpoint 持久化与上下文可观测 API | active | architecture |
 | [36](036-human-design-confirmation-approval.md) | 人类设计确认评论同步批准状态（修订决策 32） | active | security |
 | [37](037-workflow-kit-export.md) | 项目接入套件 Phase 1：workflow 模板导出与标签清单 | active | api |
+| [38](038-replay-edit-original-reply.md) | 手动重放覆盖原回复评论并保留投递关联 | active | architecture |

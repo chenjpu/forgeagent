@@ -159,6 +159,18 @@ func (f *workflowFakeGitea) commentsFor(number int) []gitea.Comment {
 	return append([]gitea.Comment(nil), f.comments[number]...)
 }
 
+func (f *workflowFakeGitea) deleteComment(number int, id int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var kept []gitea.Comment
+	for _, c := range f.comments[number] {
+		if c.ID != id {
+			kept = append(kept, c)
+		}
+	}
+	f.comments[number] = kept
+}
+
 func (f *workflowFakeGitea) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "token "+f.token {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -532,6 +544,192 @@ func TestWorkflowHumanConfirmationCommentApprovesWithoutModelTurn(t *testing.T) 
 	}
 	if hasLabel(issue.Labels, "status/in-progress") {
 		t.Fatalf("approval must not claim in-progress: %v", issue.Labels)
+	}
+}
+
+func TestWorkflowDesignReplayEditsOriginalRoundComment(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	g.seedIssue(10, gitea.Issue{Title: "Design replay", Body: "Need design", State: "open", User: gitea.User{Login: "alice"}})
+	g.addComment(10, "alice", "@agent start design")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "d1", 10, "alice")); err != nil {
+		t.Fatalf("handle d1: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 1 || g.commentCreates != 1 || len(g.commentEdits) != 1 {
+		t.Fatalf("after d1: prompts=%d creates=%d edits=%v", len(o.prompts("ses_1")), g.commentCreates, g.commentEdits)
+	}
+	rec, _, _ := store.Resource("gitea/demo/issue/10")
+	if rec.DesignRound != 1 || rec.DesignCommentID == 0 {
+		t.Fatalf("resource after d1 = %+v", rec)
+	}
+	designCommentID := rec.DesignCommentID
+
+	replay := workflowEvent(event.DomainIssue, "comment", "created", "replay-d1", 10, "alice")
+	replay.Replay = true
+	replay.ReplayOf = "d1"
+	replay.ReplyCommentID = designCommentID
+	if err := sup.handle(ctx, replay); err != nil {
+		t.Fatalf("handle design replay: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 2 {
+		t.Fatalf("prompts after replay = %d, want 2", len(o.prompts("ses_1")))
+	}
+	comments := g.commentsFor(10)
+	if len(comments) != 2 || g.commentCreates != 1 {
+		t.Fatalf("replay must edit the existing design comment: comments=%d creates=%d", len(comments), g.commentCreates)
+	}
+	if comments[1].ID != designCommentID || !strings.Contains(comments[1].Body, "assistant reply #2") ||
+		!strings.Contains(comments[1].Body, "delivery=replay-d1") ||
+		!strings.Contains(comments[1].Body, "replay_of=d1") {
+		t.Fatalf("design replay comment = %+v", comments[1])
+	}
+	if len(g.commentEdits) != 2 || g.commentEdits[len(g.commentEdits)-1] != designCommentID {
+		t.Fatalf("comment edits = %v", g.commentEdits)
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/10")
+	if rec.DesignRound != 1 || rec.DesignCommentID != designCommentID || rec.DesignPhase != "review" {
+		t.Fatalf("resource after design replay = %+v", rec)
+	}
+	issue := g.issue(10)
+	if !hasLabel(issue.Labels, "status/needs-design-review") || hasLabel(issue.Labels, "status/design-in-progress") {
+		t.Fatalf("labels after design replay = %v", issue.Labels)
+	}
+
+	// Replaying the same original delivery again finds the edited comment by
+	// its replay_of marker even without an explicit comment ID, and rotates to
+	// the newest delivery without adding a new round.
+	replay2 := workflowEvent(event.DomainIssue, "comment", "created", "replay-d1-2", 10, "alice")
+	replay2.Replay = true
+	replay2.ReplayOf = "d1"
+	if err := sup.handle(ctx, replay2); err != nil {
+		t.Fatalf("handle second design replay: %v", err)
+	}
+	comments = g.commentsFor(10)
+	if len(comments) != 2 || g.commentCreates != 1 || comments[1].ID != designCommentID ||
+		!strings.Contains(comments[1].Body, "assistant reply #3") ||
+		!strings.Contains(comments[1].Body, "delivery=replay-d1-2") ||
+		!strings.Contains(comments[1].Body, "replay_of=d1") {
+		t.Fatalf("second design replay comments = %+v (creates=%d)", comments, g.commentCreates)
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/10")
+	if rec.DesignRound != 1 || rec.DesignCommentID != designCommentID {
+		t.Fatalf("resource after second design replay = %+v", rec)
+	}
+	if ok, _ := store.IsProcessed("demo:replay-d1-2"); !ok {
+		t.Fatal("design replay delivery not marked processed")
+	}
+
+	// If the original design comment was deleted, replay falls back to a new
+	// comment while keeping the same design round.
+	g.deleteComment(10, designCommentID)
+	replay3 := workflowEvent(event.DomainIssue, "comment", "created", "replay-d1-3", 10, "alice")
+	replay3.Replay = true
+	replay3.ReplayOf = "d1"
+	replay3.ReplyCommentID = designCommentID
+	if err := sup.handle(ctx, replay3); err != nil {
+		t.Fatalf("handle missing design replay: %v", err)
+	}
+	comments = g.commentsFor(10)
+	if len(comments) != 2 || g.commentCreates != 2 {
+		t.Fatalf("missing design fallback comments=%d creates=%d", len(comments), g.commentCreates)
+	}
+	recreated := comments[len(comments)-1]
+	if recreated.ID == designCommentID || !strings.Contains(recreated.Body, "delivery=replay-d1-3") ||
+		!strings.Contains(recreated.Body, "replay_of=d1") {
+		t.Fatalf("recreated design comment = %+v", recreated)
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/10")
+	if rec.DesignRound != 1 || rec.DesignCommentID != recreated.ID || rec.DesignPhase != "review" {
+		t.Fatalf("resource after missing design fallback = %+v", rec)
+	}
+}
+
+func TestWorkflowDesignApprovalReplayEditsConfirmationComment(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	g.seedIssue(10, gitea.Issue{Title: "Approval replay", Body: "Need design", State: "open", User: gitea.User{Login: "alice"}})
+	g.addComment(10, "alice", "@agent please design")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "d1", 10, "alice")); err != nil {
+		t.Fatalf("handle d1: %v", err)
+	}
+	confirm := g.addComment(10, "alice", "@agent 确定，进入研发")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "d2", 10, "alice")); err != nil {
+		t.Fatalf("handle d2: %v", err)
+	}
+	rec, _, _ := store.Resource("gitea/demo/issue/10")
+	if rec.ApprovedReplyCommentID == 0 || rec.ApprovedAt == "" || len(o.prompts("ses_1")) != 1 {
+		t.Fatalf("approval state after d2 = %+v prompts=%d", rec, len(o.prompts("ses_1")))
+	}
+	approvalID := rec.ApprovedReplyCommentID
+	approvedAt := rec.ApprovedAt
+	comments := g.commentsFor(10)
+	if len(comments) != 4 || comments[3].ID != approvalID {
+		t.Fatalf("comments after approval = %+v", comments)
+	}
+	createsBefore := g.commentCreates
+
+	replay := workflowEvent(event.DomainIssue, "comment", "created", "replay-d2", 10, "alice")
+	replay.Replay = true
+	replay.ReplayOf = "d2"
+	replay.ReplyCommentID = approvalID
+	if err := sup.handle(ctx, replay); err != nil {
+		t.Fatalf("handle approval replay: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 1 {
+		t.Fatalf("approval replay must not call model: prompts=%d", len(o.prompts("ses_1")))
+	}
+	comments = g.commentsFor(10)
+	if len(comments) != 4 || g.commentCreates != createsBefore {
+		t.Fatalf("approval replay must edit in place: comments=%d creates=%d/%d", len(comments), g.commentCreates, createsBefore)
+	}
+	if comments[3].ID != approvalID || !strings.Contains(comments[3].Body, "delivery=replay-d2") ||
+		!strings.Contains(comments[3].Body, "replay_of=d2") || !strings.Contains(comments[3].Body, "已确认 @alice") {
+		t.Fatalf("approval replay comment = %+v", comments[3])
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/10")
+	if rec.ApprovedBy != "alice" || rec.ApprovedAt != approvedAt || rec.ApprovedCommentID != confirm.ID ||
+		rec.ApprovedRound != 1 || rec.ApprovedReplyCommentID != approvalID || rec.DesignPhase != "approved" {
+		t.Fatalf("approval state after replay = %+v", rec)
+	}
+	if !hasLabel(g.issue(10).Labels, "status/design-approved") {
+		t.Fatalf("approval replay changed labels: %v", g.issue(10).Labels)
+	}
+
+	// Marker-only replay (no explicit comment ID) still edits the same reply.
+	replay2 := workflowEvent(event.DomainIssue, "comment", "created", "replay-d2-2", 10, "alice")
+	replay2.Replay = true
+	replay2.ReplayOf = "d2"
+	if err := sup.handle(ctx, replay2); err != nil {
+		t.Fatalf("handle second approval replay: %v", err)
+	}
+	comments = g.commentsFor(10)
+	if len(comments) != 4 || g.commentCreates != createsBefore || comments[3].ID != approvalID ||
+		!strings.Contains(comments[3].Body, "delivery=replay-d2-2") {
+		t.Fatalf("second approval replay comments = %+v (creates=%d)", comments, g.commentCreates)
+	}
+
+	// If the original approval comment was deleted, replay recreates one while
+	// preserving the original approval metadata.
+	g.deleteComment(10, approvalID)
+	replay3 := workflowEvent(event.DomainIssue, "comment", "created", "replay-d2-3", 10, "alice")
+	replay3.Replay = true
+	replay3.ReplayOf = "d2"
+	replay3.ReplyCommentID = approvalID
+	if err := sup.handle(ctx, replay3); err != nil {
+		t.Fatalf("handle missing approval replay: %v", err)
+	}
+	comments = g.commentsFor(10)
+	if len(comments) != 4 || g.commentCreates != createsBefore+1 {
+		t.Fatalf("missing approval fallback comments=%d creates=%d", len(comments), g.commentCreates)
+	}
+	recreated := comments[len(comments)-1]
+	if recreated.ID == approvalID || !strings.Contains(recreated.Body, "delivery=replay-d2-3") ||
+		!strings.Contains(recreated.Body, "replay_of=d2") || !strings.Contains(recreated.Body, "已确认 @alice") {
+		t.Fatalf("recreated approval comment = %+v", recreated)
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/10")
+	if rec.ApprovedAt != approvedAt || rec.ApprovedCommentID != confirm.ID || rec.ApprovedReplyCommentID != recreated.ID {
+		t.Fatalf("approval state after fallback = %+v", rec)
 	}
 }
 

@@ -34,6 +34,12 @@ message Event {
   string url = 12;
   string ts = 13;
   bool replay = 14;
+  // replay_of is the original delivery whose bot reply is being re-run; the
+  // worker updates that reply comment in place instead of appending a new one.
+  string replay_of = 15;
+  // reply_comment_id is the original bot reply comment resolved by the control
+  // plane from reply records (optional; workers verify bot ownership).
+  int64 reply_comment_id = 16;
 }
 
 message HookEvent {

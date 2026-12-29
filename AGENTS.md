@@ -34,6 +34,7 @@
 
 ## 硬规则（违反即缺陷）
 
+- **重放覆盖原回复（决策 38）**：控制面手动 `ReplayEvent`/`ReplayDLQ`（含兼容 REST）生成新 delivery 事件并携带 `replay_of` 与从 `ReplyRecord` 解析的 `reply_comment_id`；worker 仅对含 `forgeagent:v1` marker 且作者为项目 bot 账号的评论执行 `EditComment` 原地覆盖，正文带新 `delivery` 与 `replay_of=<root>`；目标缺失/404 回退新建，编辑失败不得静默追加重复评论，人类评论（含伪造 marker）绝不覆盖；同一 delivery 自动重试与 webhook 重投递仍按 processed/marker 幂等跳过，不进入编辑路径；设计轮次重放不递增 `design_round`，设计确认重放保留批准审计字段。
 - **项目接入套件（决策 37）**：`ProjectService.GetWorkflowKit`（viewer+）按项目配置只读导出 `AGENTS.md` 规范片段、`.opencode/skills/forgeagent-workflow/SKILL.md` 与 `labels.json` 标签清单（含自定义 workflow/PR/trigger 标签，禁止输出 token/secret）；控制台项目页「接入模板」弹窗支持查看/复制/下载，不直接修改目标仓库；一键初始化缺失标签属于后续 Phase 2。
 
 - **设计批准（决策 36）**：`status/needs-design-review` 阶段项目参与人人类明确评论确认设计（非否定/疑问/修改请求）时，worker 确定性同步 `status/design-approved`、移除 review/in-progress、记录 `approved_by/at/round/comment_id/design_comment_id` 并发布确认回复；不调用模型、不自动认领/assignee/in-progress；人类手动添加标签继续有效，AI 不得自行推断批准。

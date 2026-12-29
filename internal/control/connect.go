@@ -244,6 +244,7 @@ func protoEventFromState(b event.Event) *v1.Event {
 		Schema: b.Schema, Delivery: b.Delivery, Provider: b.Provider, Project: b.Project,
 		RepoId: b.RepoID, Repo: b.Repo, Domain: b.Domain, Number: int32(b.Number),
 		Kind: b.Kind, Action: b.Action, Actor: b.Actor, Url: b.URL, Ts: b.TS, Replay: b.Replay,
+		ReplayOf: b.ReplayOf, ReplyCommentId: b.ReplyCommentID,
 	}
 }
 
@@ -797,11 +798,13 @@ func (h *connectService) ReplayEvent(ctx context.Context, req *v1.ReplayEventReq
 	}
 	now := s.now()
 	delivery := fmt.Sprintf("replay-%d-%d", now.UnixNano(), s.replay.Add(1))
+	replayOf, replyCommentID := s.replayReplyTarget(deliveryLookup)
 	b := event.Event{
 		Schema: event.SchemaV1, Delivery: delivery, Provider: event.ProviderGitea,
 		Project: p.ID, Repo: p.Repo, Domain: domain, Number: number,
 		Kind: kind, Action: action, Actor: actor, URL: url,
 		TS: now.Format(time.RFC3339), Replay: true,
+		ReplayOf: replayOf, ReplyCommentID: replyCommentID,
 	}
 	if err := b.Validate(); err != nil {
 		return nil, connectErr(connect.CodeInvalidArgument, "invalid replay event: "+err.Error())
@@ -950,11 +953,20 @@ func (h *connectService) ReplayDLQ(ctx context.Context, req *v1.ReplayDLQRequest
 	}
 	now := s.now()
 	delivery := fmt.Sprintf("replay-%d-%d", now.UnixNano(), s.replay.Add(1))
+	originalDelivery := strings.TrimSpace(stored.ReplayOf)
+	if originalDelivery == "" {
+		originalDelivery = strings.TrimSpace(stored.Delivery)
+	}
+	if originalDelivery == "" {
+		originalDelivery = strings.TrimSpace(rec.Delivery)
+	}
+	replayOf, replyCommentID := s.replayReplyTarget(originalDelivery)
 	nb := event.Event{
 		Schema: event.SchemaV1, Delivery: delivery, Provider: event.ProviderGitea,
 		Project: p.ID, Repo: p.Repo, Domain: domain, Number: number,
 		Kind: kind, Action: action, Actor: stored.Actor, URL: stored.URL,
 		TS: now.Format(time.RFC3339), Replay: true,
+		ReplayOf: replayOf, ReplyCommentID: replyCommentID,
 	}
 	if strings.TrimSpace(nb.URL) == "" {
 		nb.URL = resourceURL(p, domain, number)
@@ -1185,6 +1197,7 @@ func (h *connectService) ListReplies(ctx context.Context, req *v1.ListRepliesReq
 			Time: r.Time, WorkerId: r.WorkerID, Project: r.Project, Key: r.Key, Domain: r.Domain,
 			Number: int32(r.Number), Delivery: r.Delivery, SessionId: r.SessionID,
 			Bytes: int32(r.Bytes), Excerpt: r.Excerpt,
+			CommentId: r.CommentID, ReplayOf: r.ReplayOf,
 		})
 	}
 	return resp, nil

@@ -1302,6 +1302,12 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	if !hasRec {
 		rec = state.ResourceState{}
 	}
+	replayTarget, hasReplayTarget := findReplayTargetComment(res.comments, b, project.BotUsername)
+	if b.Replay && replayTargetInvalid(res.comments, b, project.BotUsername) {
+		s.logf("worker: replay target comment=%d is not a bot reply; refusing to edit and falling back to a new reply", b.ReplyCommentID)
+	} else if b.Replay && b.ReplyCommentID > 0 && !hasReplayTarget {
+		s.logf("worker: replay target comment=%d not found; falling back to a new reply", b.ReplyCommentID)
+	}
 	hasSession := strings.TrimSpace(rec.SessionID) != ""
 	var wf *workflowDecision
 	var decision Decision
@@ -1411,7 +1417,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}
 		if wf.Placeholder && rec.DesignPlaceholderID == 0 {
 			phMsgID := "placeholder-" + b.Delivery
-			body := workflowPlaceholderBody(designPlaceholderText(project, wf), s.cfg.WorkerID, s.agentRole(), b.Delivery, phMsgID)
+			body := workflowPlaceholderBody(designPlaceholderText(project, wf), s.cfg.WorkerID, s.agentRole(), b.Delivery, phMsgID, replayOfForEvent(b))
 			created, err := gc.CreateComment(ctx, b.Number, body)
 			if err != nil {
 				_ = s.applyWorkflowLabels(ctx, gc, b, wf.PreLabelsRemove, wf.PreLabelsAdd)
@@ -1579,15 +1585,37 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			}
 		}
 	}
+	replayOf := replayOfForEvent(b)
 	if workflowDesign {
-		body := buildReplyBody(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, msgID)
+		body := buildReplyBodyWithReplay(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, msgID, replayOf)
 		commentID := rec.DesignPlaceholderID
-		if commentID > 0 {
-			if _, err := gc.EditComment(ctx, commentID, body); err != nil {
+		if commentID == 0 && b.Replay && hasReplayTarget {
+			commentID = replayTarget.ID
+		}
+		if existingID, existingBody := commentWithDelivery(res.comments, b.Delivery); existingID > 0 {
+			// A retry after the comment was already updated but before state was
+			// persisted must reuse the existing comment instead of posting a new
+			// duplicate design round.
+			commentID = existingID
+			if strings.TrimSpace(reply) == "" {
+				reply = stripHiddenMarkers(existingBody)
+			}
+			s.logf("worker: workflow design comment already updated key=%s delivery=%s comment=%d; skipping duplicate",
+				b.Key(), b.Delivery, commentID)
+		} else if commentID > 0 {
+			if _, err := gc.EditComment(ctx, commentID, body); err == nil {
+				s.logf("worker: workflow design comment updated key=%s delivery=%s comment=%d round=%d bytes=%d replay_of=%s",
+					b.Key(), b.Delivery, commentID, wf.Round, len(body), replayOf)
+			} else if gitea.IsNotFound(err) {
+				s.logf("worker: workflow design comment=%d missing; creating new comment", commentID)
+				created, cerr := gc.CreateComment(ctx, b.Number, body)
+				if cerr != nil {
+					return fmt.Errorf("recreate workflow design comment: %w", cerr)
+				}
+				commentID = created.ID
+			} else {
 				return fmt.Errorf("edit workflow design comment: %w", err)
 			}
-			s.logf("worker: workflow design comment updated key=%s delivery=%s comment=%d round=%d bytes=%d",
-				b.Key(), b.Delivery, commentID, wf.Round, len(body))
 		} else {
 			created, err := gc.CreateComment(ctx, b.Number, body)
 			if err != nil {
@@ -1615,6 +1643,8 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			Number:    b.Number,
 			Delivery:  b.Delivery,
 			SessionID: sessionID,
+			CommentID: commentID,
+			ReplayOf:  replayOf,
 			Bytes:     len(body),
 			Excerpt:   excerpt(reply, 240),
 		}); err != nil {
@@ -1629,13 +1659,28 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			}
 		}
 	} else {
-		body := buildReplyBody(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, msgID)
-		created, err := gc.CreateComment(ctx, b.Number, body)
-		if err != nil {
-			return fmt.Errorf("post gitea comment: %w", err)
+		body := buildReplyBodyWithReplay(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, msgID, replayOf)
+		commentID := int64(0)
+		if b.Replay && hasReplayTarget {
+			if _, err := gc.EditComment(ctx, replayTarget.ID, body); err == nil {
+				commentID = replayTarget.ID
+				s.logf("worker: reply updated in place key=%s delivery=%s comment=%d session=%s bytes=%d replay_of=%s",
+					b.Key(), b.Delivery, commentID, sessionID, len(body), replayOf)
+			} else if gitea.IsNotFound(err) {
+				s.logf("worker: replay target comment=%d missing; creating a new reply", b.Key(), replayTarget.ID)
+			} else {
+				return fmt.Errorf("edit gitea comment %d: %w", replayTarget.ID, err)
+			}
 		}
-		replyCommentID = created.ID
-		s.logf("worker: reply posted key=%s delivery=%s session=%s bytes=%d", b.Key(), b.Delivery, sessionID, len(body))
+		if commentID == 0 {
+			created, err := gc.CreateComment(ctx, b.Number, body)
+			if err != nil {
+				return fmt.Errorf("post gitea comment: %w", err)
+			}
+			commentID = created.ID
+			s.logf("worker: reply posted key=%s delivery=%s session=%s bytes=%d", b.Key(), b.Delivery, sessionID, len(body))
+		}
+		replyCommentID = commentID
 		if err := s.store.AddReply(state.ReplyRecord{
 			Time:      s.now().UTC().Format(time.RFC3339),
 			WorkerID:  s.cfg.WorkerID,
@@ -1645,6 +1690,8 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			Number:    b.Number,
 			Delivery:  b.Delivery,
 			SessionID: sessionID,
+			CommentID: commentID,
+			ReplayOf:  replayOf,
 			Bytes:     len(body),
 			Excerpt:   excerpt(reply, 240),
 		}); err != nil {
