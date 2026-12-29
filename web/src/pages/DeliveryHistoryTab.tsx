@@ -115,6 +115,8 @@ export function DeliveryHistoryTab() {
         return t("deliveries.reasonUnconfiguredProject");
       case "workflow_handled":
         return t("deliveries.reasonWorkflowHandled");
+      case "coalesced":
+        return t("deliveries.reasonCoalesced");
       case "handled_without_reply":
         return t("deliveries.reasonHandledWithoutReply");
       default:

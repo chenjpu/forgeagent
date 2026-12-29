@@ -1040,6 +1040,14 @@ func (s *Supervisor) completeMessage(msg *nats.Msg, b event.Event, resultErr err
 		return
 	}
 	if resultErr == nil {
+		// A displaced/coalesced event resolves its scheduler callback with nil
+		// without going through handle/finish; still record a processed marker
+		// so the audit/history view does not treat it as forever queued.
+		if err := s.markProcessed(s.processedID(b), "coalesced"); err != nil {
+			s.logf("worker: mark coalesced processed failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
+			_ = msg.Nak()
+			return
+		}
 		if err := msg.AckSync(); err != nil {
 			s.logf("worker: ack failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
 		}
@@ -1129,20 +1137,22 @@ func (s *Supervisor) finish(b event.Event, recID string) error {
 	return s.finishWithReason(b, recID, "")
 }
 
-func (s *Supervisor) finishWithReason(b event.Event, recID, reason string) error {
-	var markErr error
+func (s *Supervisor) markProcessed(recID, reason string) error {
 	if attributed, ok := s.store.(interface {
 		MarkProcessedByReason(delivery, workerID, reason string) error
 	}); ok {
-		markErr = attributed.MarkProcessedByReason(recID, s.cfg.WorkerID, reason)
-	} else if attributed, ok := s.store.(interface {
+		return attributed.MarkProcessedByReason(recID, s.cfg.WorkerID, reason)
+	}
+	if attributed, ok := s.store.(interface {
 		MarkProcessedBy(delivery, workerID string) error
 	}); ok {
-		markErr = attributed.MarkProcessedBy(recID, s.cfg.WorkerID)
-	} else {
-		markErr = s.store.MarkProcessed(recID)
+		return attributed.MarkProcessedBy(recID, s.cfg.WorkerID)
 	}
-	if markErr != nil {
+	return s.store.MarkProcessed(recID)
+}
+
+func (s *Supervisor) finishWithReason(b event.Event, recID, reason string) error {
+	if markErr := s.markProcessed(recID, reason); markErr != nil {
 		return fmt.Errorf("mark processed: %w", markErr)
 	}
 	if err := s.store.ClearPendingUpTo(b.Key(), b.Delivery); err != nil {

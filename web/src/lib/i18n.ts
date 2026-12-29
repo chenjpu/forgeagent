@@ -465,6 +465,7 @@ const resources = {
         reasonResourceNotFound: "资源不存在",
         reasonUnconfiguredProject: "项目未配置",
         reasonWorkflowHandled: "workflow 已处理，无需模型",
+        reasonCoalesced: "同资源事件合并，已由后续事件处理",
         reasonHandledWithoutReply: "已处理但未产生回复",
         replayCurrentStateHint: "重放将基于 Gitea 当前状态重新评估，可能与原始 webhook 时刻的上下文不同；历史元数据与评论定位 ID 会保留。",
         errorCode: "错误码",

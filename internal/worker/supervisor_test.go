@@ -2059,3 +2059,21 @@ func TestSupervisorWorkerSettingsScopeAndDefaultModel(t *testing.T) {
 		t.Fatalf("managed project ids without worker settings = %v, want [demo]", ids)
 	}
 }
+
+func TestSupervisorMarkProcessedRecordsCoalescedReason(t *testing.T) {
+	f := newFixture(t)
+	b := issueCommentEvent("coalesced-1", 1)
+	if err := f.sup.markProcessed(f.sup.processedID(b), "coalesced"); err != nil {
+		t.Fatalf("markProcessed: %v", err)
+	}
+	lookup, ok := f.store.(interface {
+		GetProcessedDelivery(string) (state.ProcessedDelivery, bool, error)
+	})
+	if !ok {
+		t.Fatal("store lacks GetProcessedDelivery")
+	}
+	rec, found, err := lookup.GetProcessedDelivery("demo:coalesced-1")
+	if err != nil || !found || rec.WorkerID != "worker-1" || rec.Reason != "coalesced" {
+		t.Fatalf("processed marker = %+v found=%v err=%v", rec, found, err)
+	}
+}

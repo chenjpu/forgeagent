@@ -369,8 +369,8 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 				if hasReply {
 					attemptStatus = "success"
 					finishedAt = parseHistoryTime(reply.Time)
-					if workerID == "" {
-						workerID = strings.TrimSpace(reply.WorkerID)
+					if rw := strings.TrimSpace(reply.WorkerID); rw != "" {
+						workerID = rw
 					}
 					sessionID = strings.TrimSpace(reply.SessionID)
 					replyCommentID = reply.CommentID
@@ -387,8 +387,11 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 					attemptStatus = "skipped"
 				}
 				if hasProcessedRec {
-					if workerID == "" {
-						workerID = strings.TrimSpace(processed.WorkerID)
+					// The processed marker is authoritative for attribution;
+					// event.WorkerID is a read-time fallback from pending
+					// summaries (which are shared across workers/projects).
+					if pw := strings.TrimSpace(processed.WorkerID); pw != "" {
+						workerID = pw
 					}
 					if finishedAt == nil {
 						finishedAt = parseHistoryTime(processed.FinishedAt)
