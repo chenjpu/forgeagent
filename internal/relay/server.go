@@ -264,6 +264,7 @@ func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "repository does not match project configuration"})
 		return
 	}
+	audit.URL = gitea.MessageURL(eventType, b.URL, body)
 
 	raw, err := json.Marshal(b)
 	if err != nil {
@@ -290,7 +291,6 @@ func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
 	s.logf("relay: project=%s delivery=%s subject=%s accepted", project.ID, delivery, subject)
 	audit.Status, audit.Subject = "accepted", subject
 	audit.Actor, audit.Kind, audit.Action, audit.Domain, audit.Number = b.Actor, b.Kind, b.Action, b.Domain, b.Number
-	audit.URL = b.URL
 	s.record(audit)
 	writeJSON(w, http.StatusOK, map[string]string{
 		"status":   "accepted",

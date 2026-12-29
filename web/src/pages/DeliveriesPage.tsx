@@ -1,4 +1,4 @@
-import { EyeOutlined, PlayCircleOutlined, SearchOutlined } from "@ant-design/icons";
+import { ExportOutlined, EyeOutlined, PlayCircleOutlined, SearchOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, Descriptions, Drawer, Input, Select, Space, Table, Tag, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -283,8 +283,9 @@ export function DeliveriesPage() {
                       const label = ev.domain && ev.number ? `${ev.domain} #${ev.number}` : "";
                       if (ev.url && label) {
                         return (
-                          <a href={ev.url} target="_blank" rel="noreferrer" title={ev.url}>
+                          <a href={ev.url} target="_blank" rel="noreferrer" title={t("deliveries.openMessage")}>
                             {label}
+                            <ExportOutlined style={{ marginLeft: 4, fontSize: 11 }} />
                           </a>
                         );
                       }
@@ -351,8 +352,9 @@ export function DeliveriesPage() {
             <Descriptions.Item label={t("deliveries.resource")}>
               {detail.domain && detail.number ? (
                 detail.url ? (
-                  <a href={detail.url} target="_blank" rel="noreferrer" title={detail.url}>
+                  <a href={detail.url} target="_blank" rel="noreferrer" title={t("deliveries.openMessage")}>
                     {detail.domain} #{detail.number}
+                    <ExportOutlined style={{ marginLeft: 4, fontSize: 11 }} />
                   </a>
                 ) : (
                   `${detail.domain} #${detail.number}`
