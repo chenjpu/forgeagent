@@ -156,7 +156,7 @@ export function AppLayout() {
           </Button>
         </Space>
       </Header>
-      <Layout>
+      <Layout className="app-body">
         {isDesktop ? (
           <Sider width={220} theme="light" className="app-sider">
             <div className="app-sider-inner">
