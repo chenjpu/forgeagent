@@ -3,4 +3,4 @@ package version
 
 // Version is the current project version. It may be overridden at build time
 // with -ldflags "-X github.com/chenjpu/forgeagent/internal/version.Version=...".
-var Version = "0.2.0"
+var Version = "0.3.0"
