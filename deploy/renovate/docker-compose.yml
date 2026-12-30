@@ -1,0 +1,17 @@
+services:
+  renovate:
+    # Pin a version or digest in production, e.g. renovate/renovate:39.0.0
+    image: renovate/renovate:latest
+    restart: "no"
+    env_file:
+      - ./renovate.env
+    environment:
+      RENOVATE_PLATFORM: gitea
+    volumes:
+      - renovate-cache:/tmp/renovate
+      # Optional internal CA:
+      # set NODE_EXTRA_CA_CERTS=/etc/ssl/certs/renovate-extra-ca.pem in renovate.env
+      # - ./gitea-ca.pem:/etc/ssl/certs/renovate-extra-ca.pem:ro
+
+volumes:
+  renovate-cache:

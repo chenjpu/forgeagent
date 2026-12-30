@@ -4,47 +4,53 @@
 
 ## 文件
 
-- `run-renovate.sh`：单次运行脚本，Docker 容器结束后自动删除；使用 `flock` 防止 cron 重叠执行。
-- `renovate.env.example`：环境变量模板。
+- `docker-compose.yml`：Docker Compose 单次运行定义（容器结束后退出，不常驻）。
+- `renovate.env.example`：环境变量模板；复制为 `renovate.env`（已被 `.gitignore` 忽略）。
+- `run-renovate.sh`：不使用 Compose 时的等价单次运行脚本（`flock` 防 cron 重叠执行）。
 
-## 首次准备
+## Docker Compose 使用
+
+在 `deploy/renovate/` 目录执行：
+
+```bash
+cp renovate.env.example renovate.env
+chmod 0600 renovate.env
+# 编辑 renovate.env，填写 RENOVATE_TOKEN
+```
+
+首次建议 dry-run：
+
+```bash
+docker compose run --rm -e RENOVATE_DRY_RUN=full renovate
+```
+
+确认日志中的仓库发现结果后，正式执行：
+
+```bash
+docker compose run --rm renovate
+```
+
+说明：
+
+- Renovate 是“跑一轮就退出”的工具，Compose 服务 `restart: "no"`，由 cron/systemd timer 调度重复执行。
+- `renovate.env` 中可配置 `RENOVATE_AUTODISCOVER`、`RENOVATE_AUTODISCOVER_FILTER`、`RENOVATE_ONBOARDING`、`RENOVATE_ENDPOINT`、`RENOVATE_LOG_LEVEL` 等。
+- `RENOVATE_PLATFORM=gitea` 固定在 Compose 中。
+- 缓存持久化在命名卷 `renovate-cache`。
+- 内部 HTTPS Gitea 使用自签证书时：把证书放到 `deploy/renovate/gitea-ca.pem`，取消 `docker-compose.yml` 中 CA 挂载注释，并在 `renovate.env` 设置
+  `NODE_EXTRA_CA_CERTS=/etc/ssl/certs/renovate-extra-ca.pem`。
+- 生产环境建议把 `docker-compose.yml` 中的 `image` 固定到具体版本或 digest。
+
+### 首次准备（Gitea）
 
 1. 在 Gitea 创建独立的 Renovate Bot 账号与 PAT（不要使用管理员账号），授予仓库读写、PR、issue/comment/label 权限。
-2. 复制环境变量文件并填写 token：
-
-```bash
-sudo install -d -m 0750 /etc/forgeagent
-sudo cp renovate.env.example /etc/forgeagent/renovate.env
-sudo chmod 0600 /etc/forgeagent/renovate.env
-# 编辑 /etc/forgeagent/renovate.env，填写 RENOVATE_TOKEN
-```
-
-3. 脚本权限：
-
-```bash
-chmod +x deploy/renovate/run-renovate.sh
-```
-
-4. 首次建议 dry-run：
-
-```bash
-sudo env RENOVATE_DRY_RUN=full deploy/renovate/run-renovate.sh
-```
-
-确认日志中的仓库发现结果后，去掉 `RENOVATE_DRY_RUN` 正式执行一次：
-
-```bash
-sudo deploy/renovate/run-renovate.sh
-```
+2. 如使用 cron/systemd 调用 Compose，建议把目录放到固定位置（例如 `/opt/forgeagent/deploy/renovate`）。
 
 ## 定时执行
-
-Renovate 是“跑一轮就退出”的工具，推荐 cron 或 systemd timer 调度。
 
 ### cron（每日 03:30）
 
 ```cron
-30 3 * * * root /opt/forgeagent/deploy/renovate/run-renovate.sh >> /var/log/forgeagent-renovate.log 2>&1
+30 3 * * * root cd /opt/forgeagent/deploy/renovate && /usr/bin/docker compose run --rm renovate >> /var/log/forgeagent-renovate.log 2>&1
 ```
 
 ### systemd timer
@@ -59,11 +65,8 @@ After=docker.service
 
 [Service]
 Type=oneshot
-Environment=RENOVATE_ENV_FILE=/etc/forgeagent/renovate.env
-ExecStart=/opt/forgeagent/deploy/renovate/run-renovate.sh
-
-[Install]
-WantedBy=multi-user.target
+WorkingDirectory=/opt/forgeagent/deploy/renovate
+ExecStart=/usr/bin/docker compose run --rm renovate
 ```
 
 `/etc/systemd/system/forgeagent-renovate.timer`：
@@ -84,6 +87,21 @@ WantedBy=timers.target
 sudo systemctl daemon-reload
 sudo systemctl enable --now forgeagent-renovate.timer
 ```
+
+## 脚本方式（可选）
+
+不使用 Compose 时，可用 `run-renovate.sh`：
+
+```bash
+sudo install -d -m 0750 /etc/forgeagent
+sudo cp renovate.env.example /etc/forgeagent/renovate.env
+sudo chmod 0600 /etc/forgeagent/renovate.env
+# 编辑 /etc/forgeagent/renovate.env，填写 RENOVATE_TOKEN
+sudo env RENOVATE_DRY_RUN=full deploy/renovate/run-renovate.sh
+sudo deploy/renovate/run-renovate.sh
+```
+
+脚本默认读取 `/etc/forgeagent/renovate.env`，可用 `RENOVATE_ENV_FILE` 覆盖。
 
 ## 仓库端配置
 
@@ -112,5 +130,3 @@ sudo systemctl enable --now forgeagent-renovate.timer
 
 - 默认 `RENOVATE_ONBOARDING=false`：没有 `renovate.json` 的仓库会跳过；设为 `true` 后 Renovate 会创建 onboarding PR。
 - `RENOVATE_AUTODISCOVER_FILTER` 默认 `AI/*`，按实际组织/仓库前缀调整。
-- 内部 HTTPS Gitea 如使用自签证书，把证书放到宿主机并设置 `RENOVATE_CA_CERT=/path/to/ca.pem`。
-- 生产环境建议把 `RENOVATE_IMAGE` 固定到具体版本或 digest，而不是长期使用 `latest`。
