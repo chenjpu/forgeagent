@@ -327,6 +327,16 @@ func TestDeliveryHistoryIncludesReconcileReplyWithoutWebhookEvent(t *testing.T) 
 	ownerAuth := "Bearer " + loginTestUser(t, ts.URL, "admin", "test-password")
 
 	delivery := "reconcile-1798619155027411000-pr171"
+	// The original comment webhook was skipped/coalesced; its trigger comment
+	// ID is the only hint for attributing the later reconcile reply.
+	_ = kv.AddEvent(state.HookEvent{
+		Time: "2026-12-30T16:14:24+08:00", Project: "demo", Delivery: "comment-4318",
+		Event: "issue_comment", Status: "accepted", Actor: "alice", Kind: "comment", Action: "created",
+		Domain: "pr", Number: 171, URL: "https://git.example/o/r/pulls/171#issuecomment-4318",
+	})
+	kv.processed["demo:comment-4318"] = state.ProcessedDelivery{
+		Delivery: "demo:comment-4318", WorkerID: "0001", FinishedAt: "2026-12-30T16:15:24+08:00", Reason: "coalesced",
+	}
 	// No accepted webhook event exists for the reconcile synthetic delivery;
 	// only the worker reply and processed marker are in KV.
 	kv.replies = append(kv.replies, state.ReplyRecord{
@@ -350,18 +360,19 @@ func TestDeliveryHistoryIncludesReconcileReplyWithoutWebhookEvent(t *testing.T) 
 	}
 	var got struct {
 		Delivery struct {
-			Project        string `json:"project"`
-			Delivery       string `json:"delivery"`
-			Domain         string `json:"domain"`
-			Number         int    `json:"number"`
-			Kind           string `json:"kind"`
-			Action         string `json:"action"`
-			Actor          string `json:"actor"`
-			URL            string `json:"url"`
-			Status         string `json:"status"`
-			WorkerID       string `json:"workerId"`
-			ReplyCommentID string `json:"replyCommentId"`
-			Attempts       []struct {
+			Project          string `json:"project"`
+			Delivery         string `json:"delivery"`
+			Domain           string `json:"domain"`
+			Number           int    `json:"number"`
+			Kind             string `json:"kind"`
+			Action           string `json:"action"`
+			Actor            string `json:"actor"`
+			URL              string `json:"url"`
+			TriggerCommentID string `json:"triggerCommentId"`
+			Status           string `json:"status"`
+			WorkerID         string `json:"workerId"`
+			ReplyCommentID   string `json:"replyCommentId"`
+			Attempts         []struct {
 				Trigger        string `json:"trigger"`
 				Status         string `json:"status"`
 				ReplyCommentID string `json:"replyCommentId"`
@@ -375,8 +386,8 @@ func TestDeliveryHistoryIncludesReconcileReplyWithoutWebhookEvent(t *testing.T) 
 	d := got.Delivery
 	if d.Delivery != delivery || d.Project != "demo" || d.Domain != "pr" || d.Number != 171 ||
 		d.Kind != "reconcile" || d.Action != "swept" || d.Actor != "reconcile" ||
-		d.URL != "https://git.example/o/r/pulls/171" || d.Status != "success" ||
-		d.WorkerID != "0001" || d.ReplyCommentID != "4325" ||
+		d.URL != "https://git.example/o/r/pulls/171#issuecomment-4318" || d.TriggerCommentID != "4318" ||
+		d.Status != "success" || d.WorkerID != "0001" || d.ReplyCommentID != "4325" ||
 		len(d.Attempts) != 1 || d.Attempts[0].Trigger != "reconcile" ||
 		d.Attempts[0].Status != "success" || d.Attempts[0].ReplyCommentID != "4325" ||
 		d.Attempts[0].ReplyAction != "created" {

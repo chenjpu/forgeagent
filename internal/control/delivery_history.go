@@ -316,7 +316,12 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 		return v
 	}
 
+	type triggerCommentRef struct {
+		id int64
+		at time.Time
+	}
 	eventDeliveries := map[string]bool{}
+	resourceTriggers := map[string][]triggerCommentRef{}
 	// Process oldest first so replay attempts see the root's previous reply ID.
 	for i := len(events) - 1; i >= 0; i-- {
 		if ctx.Err() != nil {
@@ -359,6 +364,14 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 			continue
 		}
 		eventDeliveries[project+":"+delivery] = true
+		if triggerID := triggerCommentIDFromURL(ev.URL); triggerID > 0 && ev.Number > 0 && strings.TrimSpace(ev.Domain) != "" {
+			resourceKey := project + ":" + ev.Domain + ":" + strconv.Itoa(ev.Number)
+			var at time.Time
+			if ts := parseHistoryTime(ev.Time); ts != nil {
+				at = *ts
+			}
+			resourceTriggers[resourceKey] = append(resourceTriggers[resourceKey], triggerCommentRef{id: triggerID, at: at})
+		}
 		reply, hasReply := replyByDelivery[delivery]
 		rootDelivery := delivery
 		trigger := "initial"
@@ -570,6 +583,18 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 		if replyCommentID > 0 {
 			replyAction = "created"
 		}
+		triggerCommentID := reply.TriggerCommentID
+		if triggerCommentID <= 0 {
+			resourceKey := project + ":" + domain + ":" + strconv.Itoa(number)
+			for _, candidate := range resourceTriggers[resourceKey] {
+				if candidate.id <= 0 {
+					continue
+				}
+				if candidate.at.IsZero() || !finishedAt.Before(candidate.at) {
+					triggerCommentID = candidate.id
+				}
+			}
+		}
 		url := ""
 		if base := giteaURLByProject[project]; base != "" && repoByProject[project] != "" {
 			segment := "issues"
@@ -577,11 +602,14 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 				segment = "pulls"
 			}
 			url = base + "/" + repoByProject[project] + "/" + segment + "/" + strconv.Itoa(number)
+			if triggerCommentID > 0 {
+				url += "#issuecomment-" + strconv.FormatInt(triggerCommentID, 10)
+			}
 		}
 		rootRecord := DeliveryHistoryRecord{
 			Project: project, Delivery: delivery, Repo: repoByProject[project],
 			Domain: domain, Number: number, Kind: "reconcile", Action: "swept",
-			Actor: "reconcile", URL: url, ReceivedAt: startedAt,
+			Actor: "reconcile", URL: url, TriggerCommentID: triggerCommentID, ReceivedAt: startedAt,
 		}
 		attemptRecord := DeliveryAttemptRecord{
 			ProjectID: project, RootDelivery: delivery, AttemptDelivery: delivery,

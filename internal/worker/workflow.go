@@ -604,7 +604,8 @@ func (s *Supervisor) handleDesignApproval(ctx context.Context, gc *gitea.Client,
 			Time: now, WorkerID: s.cfg.WorkerID, Project: b.Project, Key: b.Key(),
 			Domain: b.Domain, Number: b.Number, Delivery: b.Delivery,
 			SessionID: rec.SessionID, CommentID: commentID, ReplayOf: replayOf,
-			Bytes: len(body), Excerpt: excerpt(reply, 240),
+			TriggerCommentID: b.TriggerCommentID,
+			Bytes:            len(body), Excerpt: excerpt(reply, 240),
 		}); err != nil {
 			s.logf("worker: record approval reply audit failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
 		}
@@ -1340,7 +1341,8 @@ func (s *Supervisor) postWorkflowNoticeReply(ctx context.Context, gc *gitea.Clie
 		Time: s.now().UTC().Format(time.RFC3339), WorkerID: s.cfg.WorkerID,
 		Project: b.Project, Key: b.Key(), Domain: b.Domain, Number: b.Number,
 		Delivery: b.Delivery, CommentID: commentID, ReplayOf: replayOf,
-		Bytes: len(body), Excerpt: excerpt(reply, 240),
+		TriggerCommentID: b.TriggerCommentID,
+		Bytes:            len(body), Excerpt: excerpt(reply, 240),
 	}); err != nil {
 		s.logf("worker: record workflow notice reply audit failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
 	}
