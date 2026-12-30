@@ -148,6 +148,7 @@ const resources = {
         processingStatus: "处理状态",
         processing: "处理中",
         processingCount: "处理中 ({{count}})",
+        busyCount: "忙碌 · 处理中 {{count}}",
         idle: "空闲",
         processingUnknown: "未上报",
         forget: "忘记",

@@ -269,6 +269,9 @@ export function OverviewPage() {
                           const errorCount = w.summary?.recentErrors?.length ?? 0;
                           const incompatible = w.versionStatus === "unsupported" || !w.compatible;
                           const unavailable = w.online && !w.disabled && !w.available;
+                          const processing = w.summary?.processing;
+                          const busy = typeof processing === "number" && processing > 0;
+                          const idle = typeof processing === "number" && processing === 0;
                           return (
                             <Space size={4} wrap>
                               {w.disabled ? (
@@ -278,6 +281,18 @@ export function OverviewPage() {
                                   {w.online ? t("overview.online") : t("overview.offline")}
                                 </Tag>
                               )}
+                              {w.online && !w.disabled && !unavailable && !w.observeOnly ? (
+                                busy ? (
+                                  <Tag
+                                    color="processing"
+                                    title={(w.summary?.processingKeys ?? []).join("\n") || undefined}
+                                  >
+                                    {t("overview.busyCount", { count: processing })}
+                                  </Tag>
+                                ) : idle ? (
+                                  <Tag color="default">{t("overview.idle")}</Tag>
+                                ) : null
+                              ) : null}
                               {unavailable ? (
                                 <Tag color="default" title={incompatible ? versionDetail(w) : t("agents.dispatchUnavailable")}>
                                   {t("agents.dispatchUnavailable")}
