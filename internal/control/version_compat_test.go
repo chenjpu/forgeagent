@@ -86,7 +86,7 @@ func TestControlBootstrapVersionCompatibilityAndSnapshots(t *testing.T) {
 	}
 
 	// A different 0.x compatibility line is unsupported.
-	out = bootstrap("0.5.0")
+	out = bootstrap("0.6.0")
 	if out["versionStatus"] != version.StatusUnsupported || !strings.Contains(out["versionWarning"].(string), "incompatible version line") {
 		t.Fatalf("0.5.0 bootstrap fields = %+v", out)
 	}
@@ -102,13 +102,13 @@ func TestControlBootstrapVersionCompatibilityAndSnapshots(t *testing.T) {
 
 	// Seed heartbeats: outdated within the same line remains online/available;
 	// an incompatible worker line is shown as unavailable.
-	mem.UpsertWorker(state.WorkerHeartbeat{WorkerID: "worker-old", Version: "0.4.0-rc.1"}, "", 60*time.Second, srv.now())
-	mem.UpsertWorker(state.WorkerHeartbeat{WorkerID: "worker-bad", Version: "0.5.0"}, "", 60*time.Second, srv.now())
-	mem.UpsertWorker(state.WorkerHeartbeat{WorkerID: "worker-observe", Version: "0.5.0", VersionStatus: version.StatusUnsupported, ObserveOnly: true}, "", 60*time.Second, srv.now())
+	mem.UpsertWorker(state.WorkerHeartbeat{WorkerID: "worker-old", Version: "0.5.0-rc.1"}, "", 60*time.Second, srv.now())
+	mem.UpsertWorker(state.WorkerHeartbeat{WorkerID: "worker-bad", Version: "0.6.0"}, "", 60*time.Second, srv.now())
+	mem.UpsertWorker(state.WorkerHeartbeat{WorkerID: "worker-observe", Version: "0.6.0", VersionStatus: version.StatusUnsupported, ObserveOnly: true}, "", 60*time.Second, srv.now())
 
-	// Use a config with a prerelease minimum so 0.4.0-rc.1 is outdated rather
+	// Use a config with a prerelease minimum so 0.5.0-rc.1 is outdated rather
 	// than below the minimum.
-	cfg2, err := ParseConfig([]byte(`{"admin_user":"admin","admin_password":"test-password","nats_url":"nats://nats.example:4222","min_worker_version":"0.4.0-rc.0"}`))
+	cfg2, err := ParseConfig([]byte(`{"admin_user":"admin","admin_password":"test-password","nats_url":"nats://nats.example:4222","min_worker_version":"0.5.0-rc.0"}`))
 	if err != nil {
 		t.Fatalf("ParseConfig min rc: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestControlBootstrapVersionCompatibilityAndSnapshots(t *testing.T) {
 	if overview["workersIncompatible"] != "3" && overview["workersIncompatible"] != float64(3) {
 		t.Fatalf("workersIncompatible = %v, want 3", overview["workersIncompatible"])
 	}
-	if overview["minWorkerVersion"] != "0.4.0-rc.0" {
+	if overview["minWorkerVersion"] != "0.5.0-rc.0" {
 		t.Fatalf("minWorkerVersion = %v", overview["minWorkerVersion"])
 	}
 
@@ -191,7 +191,7 @@ func TestControlBootstrapVersionCompatibilityAndSnapshots(t *testing.T) {
 	}
 	if len(agents.Agents) != 1 || agents.Agents[0]["workerId"] != "worker-1" ||
 		agents.Agents[0]["versionStatus"] != version.StatusUnsupported ||
-		agents.Agents[0]["version"] != "0.5.0" ||
+		agents.Agents[0]["version"] != "0.6.0" ||
 		mapBool(agents.Agents[0], "compatible") || mapBool(agents.Agents[0], "available") ||
 		agents.Agents[0]["serverVersion"] != version.Version {
 		t.Fatalf("agent compat view = %+v", agents.Agents)
