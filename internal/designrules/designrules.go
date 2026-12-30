@@ -44,9 +44,18 @@ func DefaultRules() Rules {
 	return Rules{StrongPhrases: DefaultCommands()}
 }
 
-// Normalize strips @mentions, trims whitespace and lowercases for comparison.
+// Normalize strips @mentions, zero-width characters and leading/trailing or
+// repeated Unicode whitespace (including full-width spaces/newlines), then
+// lowercases for comparison.
 func Normalize(body string) string {
-	s := mentionRe.ReplaceAllString(strings.TrimSpace(body), " ")
+	s := strings.Map(func(r rune) rune {
+		switch r {
+		case '\u200b', '\u200c', '\u200d', '\ufeff':
+			return -1
+		}
+		return r
+	}, body)
+	s = mentionRe.ReplaceAllString(strings.TrimSpace(s), " ")
 	s = strings.Join(strings.Fields(s), " ")
 	return strings.ToLower(s)
 }
