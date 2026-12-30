@@ -37,7 +37,8 @@ describe("agentPackage", () => {
     expect([...byName.keys()].sort()).toEqual(
       [".env", ".gitignore", "README.md", "Taskfile.yml", "worker.0001.json"].sort(),
     );
-    expect(byName.get(".env")).toBe("FORGEAGENT_WORKER_TOKEN_0001=secret-agent-token\nFORGEAGENT_NATS_PASSWORD=\n");
+    expect(byName.get(".env")).toContain("FORGEAGENT_WORKER_TOKEN_0001=secret-agent-token\nFORGEAGENT_NATS_PASSWORD=\n");
+    expect(byName.get(".env")).toContain("WORKER_GO_VERSION=latest");
     expect(byName.get(".gitignore")).toContain(".env");
 
     const config = JSON.parse(byName.get("worker.0001.json") ?? "{}") as Record<string, unknown>;
@@ -77,7 +78,8 @@ describe("agentPackage", () => {
     const names = files.map((f) => f.name);
     expect(names).toContain(".env.example");
     expect(names).not.toContain(".env");
-    expect(files.find((f) => f.name === ".env.example")?.content).toBe("TOKEN_ENV=\nFORGEAGENT_NATS_PASSWORD=\n");
+    expect(files.find((f) => f.name === ".env.example")?.content).toContain("TOKEN_ENV=\nFORGEAGENT_NATS_PASSWORD=\n");
+    expect(files.find((f) => f.name === ".env.example")?.content).toContain("WORKER_GO_VERSION=latest");
     expect(files.find((f) => f.name === "README.md")?.content).toContain("运行前请把 token 写入");
   });
 
@@ -91,7 +93,8 @@ describe("agentPackage", () => {
     const entries = readStoredZip(zip);
     expect(entries.size).toBe(5);
     expect(entries.get("worker.0001.json")).toContain('"worker_id": "0001"');
-    expect(entries.get(".env")).toBe("FORGEAGENT_WORKER_TOKEN_0001=secret-agent-token\nFORGEAGENT_NATS_PASSWORD=\n");
+    expect(entries.get(".env")).toContain("FORGEAGENT_WORKER_TOKEN_0001=secret-agent-token\nFORGEAGENT_NATS_PASSWORD=\n");
+    expect(entries.get(".env")).toContain("WORKER_GO_VERSION=latest");
     expect(entries.get("Taskfile.yml")).toContain("forgeagent-worker -config {{.CFG}}");
   });
 
