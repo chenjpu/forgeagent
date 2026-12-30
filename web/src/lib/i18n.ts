@@ -494,6 +494,7 @@ const resources = {
         replyAction: "回复动作",
         requestedBy: "发起人",
         requestedAt: "发起时间",
+        triggerReconcile: "reconcile 巡检",
         triggerComment: "触发评论",
         skipReason: "跳过原因",
         reasonNotTriggered: "未命中触发条件",
