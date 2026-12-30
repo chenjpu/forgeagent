@@ -15,18 +15,10 @@ var mentionRe = regexp.MustCompile(`@[A-Za-z0-9_.-]+`)
 func DefaultCommands() []string {
 	return []string{
 		"design-approved",
-		"approved",
 		"lgtm",
 		"确定，进入开发",
 		"确定，进入研发",
-		"确认，进入开发",
-		"确认，进入研发",
 		"已确定，进入开发",
-		"已确定，进入研发",
-		"可以开始开发",
-		"可以开始实现",
-		"进入开发",
-		"进入研发",
 	}
 }
 
