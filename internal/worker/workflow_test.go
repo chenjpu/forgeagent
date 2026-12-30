@@ -1227,3 +1227,61 @@ func TestWorkflowPreassignedDesignApprovalAutoClaimsAndImplements(t *testing.T) 
 		t.Fatalf("pushed commits = %q, want 1", commits)
 	}
 }
+
+
+func TestWorkflowImplementationResumesInterruptedClaim(t *testing.T) {
+	workflowJSON := `, "workflow": {
+		"enabled": true, "participants_only": true,
+		"design": {"prompt": "Follow workflow"},
+		"implementation": {"enabled": true, "claim_label": "status/in-progress"},
+		"pr": {"review_label": "status/needs-human-review", "auto_merge": true, "merge_method": "squash", "cleanup": true}
+	}`
+	f, _, _ := newPublishFixture(t, true, workflowJSON)
+	ctx := context.Background()
+	f.o.setOnPrompt(func(_ string, dir string) {
+		if dir != "" {
+			_ = os.WriteFile(filepath.Join(dir, "resume.txt"), []byte("resumed\n"), 0o644)
+		}
+	})
+	f.g.seedIssue(33, gitea.Issue{
+		Title: "Resume interrupted implementation", Body: "Approved design", State: "open",
+		User: gitea.User{Login: "alice"}, Assignees: []gitea.User{{Login: "alice"}},
+		Labels: []gitea.Label{
+			{ID: 3, Name: "status/design-approved"},
+			{ID: 4, Name: "status/in-progress"},
+		},
+	})
+	f.g.addComment(33, gitea.Comment{
+		ID: 50, Body: "## AI 自动认领\n\n<!-- forgeagent:claim issue=33 worker_id=worker-1 -->",
+		User: gitea.User{Login: "botuser"},
+	})
+	if err := f.store.PutResource("gitea/demo/issue/33", state.ResourceState{
+		DesignRound: 1, ApprovedRound: 1, ApprovedDesignCommentID: 1, ApprovedBy: "alice",
+		DesignCommentID: 1, DesignPhase: "approved", LastCommentID: 1,
+		ImplementationState: "implementing", ImplementationOwner: "alice",
+		ImplementationWorkerID: "worker-1", ImplementationDelivery: "old-delivery",
+		ImplementationBranch: "forgeagent/issue-33", ImplementationClaimID: 50,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	event := workflowEvent(event.DomainIssue, "assign", "assigned", "impl-resume", 33, "alice")
+	if err := f.sup.handle(ctx, event); err != nil {
+		t.Fatalf("resume handle: %v", err)
+	}
+	if len(f.g.openPullRequests()) != 1 {
+		t.Fatalf("open PRs = %d, want 1 after resume", len(f.g.openPullRequests()))
+	}
+	claimCount := 0
+	for _, c := range f.g.commentsFor(33) {
+		if strings.Contains(c.Body, "<!-- forgeagent:claim issue=33 ") {
+			claimCount++
+		}
+	}
+	if claimCount != 1 {
+		t.Fatalf("claim comment count = %d, want existing claim reused", claimCount)
+	}
+	rec, _ := f.resource("gitea/demo/issue/33")
+	if rec.ImplementationState != "pr_created" || rec.ImplementationDelivery != "impl-resume" || rec.ImplementationPRNumber == 0 {
+		t.Fatalf("state after resume = %+v", rec)
+	}
+}

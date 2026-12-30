@@ -94,3 +94,4 @@ tests: [path/to/test]
 | [46](046-ai-auto-claim-and-issue-implementation.md) | 设计批准后由 AI 自动认领并实现：项目配置 workflow.implementation + 固定守卫 | active | architecture |
 | [47](047-issue-pr-links-and-history-implementation.md) | 投递历史记录实现/PR 关联元数据，并建立 Issue↔PR 关系索引 | active | storage |
 | [48](048-mcp-context-mode.md) | 员工级只读 Gitea MCP 上下文模式：精简 prompt + OpenCode 运行时 MCP | active | architecture |
+| [49](049-implementation-resume-and-processed-marker.md) | 实现中断恢复与已完成投递不再误标 coalesced | active | architecture |

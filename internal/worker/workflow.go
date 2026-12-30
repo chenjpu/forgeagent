@@ -569,20 +569,17 @@ func (s *Supervisor) issueImplementationDecision(project *ProjectConfig, b event
 	}
 	dt := project.Workflow.Design
 	labels := mergedLabels(issue, nil)
-	if !hasLabel(labels, dt.ApprovedLabel) || hasLabel(labels, dt.ReviewLabel) || hasLabel(labels, dt.InProgressLabel) {
+	if !hasLabel(labels, dt.ApprovedLabel) || hasLabel(labels, dt.ReviewLabel) {
 		return nil
 	}
 	state := strings.ToLower(strings.TrimSpace(rec.ImplementationState))
 	switch state {
 	case "pr_created", "done", "paused":
 		return nil
-	case "claiming", "implementing":
-		if rec.ImplementationDelivery != "" && rec.ImplementationDelivery != b.Delivery {
-			return nil
-		}
 	}
 	claimLabel := implementationClaimLabel(project)
-	if hasLabel(labels, claimLabel) && state == "" {
+	hasClaimLabel := hasLabel(labels, claimLabel)
+	if hasClaimLabel && state == "" {
 		// Someone else claimed the issue; fail closed instead of duplicating.
 		return nil
 	}
@@ -591,6 +588,18 @@ func (s *Supervisor) issueImplementationDecision(project *ProjectConfig, b event
 		return nil
 	}
 	if rec.ImplementationOwner != "" && !strings.EqualFold(rec.ImplementationOwner, owner) {
+		return nil
+	}
+	// A worker crash/restart or interrupted delivery can leave an issue claimed
+	// and in-progress with implementation state claiming/implementing but no PR.
+	// Allow a later event to resume that same owner's stale claim, reusing the
+	// existing claim comment and worktree; other in-progress states still fail
+	// closed.
+	resuming := (state == "claiming" || state == "implementing") && hasClaimLabel && rec.ImplementationClaimID > 0
+	if hasLabel(labels, dt.InProgressLabel) && !resuming {
+		return nil
+	}
+	if (state == "claiming" || state == "implementing") && !resuming && rec.ImplementationDelivery != "" && rec.ImplementationDelivery != b.Delivery {
 		return nil
 	}
 	dec := &workflowDecision{

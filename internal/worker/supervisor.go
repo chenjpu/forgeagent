@@ -1045,12 +1045,21 @@ func (s *Supervisor) completeMessage(msg *nats.Msg, b event.Event, resultErr err
 	}
 	if resultErr == nil {
 		// A displaced/coalesced event resolves its scheduler callback with nil
-		// without going through handle/finish; still record a processed marker
-		// so the audit/history view does not treat it as forever queued.
-		if err := s.markProcessed(s.processedID(b), "coalesced"); err != nil {
-			s.logf("worker: mark coalesced processed failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
+		// without going through handle/finish. Normal handled events already
+		// wrote their full processed marker; only fill a coalesced marker when
+		// none exists so a successful finish is never mislabeled as coalesced.
+		processed, err := s.store.IsProcessed(s.processedID(b))
+		if err != nil {
+			s.logf("worker: check processed failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
 			_ = msg.Nak()
 			return
+		}
+		if !processed {
+			if err := s.markProcessed(s.processedID(b), "coalesced"); err != nil {
+				s.logf("worker: mark coalesced processed failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
+				_ = msg.Nak()
+				return
+			}
 		}
 		if err := msg.AckSync(); err != nil {
 			s.logf("worker: ack failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
