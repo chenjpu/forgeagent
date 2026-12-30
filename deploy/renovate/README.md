@@ -1,6 +1,6 @@
 # Renovate（Gitea，Docker 一次性运行）
 
-一个 Renovate 实例即可覆盖多个仓库：通过 `RENOVATE_AUTODISCOVER=true` 自动发现 token 有权限访问的仓库，并按 `RENOVATE_AUTODISCOVER_FILTER` 限定范围（默认 `AI/*`）。
+一个 Renovate 实例即可覆盖多个仓库：通过 `RENOVATE_AUTODISCOVER=true` 自动发现 token 有权限访问的仓库。`RENOVATE_AUTODISCOVER_FILTER` 是可选项，不设置时默认扫描 token 可访问的全部仓库；需要限制范围时再配置（例如 `AI/*`）。
 
 ## 文件
 
@@ -33,7 +33,7 @@ docker compose run --rm renovate
 说明：
 
 - Renovate 是“跑一轮就退出”的工具，Compose 服务 `restart: "no"`，由 cron/systemd timer 调度重复执行。
-- `renovate.env` 中可配置 `RENOVATE_AUTODISCOVER`、`RENOVATE_AUTODISCOVER_FILTER`、`RENOVATE_ONBOARDING`、`RENOVATE_ENDPOINT`、`RENOVATE_LOG_LEVEL` 等。
+- `renovate.env` 中可配置 `RENOVATE_AUTODISCOVER`、`RENOVATE_AUTODISCOVER_FILTER`（可选）、`RENOVATE_ONBOARDING`、`RENOVATE_ENDPOINT`、`RENOVATE_LOG_LEVEL` 等。
 - `RENOVATE_PLATFORM=gitea` 固定在 Compose 中。
 - 缓存持久化在命名卷 `renovate-cache`。
 - 内部 HTTPS Gitea 使用自签证书时：把证书放到 `deploy/renovate/gitea-ca.pem`，取消 `docker-compose.yml` 中 CA 挂载注释，并在 `renovate.env` 设置
@@ -129,4 +129,4 @@ sudo deploy/renovate/run-renovate.sh
 说明：
 
 - 默认 `RENOVATE_ONBOARDING=false`：没有 `renovate.json` 的仓库会跳过；设为 `true` 后 Renovate 会创建 onboarding PR。
-- `RENOVATE_AUTODISCOVER_FILTER` 默认 `AI/*`，按实际组织/仓库前缀调整。
+- `RENOVATE_AUTODISCOVER_FILTER` 可不指定；指定时按实际组织/仓库前缀配置，例如 `AI/*`。
