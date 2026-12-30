@@ -966,13 +966,15 @@ func (x *AgentSettings) GetMcp() *McpConfig {
 // McpConfig configures the optional read-only Gitea MCP context mode for one
 // virtual employee. Token is write-only; reads expose token_set instead.
 type McpConfig struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Enabled       bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	ServerName    string                 `protobuf:"bytes,2,opt,name=server_name,json=serverName,proto3" json:"server_name,omitempty"`
-	Url           string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
-	Token         string                 `protobuf:"bytes,4,opt,name=token,proto3" json:"token,omitempty"`
-	TokenSet      bool                   `protobuf:"varint,5,opt,name=token_set,json=tokenSet,proto3" json:"token_set,omitempty"`
-	AllowedTools  []string               `protobuf:"bytes,6,rep,name=allowed_tools,json=allowedTools,proto3" json:"allowed_tools,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Enabled      bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	ServerName   string                 `protobuf:"bytes,2,opt,name=server_name,json=serverName,proto3" json:"server_name,omitempty"`
+	Url          string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	Token        string                 `protobuf:"bytes,4,opt,name=token,proto3" json:"token,omitempty"`
+	TokenSet     bool                   `protobuf:"varint,5,opt,name=token_set,json=tokenSet,proto3" json:"token_set,omitempty"`
+	AllowedTools []string               `protobuf:"bytes,6,rep,name=allowed_tools,json=allowedTools,proto3" json:"allowed_tools,omitempty"`
+	// Write-only action: clear the stored token on update.
+	ClearToken    bool `protobuf:"varint,7,opt,name=clear_token,json=clearToken,proto3" json:"clear_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1047,6 +1049,13 @@ func (x *McpConfig) GetAllowedTools() []string {
 		return x.AllowedTools
 	}
 	return nil
+}
+
+func (x *McpConfig) GetClearToken() bool {
+	if x != nil {
+		return x.ClearToken
+	}
+	return false
 }
 
 type ListWorkersRequest struct {
@@ -4298,7 +4307,7 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\n" +
 	"guardrails\x18\x04 \x01(\v2\x19.forgeagent.v1.GuardrailsR\n" +
 	"guardrails\x12*\n" +
-	"\x03mcp\x18\x05 \x01(\v2\x18.forgeagent.v1.McpConfigR\x03mcp\"\xb0\x01\n" +
+	"\x03mcp\x18\x05 \x01(\v2\x18.forgeagent.v1.McpConfigR\x03mcp\"\xd1\x01\n" +
 	"\tMcpConfig\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1f\n" +
 	"\vserver_name\x18\x02 \x01(\tR\n" +
@@ -4306,7 +4315,9 @@ const file_forgeagent_v1_runtime_proto_rawDesc = "" +
 	"\x03url\x18\x03 \x01(\tR\x03url\x12\x14\n" +
 	"\x05token\x18\x04 \x01(\tR\x05token\x12\x1b\n" +
 	"\ttoken_set\x18\x05 \x01(\bR\btokenSet\x12#\n" +
-	"\rallowed_tools\x18\x06 \x03(\tR\fallowedTools\"\x14\n" +
+	"\rallowed_tools\x18\x06 \x03(\tR\fallowedTools\x12\x1f\n" +
+	"\vclear_token\x18\a \x01(\bR\n" +
+	"clearToken\"\x14\n" +
 	"\x12ListWorkersRequest\"\xb4\x02\n" +
 	"\x13ListWorkersResponse\x12/\n" +
 	"\aworkers\x18\x01 \x03(\v2\x15.forgeagent.v1.WorkerR\aworkers\x12L\n" +

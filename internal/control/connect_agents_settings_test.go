@@ -231,6 +231,18 @@ func TestAgentMCPSettingsMaskAndPreserveToken(t *testing.T) {
 	if got := mem.doc.Workers["mcp-worker"].MCP; got == nil || got.Token != "new-secret" {
 		t.Fatalf("update mcp token not stored: %+v", got)
 	}
+	mcp["token"] = ""
+	mcp["clearToken"] = true
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.AgentService/UpdateAgent", ownerAuth, map[string]any{
+		"workerId": "mcp-worker", "name": "mcp-worker",
+		"settings": map[string]any{"projects": []string{"demo"}, "role": "viewer", "mcp": mcp},
+	})
+	if resp.StatusCode != 200 {
+		t.Fatalf("clear mcp token = %d %s", resp.StatusCode, body)
+	}
+	if got := mem.doc.Workers["mcp-worker"].MCP; got == nil || got.Token != "" || got.ClearToken {
+		t.Fatalf("clear mcp token not applied: %+v", got)
+	}
 }
 
 

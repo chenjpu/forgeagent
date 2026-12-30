@@ -1107,10 +1107,15 @@ func (h *connectService) UpdateWorkerSettings(ctx context.Context, req *v1.Updat
 	if err != nil {
 		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
 	}
-	if ws.MCP != nil && isMasked(ws.MCP.Token) {
-		if old := doc.Workers[id]; old.MCP != nil {
-			ws.MCP.Token = old.MCP.Token
+	if ws.MCP != nil {
+		if ws.MCP.ClearToken {
+			ws.MCP.Token = ""
+		} else if isMasked(ws.MCP.Token) {
+			if old := doc.Workers[id]; old.MCP != nil {
+				ws.MCP.Token = old.MCP.Token
+			}
 		}
+		ws.MCP.ClearToken = false
 	}
 	if len(ws.Projects) == 0 && ws.Model == "" && strings.TrimSpace(req.GetSettings().GetRole()) == "" && ws.MCP == nil {
 		delete(doc.Workers, id)

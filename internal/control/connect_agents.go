@@ -92,6 +92,7 @@ func mcpConfigFromProto(in *v1.McpConfig) *settings.MCPConfig {
 		URL:          in.GetUrl(),
 		Token:        in.GetToken(),
 		AllowedTools: append([]string(nil), in.GetAllowedTools()...),
+		ClearToken:   in.GetClearToken(),
 	}
 }
 
@@ -467,10 +468,15 @@ func (h *connectService) UpdateAgent(ctx context.Context, req *v1.UpdateAgentReq
 	if err != nil {
 		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
 	}
-	if ws.MCP != nil && isMasked(ws.MCP.Token) {
-		if old := normalizedAgentSettings(doc, workerID); old.MCP != nil {
-			ws.MCP.Token = old.MCP.Token
+	if ws.MCP != nil {
+		if ws.MCP.ClearToken {
+			ws.MCP.Token = ""
+		} else if isMasked(ws.MCP.Token) {
+			if old := normalizedAgentSettings(doc, workerID); old.MCP != nil {
+				ws.MCP.Token = old.MCP.Token
+			}
 		}
+		ws.MCP.ClearToken = false
 	}
 	agents, err := s.backend.ListAgents()
 	if err != nil {

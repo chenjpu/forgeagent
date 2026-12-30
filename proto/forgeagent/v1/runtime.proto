@@ -189,6 +189,8 @@ message McpConfig {
   string token = 4;
   bool token_set = 5;
   repeated string allowed_tools = 6;
+  // Write-only action: clear the stored token on update.
+  bool clear_token = 7;
 }
 
 message ListWorkersRequest {}

@@ -484,6 +484,8 @@ type MCPConfig struct {
 	URL          string   `json:"url,omitempty"`
 	Token        string   `json:"token,omitempty"`
 	AllowedTools []string `json:"allowed_tools,omitempty"`
+	// ClearToken is a transient write-only control action; it is never persisted.
+	ClearToken bool `json:"-"`
 }
 
 // NormalizeMCPConfig validates and fills defaults for employee MCP settings.
@@ -499,6 +501,7 @@ func NormalizeMCPConfig(raw *MCPConfig) (*MCPConfig, error) {
 		ServerName: strings.TrimSpace(raw.ServerName),
 		URL:        strings.TrimSpace(raw.URL),
 		Token:      strings.TrimSpace(raw.Token),
+		ClearToken: raw.ClearToken,
 	}
 	if out.ServerName == "" {
 		out.ServerName = DefaultMCPServerName

@@ -60,6 +60,7 @@ interface AgentFormValues {
   mcp_server_name?: string;
   mcp_url?: string;
   mcp_token?: string;
+  mcp_clear_token?: boolean;
   mcp_allowed_tools?: string[];
 }
 
@@ -89,11 +90,13 @@ function mcpFromValues(input: AgentFormValues) {
     Boolean(input.mcp_token?.trim()) ||
     (input.mcp_allowed_tools?.length ?? 0) > 0;
   if (!configured) return undefined;
+  const clearToken = Boolean(input.mcp_clear_token);
   return {
     enabled: Boolean(input.mcp_enabled),
     serverName: (input.mcp_server_name ?? "").trim(),
     url: (input.mcp_url ?? "").trim(),
-    token: (input.mcp_token ?? "").trim(),
+    token: clearToken ? "" : (input.mcp_token ?? "").trim(),
+    clearToken,
     allowedTools: input.mcp_allowed_tools ?? [],
   };
 }
@@ -363,6 +366,7 @@ export function AgentsPage() {
       mcp_server_name: "forgeagent-gitea",
       mcp_url: "",
       mcp_token: "",
+      mcp_clear_token: false,
       mcp_allowed_tools: [...defaultMcpTools],
     });
     setFormOpen(true);
@@ -398,6 +402,7 @@ export function AgentsPage() {
       mcp_server_name: mcp?.serverName || "forgeagent-gitea",
       mcp_url: mcp?.url ?? "",
       mcp_token: "",
+      mcp_clear_token: false,
       mcp_allowed_tools: mcp?.allowedTools?.length ? [...mcp.allowedTools] : [...defaultMcpTools],
     });
     setFormOpen(true);
@@ -903,6 +908,11 @@ export function AgentsPage() {
                     >
                       <Input.Password autoComplete="new-password" placeholder={t("agents.mcpTokenPlaceholder")} />
                     </Form.Item>
+                    {editAgent?.settings?.mcp?.tokenSet ? (
+                      <Form.Item name="mcp_clear_token" valuePropName="checked">
+                        <Checkbox>{t("agents.mcpClearToken")}</Checkbox>
+                      </Form.Item>
+                    ) : null}
                     <Form.Item label={t("agents.mcpAllowedTools")} name="mcp_allowed_tools" extra={t("agents.mcpAllowedToolsHint")}>
                       <Select
                         mode="tags"
