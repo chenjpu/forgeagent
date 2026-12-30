@@ -61,6 +61,8 @@ message DesignWorkflowConfig {
   string placeholder_text = 4;
   string prompt = 5;
   string review_prompt = 6;
+  // Exact case-insensitive confirmation commands when addressed to the bot.
+  repeated string confirm_commands = 7;
 }
 
 message PRWorkflowConfig {

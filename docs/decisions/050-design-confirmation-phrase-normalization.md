@@ -1,8 +1,8 @@
 ---
 id: 50
-title: "设计确认识别兼容 design-approved 与 已确定/已确认 等明确批准措辞"
+title: "设计确认识别兼容 design-approved 与 已确定/已确认 等明确批准措辞（已被 051 取代）"
 area: architecture
-status: active
+status: superseded
 tags: [workflow, design, confirmation, labels]
 related: [36, 46]
 changed_by: []
@@ -11,6 +11,8 @@ tests: [internal/worker/workflow_test.go]
 ---
 
 # 50. 设计确认识别兼容 design-approved 与 已确定/已确认 等明确批准措辞
+
+> 已被决策 51 取代：设计确认改为项目自定义 confirm_commands 精确匹配（忽略大小写），不再维护复杂 token/拒绝词解析。
 
 **In short:** 确定性设计确认识别在拒绝歧义/修改意见的前提下，先归一化 `design-approved`/`design approved` 以及中文 `已确定/已确认/已同意/已批准`，避免像 `design-approved @opencode`、`已确定，进入开发` 这类明确批准落入 LLM design_review，从而不更新设计标签。
 

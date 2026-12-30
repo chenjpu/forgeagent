@@ -71,6 +71,7 @@ interface ProjectFormValues {
   workflow_design_placeholder?: string;
   workflow_design_prompt?: string;
   workflow_design_review_prompt?: string;
+  workflow_design_confirm_commands?: string[];
   workflow_implementation_enabled?: boolean;
   workflow_implementation_claim_label?: string;
   workflow_implementation_prompt?: string;
@@ -153,6 +154,21 @@ const defaultWorkflow = {
   designInProgressLabel: "status/design-in-progress",
   designReviewLabel: "status/needs-design-review",
   designApprovedLabel: "status/design-approved",
+  designConfirmCommands: [
+    "design-approved",
+    "approved",
+    "lgtm",
+    "确定，进入开发",
+    "确定，进入研发",
+    "确认，进入开发",
+    "确认，进入研发",
+    "已确定，进入开发",
+    "已确定，进入研发",
+    "可以开始开发",
+    "可以开始实现",
+    "进入开发",
+    "进入研发",
+  ],
   implementationClaimLabel: "status/in-progress",
   prReviewLabel: "status/needs-human-review",
   prMergeMethod: "squash",
@@ -245,10 +261,6 @@ export function ProjectsPage() {
     [primaryWorkerValue, workerOptions],
   );
   const projectRows = useMemo(() => projects.data?.projects ?? [], [projects.data?.projects]);
-  const editingProject = useMemo(
-    () => (editId ? projectRows.find((item) => item.id === editId) : undefined),
-    [editId, projectRows],
-  );
   const projectLeases = useMemo(() => {
     const map = new Map<string, { workerId: string; active: boolean; expiresAt: string }>();
     for (const lease of workerData?.projectLeases ?? []) {
@@ -422,6 +434,10 @@ export function ProjectsPage() {
         p?.workflow?.design?.inProgressLabel || defaultWorkflow.designInProgressLabel,
       workflow_design_review_label: p?.workflow?.design?.reviewLabel || defaultWorkflow.designReviewLabel,
       workflow_design_approved_label: p?.workflow?.design?.approvedLabel || defaultWorkflow.designApprovedLabel,
+      workflow_design_confirm_commands:
+        p?.workflow?.design?.confirmCommands?.length
+          ? [...p.workflow.design.confirmCommands]
+          : [...defaultWorkflow.designConfirmCommands],
       workflow_design_placeholder: p?.workflow?.design?.placeholderText ?? "",
       workflow_design_prompt: p?.workflow?.design?.prompt ?? "",
       workflow_design_review_prompt: p?.workflow?.design?.reviewPrompt ?? "",
@@ -550,6 +566,7 @@ export function ProjectsPage() {
               reviewLabel: (values.workflow_design_review_label ?? "").trim(),
               approvedLabel: (values.workflow_design_approved_label ?? "").trim(),
               placeholderText: (values.workflow_design_placeholder ?? "").trim(),
+              confirmCommands: cleanList(values.workflow_design_confirm_commands),
               prompt: (values.workflow_design_prompt ?? "").trim(),
               reviewPrompt: (values.workflow_design_review_prompt ?? "").trim(),
             }),
@@ -1153,83 +1170,22 @@ export function ProjectsPage() {
                                   <Form.Item label={t("projects.workflowDesignPlaceholder")} name="workflow_design_placeholder">
                                     <Input placeholder={t("projects.workflowDesignPlaceholderHint")} />
                                   </Form.Item>
-                                  {editingProject?.workflow?.confirmationRules ? (
-                                    <div
-                                      style={{
-                                        marginBottom: 16,
-                                        padding: "12px 14px",
-                                        border: "1px solid #f0f0f0",
-                                        borderRadius: 8,
-                                        background: "#fafafa",
-                                      }}
-                                    >
-                                      <Space size={8} style={{ marginBottom: 6 }}>
-                                        <Typography.Text strong>{t("projects.designConfirmationRulesTitle")}</Typography.Text>
-                                        <Tag style={{ marginInlineEnd: 0 }}>{t("projects.designConfirmationRulesReadOnly")}</Tag>
-                                      </Space>
-                                      <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
-                                        {t("projects.designConfirmationRulesHint", {
-                                          max: editingProject.workflow.confirmationRules.maxRunes,
-                                        })}
-                                      </Typography.Paragraph>
-                                      <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 4 }}>
-                                        {t("projects.designConfirmationStrong")}
-                                      </div>
-                                      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 8 }}>
-                                        {editingProject.workflow.confirmationRules.strongPhrases.map((phrase) => (
-                                          <Tag key={phrase} color="green" style={{ marginInlineEnd: 0 }}>
-                                            {phrase}
-                                          </Tag>
-                                        ))}
-                                      </div>
-                                      <Collapse
-                                        ghost
-                                        size="small"
-                                        items={[
-                                          {
-                                            key: "normalize",
-                                            label: t("projects.designConfirmationNormalize", {
-                                              count: editingProject.workflow.confirmationRules.normalizePhrases.length,
-                                            }),
-                                            children: (
-                                              <>
-                                                <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 6 }}>
-                                                  {editingProject.workflow.confirmationRules.normalizePhrases.map((phrase) => (
-                                                    <Tag key={phrase} style={{ marginInlineEnd: 0 }}>
-                                                      {phrase}
-                                                    </Tag>
-                                                  ))}
-                                                </div>
-                                                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                                                  {t("projects.designConfirmationPolite", {
-                                                    phrases: editingProject.workflow.confirmationRules.politePhrases.join(" / "),
-                                                  })}
-                                                </Typography.Text>
-                                              </>
-                                            ),
-                                          },
-                                          {
-                                            key: "reject",
-                                            label: t("projects.designConfirmationReject", {
-                                              count: editingProject.workflow.confirmationRules.rejectPhrases.length,
-                                            }),
-                                            children: (
-                                              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                                                {editingProject.workflow.confirmationRules.rejectPhrases.map((phrase) => (
-                                                  <Tag key={phrase} color="red" style={{ marginInlineEnd: 0 }}>
-                                                    {phrase}
-                                                  </Tag>
-                                                ))}
-                                              </div>
-                                            ),
-                                          },
-                                        ]}
-                                      />
-                                      <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "8px 0 0" }}>
-                                        {t("projects.designConfirmationRulesBehavior")}
-                                      </Typography.Paragraph>
-                                    </div>
-                                  ) : null}
+                                  <Form.Item
+                                    label={t("projects.workflowDesignConfirmCommands")}
+                                    name="workflow_design_confirm_commands"
+                                    extra={t("projects.workflowDesignConfirmCommandsHint")}
+                                  >
+                                    <Select
+                                      mode="tags"
+                                      allowClear
+                                      tokenSeparators={[","]}
+                                      placeholder={t("projects.workflowDesignConfirmCommandsPlaceholder")}
+                                      options={defaultWorkflow.designConfirmCommands.map((command) => ({
+                                        value: command,
+                                        label: command,
+                                      }))}
+                                    />
+                                  </Form.Item>
                                   <Collapse
                                     items={[
                                       {

@@ -261,6 +261,8 @@ type DesignWorkflowConfig struct {
 	PlaceholderText string                 `protobuf:"bytes,4,opt,name=placeholder_text,json=placeholderText,proto3" json:"placeholder_text,omitempty"`
 	Prompt          string                 `protobuf:"bytes,5,opt,name=prompt,proto3" json:"prompt,omitempty"`
 	ReviewPrompt    string                 `protobuf:"bytes,6,opt,name=review_prompt,json=reviewPrompt,proto3" json:"review_prompt,omitempty"`
+	// Exact case-insensitive confirmation commands when addressed to the bot.
+	ConfirmCommands []string `protobuf:"bytes,7,rep,name=confirm_commands,json=confirmCommands,proto3" json:"confirm_commands,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -335,6 +337,13 @@ func (x *DesignWorkflowConfig) GetReviewPrompt() string {
 		return x.ReviewPrompt
 	}
 	return ""
+}
+
+func (x *DesignWorkflowConfig) GetConfirmCommands() []string {
+	if x != nil {
+		return x.ConfirmCommands
+	}
+	return nil
 }
 
 type PRWorkflowConfig struct {
@@ -2124,14 +2133,15 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1f\n" +
 	"\vbase_branch\x18\x02 \x01(\tR\n" +
 	"baseBranch\x12#\n" +
-	"\rbranch_prefix\x18\x03 \x01(\tR\fbranchPrefix\"\xf4\x01\n" +
+	"\rbranch_prefix\x18\x03 \x01(\tR\fbranchPrefix\"\x9f\x02\n" +
 	"\x14DesignWorkflowConfig\x12*\n" +
 	"\x11in_progress_label\x18\x01 \x01(\tR\x0finProgressLabel\x12!\n" +
 	"\freview_label\x18\x02 \x01(\tR\vreviewLabel\x12%\n" +
 	"\x0eapproved_label\x18\x03 \x01(\tR\rapprovedLabel\x12)\n" +
 	"\x10placeholder_text\x18\x04 \x01(\tR\x0fplaceholderText\x12\x16\n" +
 	"\x06prompt\x18\x05 \x01(\tR\x06prompt\x12#\n" +
-	"\rreview_prompt\x18\x06 \x01(\tR\freviewPrompt\"\xc1\x03\n" +
+	"\rreview_prompt\x18\x06 \x01(\tR\freviewPrompt\x12)\n" +
+	"\x10confirm_commands\x18\a \x03(\tR\x0fconfirmCommands\"\xc1\x03\n" +
 	"\x10PRWorkflowConfig\x12!\n" +
 	"\freview_label\x18\x01 \x01(\tR\vreviewLabel\x12\x1d\n" +
 	"\n" +

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chenjpu/forgeagent/internal/designrules"
 	"github.com/chenjpu/forgeagent/internal/event"
 )
 
@@ -186,6 +187,9 @@ type DesignWorkflowConfig struct {
 	PlaceholderText string `json:"placeholder_text,omitempty"`
 	Prompt          string `json:"prompt,omitempty"`
 	ReviewPrompt    string `json:"review_prompt,omitempty"`
+	// ConfirmCommands are exact (case-insensitive) comments that confirm the
+	// current design when addressed to the bot. Empty uses built-in defaults.
+	ConfirmCommands []string `json:"confirm_commands,omitempty"`
 }
 
 // PRWorkflowConfig controls PR review repair, guarded merge and cleanup. A PR
@@ -247,6 +251,10 @@ func NormalizeWorkflowConfig(c *WorkflowConfig) (*WorkflowConfig, error) {
 		d.PlaceholderText = strings.TrimSpace(d.PlaceholderText)
 		d.Prompt = strings.TrimSpace(d.Prompt)
 		d.ReviewPrompt = strings.TrimSpace(d.ReviewPrompt)
+		d.ConfirmCommands = uniqueNonEmpty(d.ConfirmCommands)
+		if len(d.ConfirmCommands) == 0 {
+			d.ConfirmCommands = designrules.DefaultCommands()
+		}
 		if sameLabel(d.InProgressLabel, d.ReviewLabel) || sameLabel(d.InProgressLabel, d.ApprovedLabel) || sameLabel(d.ReviewLabel, d.ApprovedLabel) {
 			return nil, fmt.Errorf("workflow.design labels must be distinct")
 		}

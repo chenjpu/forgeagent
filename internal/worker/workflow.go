@@ -392,7 +392,7 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 			if c.ID != b.TriggerCommentID || isBotComment(c, project.BotUsername) {
 				continue
 			}
-			if commentAddressedToBot(project, c) && isDesignConfirmation(c.Body) {
+			if commentAddressedToBot(project, c) && isDesignConfirmation(c.Body, cfg.ConfirmCommands) {
 				dec.Action = "design_approve"
 				dec.NewComments = []gitea.Comment{c}
 				dec.ApprovalCommentID = c.ID
@@ -450,7 +450,7 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 	// syncs status/design-approved on the human's behalf (recording actor,
 	// comment and design round) and posts a short confirmation without a
 	// model call. Negative/change-request comments still enter design_review.
-	if confirm, ok := designConfirmationComment(addressedHuman); ok {
+	if confirm, ok := designConfirmationComment(addressedHuman, cfg.ConfirmCommands); ok {
 		dec.Action = "design_approve"
 		dec.NewComments = addressedHuman
 		dec.ApprovalCommentID = confirm.ID
@@ -681,12 +681,12 @@ func (s *Supervisor) implementationInstructions(project *ProjectConfig, issue *g
 	return out
 }
 
-func designConfirmationComment(comments []gitea.Comment) (gitea.Comment, bool) {
+func designConfirmationComment(comments []gitea.Comment, commands []string) (gitea.Comment, bool) {
 	if len(comments) == 0 {
 		return gitea.Comment{}, false
 	}
 	for _, c := range comments {
-		if !isDesignConfirmation(c.Body) {
+		if !isDesignConfirmation(c.Body, commands) {
 			return gitea.Comment{}, false
 		}
 	}
@@ -696,8 +696,8 @@ func designConfirmationComment(comments []gitea.Comment) (gitea.Comment, bool) {
 // isDesignConfirmation detects an explicit human approval of the current
 // design in a review-phase comment. Rules live in internal/designrules so the
 // console can display the exact built-in rule set without a second copy.
-func isDesignConfirmation(body string) bool {
-	return designrules.IsConfirmation(stripHiddenMarkers(body))
+func isDesignConfirmation(body string, commands []string) bool {
+	return designrules.IsConfirmation(stripHiddenMarkers(body), commands)
 }
 
 type stateResource = state.ResourceState

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chenjpu/forgeagent/internal/designrules"
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
 	"github.com/chenjpu/forgeagent/internal/opencode"
@@ -735,48 +736,25 @@ func TestWorkflowDesignApprovalReplayEditsConfirmationComment(t *testing.T) {
 }
 
 func TestDesignConfirmationIntentDetection(t *testing.T) {
+	commands := designrules.DefaultCommands()
 	cases := []struct {
 		body string
 		want bool
 	}{
-		{"@opencode 确定，进入研发", true},
-		{"确认，进入研发", true},
-		{"确认进入研发", true},
-		{"确认，进入研发，辛苦", true},
-		{"LGTM", true},
-		{"LGTM, thanks", true},
-		{"approved", true},
-		{"没问题，按此实现", true},
-		{"确认，无需修改", true},
-		{"同意，没有意见", true},
-		{"不确定，再想想", false},
-		{"未确认", false},
-		{"还没确定", false},
-		{"我再确认下", false},
-		{"需要修改失败回滚", false},
-		{"设计确认了但还需要修改", false},
-		{"同意评审意见", false},
-		{"确认，但这里改一下", false},
-		{"确认方向，但需要再讨论", false},
-		{"确认，但需要补充测试", false},
-		{"确认，评审意见没问题", false},
-		{"> 确认，进入研发", false},
-		{"`确认，进入研发`", false},
-		{"确认？", false},
-		{"请确认以下问题", false},
-		{"request changes", false},
-		{"not approved", false},
-		{"同意", true},
-		{"design-approved @opencode", true},
 		{"@opencode design-approved", true},
-		{"design approved", true},
-		{"已确定，进入开发", true},
-		{"@opencode 已确定，进入开发", true},
-		{"已批准，请开始实现", true},
-		{"design-approved 但还需要修改", false},
+		{"DESIGN-APPROVED @opencode", true},
+		{"LGTM", true},
+		{"@agent 确定，进入研发", true},
+		{"@agent 已确定，进入开发", true},
+		{"确认，进入研发", true},
+		{"@agent 确认，进入研发，辛苦", false},
+		{"确认，不需要修改", false},
+		{"确认但需要改一下", false},
+		{"不确定，再想想", false},
+		{"@agent 请补充失败回滚", false},
 	}
 	for _, tc := range cases {
-		if got := isDesignConfirmation(tc.body); got != tc.want {
+		if got := isDesignConfirmation(tc.body, commands); got != tc.want {
 			t.Errorf("isDesignConfirmation(%q) = %v, want %v", tc.body, got, tc.want)
 		}
 	}

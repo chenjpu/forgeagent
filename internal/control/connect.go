@@ -126,6 +126,7 @@ func protoWorkflowFromSettings(w *settings.WorkflowConfig) *v1.WorkflowConfig {
 			PlaceholderText: w.Design.PlaceholderText,
 			Prompt:          w.Design.Prompt,
 			ReviewPrompt:    w.Design.ReviewPrompt,
+			ConfirmCommands: append([]string(nil), w.Design.ConfirmCommands...),
 		}
 	}
 	if w.Implementation != nil {
@@ -167,6 +168,7 @@ func settingsWorkflowFromProto(w *v1.WorkflowConfig) *settings.WorkflowConfig {
 			PlaceholderText: d.GetPlaceholderText(),
 			Prompt:          d.GetPrompt(),
 			ReviewPrompt:    d.GetReviewPrompt(),
+			ConfirmCommands: append([]string(nil), d.GetConfirmCommands()...),
 		}
 	}
 	if impl := w.GetImplementation(); impl != nil {
