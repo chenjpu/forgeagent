@@ -1309,3 +1309,31 @@ func TestWorkflowDesignApprovalRequiresBotMention(t *testing.T) {
 		t.Fatalf("mentioned confirmation should not call model: prompts=%d", len(o.prompts("ses_1")))
 	}
 }
+
+
+func TestMergeCommandWhitespaceNormalization(t *testing.T) {
+	commands := []string{"  LGTM  ", "可以合并", "/merge"}
+	for _, body := range []string{
+		"  LGTM  ",
+		"\t@opencode\n lgtm \u3000",
+		"\u200b 可以合并 \ufeff",
+		"@opencode   /MERGE  ",
+	} {
+		if !hasMergeCommand(body, commands) {
+			t.Errorf("hasMergeCommand(%q) = false, want true", body)
+		}
+		trimmed := strings.TrimSpace(strings.ReplaceAll(body, "@opencode", ""))
+		if trimmed == "" {
+			continue
+		}
+	}
+	if !mergeCommandOnly("  @opencode  LGTM  ", commands) {
+		t.Fatal("mergeCommandOnly should ignore mention and surrounding whitespace")
+	}
+	if !mergeCommandOnly("\u3000可以合并。 ", commands) {
+		t.Fatal("mergeCommandOnly should trim whitespace and punctuation")
+	}
+	if mergeCommandOnly("@opencode lgtm 但请先修改测试", commands) {
+		t.Fatal("mergeCommandOnly must reject comments with review feedback")
+	}
+}

@@ -1148,12 +1148,12 @@ func parseTimeOrZero(raw string) time.Time {
 }
 
 func hasMergeCommand(body string, commands []string) bool {
-	body = strings.ToLower(strings.TrimSpace(body))
+	body = designrules.Normalize(body)
 	if body == "" {
 		return false
 	}
 	for _, cmd := range commands {
-		cmd = strings.ToLower(strings.TrimSpace(cmd))
+		cmd = designrules.Normalize(cmd)
 		if cmd != "" && strings.Contains(body, cmd) {
 			return true
 		}
@@ -1165,17 +1165,17 @@ func hasMergeCommand(body string, commands []string) bool {
 // (e.g. "LGTM，可合并" or "/merge") rather than review feedback requesting
 // code changes.
 func mergeCommandOnly(body string, commands []string) bool {
-	lower := strings.ToLower(strings.TrimSpace(body))
-	if lower == "" {
+	normalized := designrules.Normalize(body)
+	if normalized == "" {
 		return false
 	}
 	for _, cmd := range commands {
-		cmd = strings.ToLower(strings.TrimSpace(cmd))
-		if cmd == "" || !strings.Contains(lower, cmd) {
+		cmd = designrules.Normalize(cmd)
+		if cmd == "" || !strings.Contains(normalized, cmd) {
 			continue
 		}
-		rest := strings.Replace(lower, cmd, "", 1)
-		rest = strings.Trim(rest, " \t\r\n。.!！,，:：;；、👍✅🎉")
+		rest := strings.Replace(normalized, cmd, "", 1)
+		rest = strings.Trim(rest, " 。.!！,，:：;；、👍✅🎉")
 		if rest == "" {
 			return true
 		}
