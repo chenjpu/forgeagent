@@ -207,6 +207,9 @@ func TestHeartbeatLoopStopsOnAuthRejection(t *testing.T) {
 	if ctx.Err() == nil {
 		t.Fatal("HTTP 401 heartbeat rejection must cancel the worker context")
 	}
+	if !sup.HeartbeatAuthFailed() {
+		t.Fatal("HTTP 401 heartbeat rejection must mark auth failure for main shutdown")
+	}
 	if got := logs.String(); !strings.Contains(got, "HTTP 401") || !strings.Contains(got, "stopping worker") {
 		t.Fatalf("unexpected logs: %s", got)
 	}

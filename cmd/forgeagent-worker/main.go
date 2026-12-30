@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -168,11 +169,7 @@ func run(configPath string) error {
 			return fmt.Errorf("worker single-instance lock: %w", err)
 		}
 		defer lease.Release()
-		sup.SetProjectLeaseStore(kv, lease.InstanceID())
-		go lease.RunRenew(ctx, stop, logger.Printf)
 		logger.Printf("worker: single-instance lease acquired worker_id=%s", cfg.WorkerID)
-	}
-	if kv != nil {
 		go kv.RunEventSweeper(ctx, cfg.SweepPeriod(), logger.Printf)
 		if err := kv.WatchPlatformConfig(ctx, func(doc settings.Document) {
 			logger.Printf("worker: platform config revision=%d projects=%d", doc.Revision, len(doc.Projects))
@@ -181,6 +178,36 @@ func run(configPath string) error {
 			}
 		}); err != nil {
 			logger.Printf("worker: watch platform config failed: %v", err)
+		}
+		for {
+			sessionCtx, cancelSession := context.WithCancel(ctx)
+			var leaseLost atomic.Bool
+			renewDone := make(chan struct{})
+			sup.SetProjectLeaseStore(kv, lease.InstanceID())
+			go func() {
+				defer close(renewDone)
+				lease.RunRenew(sessionCtx, func() {
+					leaseLost.Store(true)
+					cancelSession()
+				}, logger.Printf)
+			}()
+			runErr := sup.Run(sessionCtx)
+			authFailed := sup.HeartbeatAuthFailed()
+			cancelSession()
+			<-renewDone
+			if runErr == nil && !authFailed && leaseLost.Load() && ctx.Err() == nil {
+				logger.Printf("worker: single-instance lease lost; pausing event consumption and waiting to reacquire")
+				if err := lease.WaitAcquire(ctx, logger.Printf); err != nil {
+					return nil
+				}
+				continue
+			}
+			// Avoid clobbering a new owner's heartbeat when this process lost
+			// the lease; credentials failure or signal shutdown may notify.
+			if authFailed || !leaseLost.Load() {
+				_ = worker.NotifyOffline(cfg, logger.Printf)
+			}
+			return runErr
 		}
 	}
 	runErr := sup.Run(ctx)

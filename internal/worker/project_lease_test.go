@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,12 +19,14 @@ import (
 )
 
 type stubProjectLeaseStore struct {
-	mu           sync.Mutex
-	now          func() time.Time
-	leases       map[string]state.ProjectLeaseRecord
-	acquireCalls int
-	renewCalls   int
-	releaseCalls int
+	mu            sync.Mutex
+	now           func() time.Time
+	leases        map[string]state.ProjectLeaseRecord
+	acquireCalls  int
+	renewCalls    int
+	releaseCalls  int
+	renewErr      error
+	renewFailures int
 }
 
 func newStubProjectLeaseStore() *stubProjectLeaseStore {
@@ -54,6 +57,17 @@ func (m *stubProjectLeaseStore) expire(projectID string) {
 	}
 	rec.ExpiresAt = m.now().Add(-time.Millisecond).UnixMilli()
 	m.leases[projectID] = rec
+}
+
+func (m *stubProjectLeaseStore) failRenew(err error, times int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.renewErr = err
+	if times <= 0 {
+		m.renewFailures = -1
+	} else {
+		m.renewFailures = times
+	}
 }
 
 func (m *stubProjectLeaseStore) snapshot(projectID string) (state.ProjectLeaseRecord, bool) {
@@ -97,6 +111,16 @@ func (m *stubProjectLeaseStore) RenewProjectLease(projectID, workerID, instanceI
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.renewCalls++
+	if m.renewErr != nil && m.renewFailures != 0 {
+		err := m.renewErr
+		if m.renewFailures > 0 {
+			m.renewFailures--
+			if m.renewFailures == 0 {
+				m.renewErr = nil
+			}
+		}
+		return state.ProjectLeaseRecord{}, err
+	}
 	if ttl <= 0 {
 		ttl = 30 * time.Second
 	}
@@ -455,4 +479,102 @@ func TestWorkerStandbyDoesNotSubscribeUntilLeaseAvailable(t *testing.T) {
 		return strings.Contains(logs.String(), "project lease acquired project=demo worker_id="+cfg.WorkerID) &&
 			strings.Contains(logs.String(), "subscribed stream="+stream+" consumer="+consumer)
 	})
+}
+
+func TestSupervisorProjectLeaseRetriesTransientRenewFailure(t *testing.T) {
+	f := newFixture(t)
+	logs := &logBuffer{}
+	f.sup.logf = logs.logf
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	lease := newStubProjectLeaseStore()
+	lease.now = func() time.Time { return now }
+	f.sup.now = func() time.Time { return now }
+	f.sup.SetProjectLeaseStore(lease, "inst-1")
+	f.sup.projectLeaseTTL = 60 * time.Second
+	ctx := context.Background()
+
+	f.sup.syncProjectLeases(ctx)
+	if !f.sup.projectOwned("demo") {
+		t.Fatal("worker should acquire a free project lease")
+	}
+	lease.failRenew(errors.New("get project lease demo: context deadline exceeded"), 1)
+
+	now = now.Add(5 * time.Second)
+	f.sup.syncProjectLeases(ctx)
+	if !f.sup.projectOwned("demo") {
+		t.Fatal("transient renew timeout must keep project ownership while the lease is still valid")
+	}
+	if !strings.Contains(logs.String(), "project lease renew failed project=demo") ||
+		!strings.Contains(logs.String(), "retrying") {
+		t.Fatalf("missing transient renew retry log: %s", logs.String())
+	}
+
+	// The next lease loop tick retries and recovers.
+	now = now.Add(5 * time.Second)
+	f.sup.syncProjectLeases(ctx)
+	if !f.sup.projectOwned("demo") {
+		t.Fatal("project ownership should remain after a successful retry")
+	}
+	lease.mu.Lock()
+	calls := lease.renewCalls
+	lease.mu.Unlock()
+	if calls < 2 {
+		t.Fatalf("renew calls = %d, want failed attempt plus successful retry", calls)
+	}
+}
+
+func TestSupervisorProjectLeaseStopsWhenRenewalNeverRecovers(t *testing.T) {
+	f := newFixture(t)
+	logs := &logBuffer{}
+	f.sup.logf = logs.logf
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	lease := newStubProjectLeaseStore()
+	lease.now = func() time.Time { return now }
+	f.sup.now = func() time.Time { return now }
+	f.sup.SetProjectLeaseStore(lease, "inst-1")
+	f.sup.projectLeaseTTL = 60 * time.Second
+	ctx := context.Background()
+
+	f.sup.syncProjectLeases(ctx)
+	if !f.sup.projectOwned("demo") {
+		t.Fatal("worker should acquire a free project lease")
+	}
+	lease.failRenew(errors.New("get project lease demo: context deadline exceeded"), 0)
+
+	now = now.Add(50 * time.Second)
+	f.sup.syncProjectLeases(ctx)
+	if !f.sup.projectOwned("demo") {
+		t.Fatal("project ownership should survive while lease has more than the safety margin left")
+	}
+
+	now = now.Add(5 * time.Second)
+	f.sup.syncProjectLeases(ctx)
+	if f.sup.projectOwned("demo") {
+		t.Fatal("project ownership must be dropped before the unrenewed lease expires")
+	}
+	if !strings.Contains(logs.String(), "lease expired, leaving active role") {
+		t.Fatalf("missing lease expiry log: %s", logs.String())
+	}
+}
+
+func TestSupervisorProjectLeaseLeavesImmediatelyOnOwnershipLoss(t *testing.T) {
+	f := newFixture(t)
+	logs := &logBuffer{}
+	f.sup.logf = logs.logf
+	lease := newStubProjectLeaseStore()
+	f.sup.SetProjectLeaseStore(lease, "inst-1")
+	ctx := context.Background()
+
+	f.sup.syncProjectLeases(ctx)
+	if !f.sup.projectOwned("demo") {
+		t.Fatal("worker should acquire a free project lease")
+	}
+	lease.clear("demo")
+	f.sup.syncProjectLeases(ctx)
+	if f.sup.projectOwned("demo") {
+		t.Fatal("worker must leave active role immediately when the project lease is lost")
+	}
+	if !strings.Contains(logs.String(), "project lease lost project=demo") {
+		t.Fatalf("missing project lease loss log: %s", logs.String())
+	}
 }

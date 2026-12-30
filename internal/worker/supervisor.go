@@ -74,17 +74,18 @@ type Supervisor struct {
 	// Project-level active-worker ownership (sticky Phase 0). When
 	// leaseStore is nil (file fallback or minimal tests) the supervisor keeps
 	// the legacy behavior and treats every configured project as active.
-	leaseStore           state.ProjectLeaseStore
-	leaseInstanceID      string
-	leaseHostname        string
-	leaseSyncMu          sync.Mutex
-	leaseMu              sync.Mutex
-	ownedProjects        map[string]state.ProjectLeaseRecord
-	leaseNotes           map[string]string
-	leaseFreeSince       map[string]time.Time
-	projectLeaseTTL      time.Duration
-	projectLeaseInterval time.Duration
-	primaryFailoverGrace time.Duration
+	leaseStore            state.ProjectLeaseStore
+	leaseInstanceID       string
+	leaseHostname         string
+	leaseSyncMu           sync.Mutex
+	leaseMu               sync.Mutex
+	ownedProjects         map[string]state.ProjectLeaseRecord
+	projectLeaseDeadlines map[string]time.Time
+	leaseNotes            map[string]string
+	leaseFreeSince        map[string]time.Time
+	projectLeaseTTL       time.Duration
+	projectLeaseInterval  time.Duration
+	primaryFailoverGrace  time.Duration
 	// sessionOwnerInstance is a stable identity for this worker's local
 	// OpenCode server (worker + host + URL hash). It survives worker process
 	// restarts so sessions on the same machine remain reusable, while a
@@ -104,9 +105,10 @@ type Supervisor struct {
 
 	// Version-incompatible degraded mode: stop task work/leases but keep the
 	// heartbeat goroutine alive so the control plane can observe the worker.
-	workCancelMu sync.Mutex
-	workCancel   context.CancelFunc
-	observeOnly  atomic.Bool
+	workCancelMu        sync.Mutex
+	workCancel          context.CancelFunc
+	observeOnly         atomic.Bool
+	heartbeatAuthFailed atomic.Bool
 }
 
 const maxRecentWorkerErrors = 5
@@ -141,27 +143,28 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 	}
 	host, _ := os.Hostname()
 	s := &Supervisor{
-		cfg:                  cfg,
-		store:                store,
-		oc:                   oc,
-		logf:                 logf,
-		now:                  func() time.Time { return time.Now().UTC() },
-		started:              time.Now().UTC(),
-		gitea:                make(map[string]*gitea.Client, len(cfg.Projects)),
-		projects:             make(map[string]*ProjectConfig, len(cfg.Projects)),
-		hb:                   &http.Client{Timeout: 5 * time.Second},
-		workspace:            newWorkspaceManager(cfg.WorkspaceRootPath(), logf),
-		guard:                newGuardrails(cfg.guardrails, nil),
-		leaseHostname:        host,
-		ownedProjects:        make(map[string]state.ProjectLeaseRecord),
-		leaseNotes:           make(map[string]string),
-		leaseFreeSince:       make(map[string]time.Time),
-		projectLeaseTTL:      30 * time.Second,
-		projectLeaseInterval: 5 * time.Second,
-		primaryFailoverGrace: 10 * time.Second,
-		sessionOwnerInstance: computeSessionOwnerInstance(cfg.WorkerID, cfg.OpenCode.URL),
-		mcpApplied:           make(map[string]string),
-		inflightDeliveries:   make(map[string]struct{}),
+		cfg:                   cfg,
+		store:                 store,
+		oc:                    oc,
+		logf:                  logf,
+		now:                   func() time.Time { return time.Now().UTC() },
+		started:               time.Now().UTC(),
+		gitea:                 make(map[string]*gitea.Client, len(cfg.Projects)),
+		projects:              make(map[string]*ProjectConfig, len(cfg.Projects)),
+		hb:                    &http.Client{Timeout: 5 * time.Second},
+		workspace:             newWorkspaceManager(cfg.WorkspaceRootPath(), logf),
+		guard:                 newGuardrails(cfg.guardrails, nil),
+		leaseHostname:         host,
+		ownedProjects:         make(map[string]state.ProjectLeaseRecord),
+		projectLeaseDeadlines: make(map[string]time.Time),
+		leaseNotes:            make(map[string]string),
+		leaseFreeSince:        make(map[string]time.Time),
+		projectLeaseTTL:       60 * time.Second,
+		projectLeaseInterval:  5 * time.Second,
+		primaryFailoverGrace:  10 * time.Second,
+		sessionOwnerInstance:  computeSessionOwnerInstance(cfg.WorkerID, cfg.OpenCode.URL),
+		mcpApplied:            make(map[string]string),
+		inflightDeliveries:    make(map[string]struct{}),
 	}
 	for i := range cfg.Projects {
 		p := &cfg.Projects[i]
@@ -187,6 +190,11 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 // backing the JetStream KV store). The supervisor does not close it.
 func (s *Supervisor) SetNATSConn(nc *nats.Conn) { s.nc = nc }
 
+// HeartbeatAuthFailed reports whether the most recent Run stopped because the
+// relay rejected the worker's credentials (401/403). The caller should exit
+// the process in that case instead of waiting to reacquire the lease.
+func (s *Supervisor) HeartbeatAuthFailed() bool { return s.heartbeatAuthFailed.Load() }
+
 // SetProjectLeaseStore enables project-level active-worker ownership using
 // the per-process lease instance id acquired by main.
 func (s *Supervisor) SetProjectLeaseStore(store state.ProjectLeaseStore, instanceID string) {
@@ -195,6 +203,7 @@ func (s *Supervisor) SetProjectLeaseStore(store state.ProjectLeaseStore, instanc
 	s.leaseStore = store
 	s.leaseInstanceID = strings.TrimSpace(instanceID)
 	s.ownedProjects = make(map[string]state.ProjectLeaseRecord)
+	s.projectLeaseDeadlines = make(map[string]time.Time)
 	s.leaseNotes = make(map[string]string)
 	s.leaseFreeSince = make(map[string]time.Time)
 }
@@ -266,14 +275,26 @@ func (s *Supervisor) setOwnedProject(rec state.ProjectLeaseRecord) {
 	if s.ownedProjects == nil {
 		s.ownedProjects = make(map[string]state.ProjectLeaseRecord)
 	}
+	if s.projectLeaseDeadlines == nil {
+		s.projectLeaseDeadlines = make(map[string]time.Time)
+	}
 	s.ownedProjects[rec.ProjectID] = rec
+	s.projectLeaseDeadlines[rec.ProjectID] = s.now().Add(s.projectLeaseTTL)
 	delete(s.leaseNotes, rec.ProjectID)
+}
+
+func (s *Supervisor) projectLeaseDeadline(projectID string) (time.Time, bool) {
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	deadline, ok := s.projectLeaseDeadlines[projectID]
+	return deadline, ok
 }
 
 func (s *Supervisor) dropOwnedProject(projectID string) {
 	s.leaseMu.Lock()
 	defer s.leaseMu.Unlock()
 	delete(s.ownedProjects, projectID)
+	delete(s.projectLeaseDeadlines, projectID)
 	delete(s.leaseNotes, projectID)
 	delete(s.leaseFreeSince, projectID)
 }
@@ -364,16 +385,32 @@ func (s *Supervisor) syncProjectLeases(ctx context.Context) {
 		desired[id] = true
 		if s.projectOwned(id) {
 			rec, err := s.leaseStore.RenewProjectLease(id, s.cfg.WorkerID, s.leaseInstanceID, s.projectLeaseTTL)
-			if err != nil {
+			if err == nil {
+				s.setOwnedProject(rec)
+				continue
+			}
+			if errors.Is(err, state.ErrProjectLeaseLost) {
 				s.dropOwnedProject(id)
 				changed = true
-				s.logf("worker: project lease renew failed project=%s worker_id=%s instance_id=%s: %v; leaving active role",
+				s.logf("worker: project lease lost project=%s worker_id=%s instance_id=%s: %v; leaving active role",
 					id, s.cfg.WorkerID, s.leaseInstanceID, err)
 				continue
 			}
-			s.leaseMu.Lock()
-			s.ownedProjects[id] = rec
-			s.leaseMu.Unlock()
+			// Transient NATS/KV errors (timeouts, disconnects) do not mean
+			// another worker owns the project. Keep the active role while the
+			// local lease deadline still has safety margin, and retry on the
+			// next lease loop tick.
+			now := s.now()
+			deadline, ok := s.projectLeaseDeadline(id)
+			if ok && now.Add(leaseExpiryMargin(s.projectLeaseTTL)).Before(deadline) {
+				s.logLeaseNote(id, fmt.Sprintf("error=%v", err),
+					"worker: project lease renew failed project=%s %s; retrying")
+				continue
+			}
+			s.dropOwnedProject(id)
+			changed = true
+			s.logf("worker: project lease renew failed project=%s worker_id=%s instance_id=%s: %v; lease expired, leaving active role",
+				id, s.cfg.WorkerID, s.leaseInstanceID, err)
 			continue
 		}
 		// A configured standby lets the primary worker start/acquire first:
@@ -883,6 +920,21 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		s.workCancelMu.Unlock()
 	}()
 	defer s.releaseProjectLeases()
+	s.heartbeatAuthFailed.Store(false)
+
+	if s.observeOnly.Load() {
+		var wg sync.WaitGroup
+		if s.cfg.RelayURL != "" {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				s.heartbeatLoop(runCtx, cancel)
+			}()
+		}
+		<-runCtx.Done()
+		wg.Wait()
+		return nil
+	}
 
 	s.sched = scheduler.NewScheduler(workCtx, s.handleTracked, s.logf, s.cfg.Retry.MaxAttempts, s.cfg.retryBackoff)
 
@@ -977,7 +1029,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		len(s.projectIDs()), len(s.activeProjectIDs()), s.cfg.RelayURL)
 
 	<-runCtx.Done()
-	s.logf("worker: shutting down; unprocessed work stays pending for recovery")
+	s.logf("worker: stopping consumption; unprocessed work stays pending for recovery")
 	s.unsubscribeAll()
 	_ = nc.FlushTimeout(2 * time.Second)
 	cancel()

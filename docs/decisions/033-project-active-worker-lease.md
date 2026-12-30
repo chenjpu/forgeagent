@@ -2,15 +2,17 @@
 id: 33
 title: "项目级单 active worker 租约、主备路由与会话归属保护（粘滞路由 Phase 0）"
 area: architecture
-status: active
+status: amended
 tags: [worker, project, lease, sticky, session, failover, reconcile]
-related: [14, 18, 30]
-changed_by: []
+related: [14, 18, 30, 56]
+changed_by: [56]
 code: [internal/state/project_lease.go, internal/state/lease.go, internal/state/store.go, internal/state/kv.go, internal/worker/supervisor.go, internal/worker/lease.go, internal/worker/heartbeat.go, cmd/forgeagent-worker/main.go, internal/control/server.go, internal/control/connect.go, internal/control/backend.go, internal/control/db_backend.go, proto/forgeagent/v1/runtime.proto]
 tests: [internal/state/project_lease_test.go, internal/worker/project_lease_test.go]
 ---
 
 # 33. 项目级单 active worker 租约与会话归属保护（粘滞路由 Phase 0）
+
+> **已由决策 56 修订**：项目租约 TTL 改为 60s；续期遇到 NATS/JetStream 瞬时错误时在租约截止时间安全边界前继续重试，不立即取消订阅或离开 active；只有 `ErrProjectLeaseLost`、确定性丢失或到期边界才退出 active 角色。
 
 **In short:** 同一项目同一时刻只允许一个 active worker 消费/处理/reconcile；其他绑定该项目的 worker 作为 standby 不订阅；通过 JetStream KV 项目租约与 CAS 实现接管，并用稳定的 OpenCode 实例身份校验会话归属，换机器接管必须从 Gitea 上下文重建 session。完整资源级粘滞路由推迟到确有同项目多机并行需求时再做。
 

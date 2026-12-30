@@ -2,15 +2,18 @@
 id: 14
 title: "Worker 单实例租约与心跳鉴权失败停机"
 area: security
-status: active
+status: amended
 tags: [agent, worker, lease, concurrency, heartbeat]
-related: [3, 7, 12, 13]
-changed_by: []
+related: [3, 7, 12, 13, 56]
+changed_by: [56]
 code: [internal/state/lease.go, internal/worker/lease.go, cmd/forgeagent-worker/main.go, internal/worker/heartbeat.go, internal/worker/supervisor.go]
-tests: [internal/state/lease_test.go, internal/worker/heartbeat_test.go]
+tests: [internal/state/lease_test.go, internal/worker/heartbeat_test.go, internal/worker/lease_test.go]
 ---
 
 # 14. Worker 单实例租约与心跳鉴权失败停机
+
+> **已由决策 56 修订**：单实例租约 TTL 改为 60s、每 10s 续期，续期遇到 NATS/JetStream 瞬时错误时每 2s 重试并在截止时间安全边界前保留身份；只有 `ErrWorkerLeaseLost`、key 被释放或租约到期边界才停止消费。租约丢失后不再直接退出进程，而是暂停订阅/消费并用原 `instance_id` 自动等待重获租约；心跳 401/403 鉴权失败或进程终止信号仍退出进程。
+
 
 **In short:** 同一 `worker_id` 同时只允许一个运行实例；worker 在 JetStream KV 申请带 TTL 的单实例租约，重复启动立即失败；心跳收到 401/403 时 worker 自动停止，避免已失效/被替换的实例继续消费事件。
 
