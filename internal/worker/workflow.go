@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chenjpu/forgeagent/internal/designrules"
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
 	"github.com/chenjpu/forgeagent/internal/settings"
@@ -657,145 +658,11 @@ func designConfirmationComment(comments []gitea.Comment) (gitea.Comment, bool) {
 	return comments[len(comments)-1], true
 }
 
-var (
-	designConfirmationMentionRe = regexp.MustCompile(`@[A-Za-z0-9_.-]+`)
-	designConfirmationSepRe     = regexp.MustCompile(`[\s,，。.!！、;；:：~～·\-—/\\]+`)
-)
-
-var (
-	designConfirmationStrongTokens = []string{
-		"确认", "确定", "同意", "批准", "设计通过",
-		"进入研发", "进入开发", "进入实现", "开始研发", "开始开发", "开始实现",
-		"启动研发", "启动实现", "可以开始", "可以进入研发", "可以进入开发",
-		"按此设计", "照此设计", "按此实现", "照此实现", "按设计实现",
-		"lgtm", "approved", "approve", "confirm", "confirmed", "proceed", "ok", "okay", "yes", "shipit",
-	}
-	designConfirmationPoliteTokens = []string{
-		"好的", "好", "嗯", "请", "谢谢", "感谢", "辛苦", "辛苦了", "thx", "thanks", "thankyou",
-	}
-	designConfirmationRejectSubstrings = []string{
-		"不确认", "不确定", "未确认", "还没", "尚未", "暂不", "先不", "先别", "别开始", "不要", "不能",
-		"不进入", "不研发", "不开发", "不实现", "不同意", "不批准", "不通过", "待定", "待确认",
-		"请确认", "确认一下", "确定一下", "确认下", "确定下", "再确认", "再想想", "再讨论", "再看",
-		"评审意见", "意见", "建议", "问题", "疑问", "但是", "但", "不过", "可是", "然而", "讨论",
-		"修改", "调整", "补充", "重做", "重新", "改一下", "改成", "换成", "需要改", "请改", "还得改", "要改",
-		"not approved", "not confirmed", "disapprove", "needs changes", "request changes",
-		"do not", "don't", "not yet", "hold on", "wait", "however", "but", "change", "revise",
-		"rework", "feedback", "comment", "issue", "problem", "suggest", "review",
-	}
-)
-
 // isDesignConfirmation detects an explicit human approval of the current
-// design in a review-phase comment. It uses strict full-message matching:
-// quoted/code content, negations, questions, opinions and change-request
-// wording always reject; the remaining text must consist only of known short
-// confirmation/politeness tokens with at least one strong approval token.
-// Ambiguous comments fall back to design_review rather than auto-approving.
+// design in a review-phase comment. Rules live in internal/designrules so the
+// console can display the exact built-in rule set without a second copy.
 func isDesignConfirmation(body string) bool {
-	s := strings.ToLower(strings.TrimSpace(stripHiddenMarkers(body)))
-	if s == "" {
-		return false
-	}
-	// Reject quoted material, code fences/inline code and quotation marks so a
-	// review comment quoting a confirmation phrase cannot be mistaken for one.
-	if strings.ContainsAny(s, "?？`\"“”") || strings.Contains(s, "吗") {
-		return false
-	}
-	for _, line := range strings.Split(s, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), ">") || strings.Contains(line, "```") {
-			return false
-		}
-	}
-	s = designConfirmationMentionRe.ReplaceAllString(s, " ")
-	s = strings.Join(strings.Fields(s), " ")
-	if s == "" {
-		return false
-	}
-	if len([]rune(s)) > 80 {
-		return false
-	}
-	// Normalize common explicit approval labels/phrases before rejection and
-	// token scanning so concise confirmations like "design-approved @bot" and
-	// "已确定，进入开发" are recognized deterministically, not sent to the LLM.
-	for old, new := range map[string]string{
-		"design-approved": "approved",
-		"design approved": "approved",
-		"design confirmed": "confirmed",
-		"已确定": "确定",
-		"已确认": "确认",
-		"已同意": "同意",
-		"已批准": "批准",
-	} {
-		s = strings.ReplaceAll(s, old, new)
-	}
-	// Normalize safe phrases before rejecting opinion/change substrings.
-	for _, phrase := range []string{"没有问题", "没问题", "无异议", "没有意见", "无意见"} {
-		s = strings.ReplaceAll(s, phrase, "确认")
-	}
-	for _, phrase := range []string{"不需要修改", "无需修改", "不用修改", "不需修改", "不做修改", "no change needed", "no changes"} {
-		s = strings.ReplaceAll(s, phrase, " ")
-	}
-	for _, bad := range designConfirmationRejectSubstrings {
-		if strings.Contains(s, bad) {
-			return false
-		}
-	}
-	// Normalize common English multi-word approval phrases.
-	for old, new := range map[string]string{
-		"looks good":           "lgtm",
-		"go ahead":             "proceed",
-		"ship it":              "shipit",
-		"start implementation": "开始实现",
-		"start development":    "开始研发",
-		"enter development":    "进入研发",
-	} {
-		s = strings.ReplaceAll(s, old, new)
-	}
-	compact := designConfirmationSepRe.ReplaceAllString(s, "")
-	if compact == "" {
-		return false
-	}
-	strong := map[string]bool{}
-	for _, tok := range designConfirmationStrongTokens {
-		strong[tok] = true
-	}
-	allowed := map[string]bool{}
-	for _, tok := range designConfirmationStrongTokens {
-		allowed[tok] = true
-	}
-	for _, tok := range designConfirmationPoliteTokens {
-		allowed[tok] = true
-	}
-	// Greedy longest-token scan over the entire compact message. Every rune
-	// must be covered by known tokens; unknown review/opinion text rejects.
-	tokens := make([]string, 0, len(allowed))
-	for tok := range allowed {
-		tokens = append(tokens, tok)
-	}
-	sort.Slice(tokens, func(i, j int) bool {
-		if len(tokens[i]) != len(tokens[j]) {
-			return len(tokens[i]) > len(tokens[j])
-		}
-		return tokens[i] < tokens[j]
-	})
-	hasStrong := false
-	for len(compact) > 0 {
-		matched := ""
-		for _, tok := range tokens {
-			if strings.HasPrefix(compact, tok) {
-				matched = tok
-				break
-			}
-		}
-		if matched == "" {
-			return false
-		}
-		if strong[matched] {
-			hasStrong = true
-		}
-		compact = compact[len(matched):]
-	}
-	return hasStrong
+	return designrules.IsConfirmation(stripHiddenMarkers(body))
 }
 
 type stateResource = state.ResourceState

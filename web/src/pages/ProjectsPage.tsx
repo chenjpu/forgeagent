@@ -245,6 +245,10 @@ export function ProjectsPage() {
     [primaryWorkerValue, workerOptions],
   );
   const projectRows = useMemo(() => projects.data?.projects ?? [], [projects.data?.projects]);
+  const editingProject = useMemo(
+    () => (editId ? projectRows.find((item) => item.id === editId) : undefined),
+    [editId, projectRows],
+  );
   const projectLeases = useMemo(() => {
     const map = new Map<string, { workerId: string; active: boolean; expiresAt: string }>();
     for (const lease of workerData?.projectLeases ?? []) {
@@ -1149,6 +1153,83 @@ export function ProjectsPage() {
                                   <Form.Item label={t("projects.workflowDesignPlaceholder")} name="workflow_design_placeholder">
                                     <Input placeholder={t("projects.workflowDesignPlaceholderHint")} />
                                   </Form.Item>
+                                  {editingProject?.workflow?.confirmationRules ? (
+                                    <div
+                                      style={{
+                                        marginBottom: 16,
+                                        padding: "12px 14px",
+                                        border: "1px solid #f0f0f0",
+                                        borderRadius: 8,
+                                        background: "#fafafa",
+                                      }}
+                                    >
+                                      <Space size={8} style={{ marginBottom: 6 }}>
+                                        <Typography.Text strong>{t("projects.designConfirmationRulesTitle")}</Typography.Text>
+                                        <Tag style={{ marginInlineEnd: 0 }}>{t("projects.designConfirmationRulesReadOnly")}</Tag>
+                                      </Space>
+                                      <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
+                                        {t("projects.designConfirmationRulesHint", {
+                                          max: editingProject.workflow.confirmationRules.maxRunes,
+                                        })}
+                                      </Typography.Paragraph>
+                                      <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 4 }}>
+                                        {t("projects.designConfirmationStrong")}
+                                      </div>
+                                      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 8 }}>
+                                        {editingProject.workflow.confirmationRules.strongPhrases.map((phrase) => (
+                                          <Tag key={phrase} color="green" style={{ marginInlineEnd: 0 }}>
+                                            {phrase}
+                                          </Tag>
+                                        ))}
+                                      </div>
+                                      <Collapse
+                                        ghost
+                                        size="small"
+                                        items={[
+                                          {
+                                            key: "normalize",
+                                            label: t("projects.designConfirmationNormalize", {
+                                              count: editingProject.workflow.confirmationRules.normalizePhrases.length,
+                                            }),
+                                            children: (
+                                              <>
+                                                <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 6 }}>
+                                                  {editingProject.workflow.confirmationRules.normalizePhrases.map((phrase) => (
+                                                    <Tag key={phrase} style={{ marginInlineEnd: 0 }}>
+                                                      {phrase}
+                                                    </Tag>
+                                                  ))}
+                                                </div>
+                                                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                                  {t("projects.designConfirmationPolite", {
+                                                    phrases: editingProject.workflow.confirmationRules.politePhrases.join(" / "),
+                                                  })}
+                                                </Typography.Text>
+                                              </>
+                                            ),
+                                          },
+                                          {
+                                            key: "reject",
+                                            label: t("projects.designConfirmationReject", {
+                                              count: editingProject.workflow.confirmationRules.rejectPhrases.length,
+                                            }),
+                                            children: (
+                                              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                                                {editingProject.workflow.confirmationRules.rejectPhrases.map((phrase) => (
+                                                  <Tag key={phrase} color="red" style={{ marginInlineEnd: 0 }}>
+                                                    {phrase}
+                                                  </Tag>
+                                                ))}
+                                              </div>
+                                            ),
+                                          },
+                                        ]}
+                                      />
+                                      <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "8px 0 0" }}>
+                                        {t("projects.designConfirmationRulesBehavior")}
+                                      </Typography.Paragraph>
+                                    </div>
+                                  ) : null}
                                   <Collapse
                                     items={[
                                       {

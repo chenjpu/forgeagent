@@ -84,12 +84,23 @@ message ImplementationWorkflowConfig {
   string prompt = 3;
 }
 
+// DesignConfirmationRules is the read-only built-in deterministic ruleset
+// shown in the console; it is not editable project configuration.
+message DesignConfirmationRules {
+  repeated string strong_phrases = 1;
+  repeated string polite_phrases = 2;
+  repeated string normalize_phrases = 3;
+  repeated string reject_phrases = 4;
+  int32 max_runes = 5;
+}
+
 message WorkflowConfig {
   bool enabled = 1;
   bool participants_only = 2;
   DesignWorkflowConfig design = 3;
   PRWorkflowConfig pr = 4;
   ImplementationWorkflowConfig implementation = 5;
+  DesignConfirmationRules confirmation_rules = 6;
 }
 
 message Project {

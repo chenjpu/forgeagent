@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file forgeagent/v1/project.proto.
  */
 export const file_forgeagent_v1_project: GenFile = /*@__PURE__*/
-  fileDesc("Chtmb3JnZWFnZW50L3YxL3Byb2plY3QucHJvdG8SDWZvcmdlYWdlbnQudjEitQIKCFRyaWdnZXJzEhUKDW1lbnRpb25fbmFtZXMYASADKAkSFgoOc2xhc2hfY29tbWFuZHMYAiADKAkSDgoGbGFiZWxzGAMgAygJEkAKDWxhYmVsX3Byb21wdHMYBCADKAsyKS5mb3JnZWFnZW50LnYxLlRyaWdnZXJzLkxhYmVsUHJvbXB0c0VudHJ5EhEKCW9uX2Fzc2lnbhgFIAEoCBIZChFvbl9yZXZpZXdfcmVxdWVzdBgGIAEoCBISCgpvbl9wcl9vcGVuGAcgASgIEhIKCm9uX3ByX3N5bmMYCCABKAgSHQoVcmVwbHlfd2l0aG91dF9tZW50aW9uGAkgASgIGjMKEUxhYmVsUHJvbXB0c0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiQgoOUGVybWlzc2lvblJ1bGUSDgoGYWN0aW9uGAEgASgJEhAKCHJlc291cmNlGAIgASgJEg4KBmVmZmVjdBgDIAEoCSJMCg1QdWJsaXNoQ29uZmlnEg8KB2VuYWJsZWQYASABKAgSEwoLYmFzZV9icmFuY2gYAiABKAkSFQoNYnJhbmNoX3ByZWZpeBgDIAEoCSKgAQoURGVzaWduV29ya2Zsb3dDb25maWcSGQoRaW5fcHJvZ3Jlc3NfbGFiZWwYASABKAkSFAoMcmV2aWV3X2xhYmVsGAIgASgJEhYKDmFwcHJvdmVkX2xhYmVsGAMgASgJEhgKEHBsYWNlaG9sZGVyX3RleHQYBCABKAkSDgoGcHJvbXB0GAUgASgJEhUKDXJldmlld19wcm9tcHQYBiABKAkioAIKEFBSV29ya2Zsb3dDb25maWcSFAoMcmV2aWV3X2xhYmVsGAEgASgJEhIKCmF1dG9fbWVyZ2UYAiABKAgSFAoMbWVyZ2VfbWV0aG9kGAMgASgJEhMKC3NraXBfY2hlY2tzGAQgASgIEg8KB2NsZWFudXAYBSABKAgSFAoMbGFiZWxfbmV3X3ByGAYgASgIEhkKEWRlZmF1bHRfcmV2aWV3ZXJzGAcgAygJEhcKD2hpZ2hfcmlza19wYXRocxgIIAMoCRIWCg5tZXJnZV9jb21tYW5kcxgJIAMoCRIOCgZwcm9tcHQYCiABKAkSGQoRZGVmYXVsdF9hc3NpZ25lZXMYCyADKAkSGQoRcG9zdF9tZXJnZV9wcm9tcHQYDCABKAkiVAocSW1wbGVtZW50YXRpb25Xb3JrZmxvd0NvbmZpZxIPCgdlbmFibGVkGAEgASgIEhMKC2NsYWltX2xhYmVsGAIgASgJEg4KBnByb21wdBgDIAEoCSLjAQoOV29ya2Zsb3dDb25maWcSDwoHZW5hYmxlZBgBIAEoCBIZChFwYXJ0aWNpcGFudHNfb25seRgCIAEoCBIzCgZkZXNpZ24YAyABKAsyIy5mb3JnZWFnZW50LnYxLkRlc2lnbldvcmtmbG93Q29uZmlnEisKAnByGAQgASgLMh8uZm9yZ2VhZ2VudC52MS5QUldvcmtmbG93Q29uZmlnEkMKDmltcGxlbWVudGF0aW9uGAUgASgLMisuZm9yZ2VhZ2VudC52MS5JbXBsZW1lbnRhdGlvbldvcmtmbG93Q29uZmlnIrIFCgdQcm9qZWN0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEQoJZ2l0ZWFfdXJsGAMgASgJEgwKBHJlcG8YBCABKAkSFAoMYm90X3VzZXJuYW1lGAUgASgJEg0KBXRva2VuGAYgASgJEhUKCXRva2VuX2VudhgHIAEoCUICGAESEQoJYm90X3Rva2VuGAggASgJEhkKDWJvdF90b2tlbl9lbnYYCSABKAlCAhgBEhYKDndlYmhvb2tfc2VjcmV0GAogASgJEh4KEndlYmhvb2tfc2VjcmV0X2VudhgLIAEoCUICGAESDQoFYWdlbnQYDCABKAkSKQoIdHJpZ2dlcnMYDSABKAsyFy5mb3JnZWFnZW50LnYxLlRyaWdnZXJzEhEKCXRva2VuX3NldBgOIAEoCBIVCg1ib3RfdG9rZW5fc2V0GA8gASgIEhoKEndlYmhvb2tfc2VjcmV0X3NldBgQIAEoCBIPCgd3b3JrZGlyGBEgASgJEjIKC3Blcm1pc3Npb25zGBIgAygLMh0uZm9yZ2VhZ2VudC52MS5QZXJtaXNzaW9uUnVsZRIUCgx0b29sX3Byb2ZpbGUYEyABKAkSLQoHcHVibGlzaBgUIAEoCzIcLmZvcmdlYWdlbnQudjEuUHVibGlzaENvbmZpZxINCgVtb2RlbBgVIAEoCRIQCghwcm92aWRlchgWIAEoCRIOCgZwYXVzZWQYFyABKAgSLQoKZ3VhcmRyYWlscxgYIAEoCzIZLmZvcmdlYWdlbnQudjEuR3VhcmRyYWlscxIvCgh3b3JrZmxvdxgZIAEoCzIdLmZvcmdlYWdlbnQudjEuV29ya2Zsb3dDb25maWcSFgoOcHJpbWFyeV93b3JrZXIYGiABKAkSFwoPc3RhbmRieV93b3JrZXJzGBsgAygJIhUKE0xpc3RQcm9qZWN0c1JlcXVlc3QiZgoUTGlzdFByb2plY3RzUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAMSEgoKdXBkYXRlZF9hdBgCIAEoCRIoCghwcm9qZWN0cxgDIAMoCzIWLmZvcmdlYWdlbnQudjEuUHJvamVjdCJEChBXb3JrZmxvd0tpdExhYmVsEgwKBG5hbWUYASABKAkSDQoFY29sb3IYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkiRQoPV29ya2Zsb3dLaXRGaWxlEgwKBHBhdGgYASABKAkSDwoHY29udGVudBgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCSIrChVHZXRXb3JrZmxvd0tpdFJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCSK8AQoWR2V0V29ya2Zsb3dLaXRSZXNwb25zZRISCgpwcm9qZWN0X2lkGAEgASgJEhgKEHRlbXBsYXRlX3ZlcnNpb24YAiABKAkSFAoMZ2VuZXJhdGVkX2F0GAMgASgJEi8KBmxhYmVscxgEIAMoCzIfLmZvcmdlYWdlbnQudjEuV29ya2Zsb3dLaXRMYWJlbBItCgVmaWxlcxgFIAMoCzIeLmZvcmdlYWdlbnQudjEuV29ya2Zsb3dLaXRGaWxlIh8KEUdldFByb2plY3RSZXF1ZXN0EgoKAmlkGAEgASgJIj0KEkdldFByb2plY3RSZXNwb25zZRInCgdwcm9qZWN0GAEgASgLMhYuZm9yZ2VhZ2VudC52MS5Qcm9qZWN0IjwKEVB1dFByb2plY3RSZXF1ZXN0EicKB3Byb2plY3QYASABKAsyFi5mb3JnZWFnZW50LnYxLlByb2plY3QiYwoSUHV0UHJvamVjdFJlc3BvbnNlEicKB3Byb2plY3QYASABKAsyFi5mb3JnZWFnZW50LnYxLlByb2plY3QSEAoIcmV2aXNpb24YAiABKAMSEgoKdXBkYXRlZF9hdBgDIAEoCSIxChREZWxldGVQcm9qZWN0UmVxdWVzdBIKCgJpZBgBIAEoCRINCgVwdXJnZRgCIAEoCCJkChVEZWxldGVQcm9qZWN0UmVzcG9uc2USDwoHZGVsZXRlZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoAxITCgtwdXJnZWRfa2V5cxgDIAEoBRITCgtwdXJnZV9lcnJvchgEIAEoCSIdCg9DaGVja0JvdFJlcXVlc3QSCgoCaWQYASABKAkijgEKEENoZWNrQm90UmVzcG9uc2USDwoHcHJvamVjdBgBIAEoCRIUCgxib3RfdXNlcm5hbWUYAiABKAkSDQoFbG9naW4YAyABKAkSEgoKYWNjb3VudF9pZBgEIAEoAxIOCgZzb3VyY2UYBSABKAkSDwoHbWF0Y2hlcxgGIAEoCBIPCgdtZW50aW9uGAcgASgJIn0KBEhvb2sSCgoCaWQYASABKAMSCwoDdXJsGAIgASgJEg4KBmFjdGl2ZRgDIAEoCBIOCgZldmVudHMYBCADKAkSFAoMY29udGVudF90eXBlGAUgASgJEhIKCmNyZWF0ZWRfYXQYBiABKAkSEgoKdXBkYXRlZF9hdBgHIAEoCSIfChFHZXRXZWJob29rUmVxdWVzdBIKCgJpZBgBIAEoCSKKAQoSR2V0V2ViaG9va1Jlc3BvbnNlEg8KB3Byb2plY3QYASABKAkSEwoLd2ViaG9va191cmwYAiABKAkSEgoKY29uZmlndXJlZBgDIAEoCBIiCgVob29rcxgEIAMoCzITLmZvcmdlYWdlbnQudjEuSG9vaxIWCg5kZWZhdWx0X2V2ZW50cxgFIAMoCSJBChZSZWdpc3RlcldlYmhvb2tSZXF1ZXN0EgoKAmlkGAEgASgJEgsKA3VybBgCIAEoCRIOCgZldmVudHMYAyADKAkicgoXUmVnaXN0ZXJXZWJob29rUmVzcG9uc2USDgoGYWN0aW9uGAEgASgJEg8KB3Byb2plY3QYAiABKAkSEwoLd2ViaG9va191cmwYAyABKAkSIQoEaG9vaxgEIAEoCzITLmZvcmdlYWdlbnQudjEuSG9vazKXBAoOUHJvamVjdFNlcnZpY2USVwoMTGlzdFByb2plY3RzEiIuZm9yZ2VhZ2VudC52MS5MaXN0UHJvamVjdHNSZXF1ZXN0GiMuZm9yZ2VhZ2VudC52MS5MaXN0UHJvamVjdHNSZXNwb25zZRJRCgpHZXRQcm9qZWN0EiAuZm9yZ2VhZ2VudC52MS5HZXRQcm9qZWN0UmVxdWVzdBohLmZvcmdlYWdlbnQudjEuR2V0UHJvamVjdFJlc3BvbnNlElEKClB1dFByb2plY3QSIC5mb3JnZWFnZW50LnYxLlB1dFByb2plY3RSZXF1ZXN0GiEuZm9yZ2VhZ2VudC52MS5QdXRQcm9qZWN0UmVzcG9uc2USWgoNRGVsZXRlUHJvamVjdBIjLmZvcmdlYWdlbnQudjEuRGVsZXRlUHJvamVjdFJlcXVlc3QaJC5mb3JnZWFnZW50LnYxLkRlbGV0ZVByb2plY3RSZXNwb25zZRJLCghDaGVja0JvdBIeLmZvcmdlYWdlbnQudjEuQ2hlY2tCb3RSZXF1ZXN0Gh8uZm9yZ2VhZ2VudC52MS5DaGVja0JvdFJlc3BvbnNlEl0KDkdldFdvcmtmbG93S2l0EiQuZm9yZ2VhZ2VudC52MS5HZXRXb3JrZmxvd0tpdFJlcXVlc3QaJS5mb3JnZWFnZW50LnYxLkdldFdvcmtmbG93S2l0UmVzcG9uc2UyxQEKDldlYmhvb2tTZXJ2aWNlElEKCkdldFdlYmhvb2sSIC5mb3JnZWFnZW50LnYxLkdldFdlYmhvb2tSZXF1ZXN0GiEuZm9yZ2VhZ2VudC52MS5HZXRXZWJob29rUmVzcG9uc2USYAoPUmVnaXN0ZXJXZWJob29rEiUuZm9yZ2VhZ2VudC52MS5SZWdpc3RlcldlYmhvb2tSZXF1ZXN0GiYuZm9yZ2VhZ2VudC52MS5SZWdpc3RlcldlYmhvb2tSZXNwb25zZUI+WjxnaXRodWIuY29tL2NoZW5qcHUvZm9yZ2VhZ2VudC9nZW4vZm9yZ2VhZ2VudC92MTtmb3JnZWFnZW50djFiBnByb3RvMw", [file_forgeagent_v1_runtime]);
+  fileDesc("Chtmb3JnZWFnZW50L3YxL3Byb2plY3QucHJvdG8SDWZvcmdlYWdlbnQudjEitQIKCFRyaWdnZXJzEhUKDW1lbnRpb25fbmFtZXMYASADKAkSFgoOc2xhc2hfY29tbWFuZHMYAiADKAkSDgoGbGFiZWxzGAMgAygJEkAKDWxhYmVsX3Byb21wdHMYBCADKAsyKS5mb3JnZWFnZW50LnYxLlRyaWdnZXJzLkxhYmVsUHJvbXB0c0VudHJ5EhEKCW9uX2Fzc2lnbhgFIAEoCBIZChFvbl9yZXZpZXdfcmVxdWVzdBgGIAEoCBISCgpvbl9wcl9vcGVuGAcgASgIEhIKCm9uX3ByX3N5bmMYCCABKAgSHQoVcmVwbHlfd2l0aG91dF9tZW50aW9uGAkgASgIGjMKEUxhYmVsUHJvbXB0c0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiQgoOUGVybWlzc2lvblJ1bGUSDgoGYWN0aW9uGAEgASgJEhAKCHJlc291cmNlGAIgASgJEg4KBmVmZmVjdBgDIAEoCSJMCg1QdWJsaXNoQ29uZmlnEg8KB2VuYWJsZWQYASABKAgSEwoLYmFzZV9icmFuY2gYAiABKAkSFQoNYnJhbmNoX3ByZWZpeBgDIAEoCSKgAQoURGVzaWduV29ya2Zsb3dDb25maWcSGQoRaW5fcHJvZ3Jlc3NfbGFiZWwYASABKAkSFAoMcmV2aWV3X2xhYmVsGAIgASgJEhYKDmFwcHJvdmVkX2xhYmVsGAMgASgJEhgKEHBsYWNlaG9sZGVyX3RleHQYBCABKAkSDgoGcHJvbXB0GAUgASgJEhUKDXJldmlld19wcm9tcHQYBiABKAkioAIKEFBSV29ya2Zsb3dDb25maWcSFAoMcmV2aWV3X2xhYmVsGAEgASgJEhIKCmF1dG9fbWVyZ2UYAiABKAgSFAoMbWVyZ2VfbWV0aG9kGAMgASgJEhMKC3NraXBfY2hlY2tzGAQgASgIEg8KB2NsZWFudXAYBSABKAgSFAoMbGFiZWxfbmV3X3ByGAYgASgIEhkKEWRlZmF1bHRfcmV2aWV3ZXJzGAcgAygJEhcKD2hpZ2hfcmlza19wYXRocxgIIAMoCRIWCg5tZXJnZV9jb21tYW5kcxgJIAMoCRIOCgZwcm9tcHQYCiABKAkSGQoRZGVmYXVsdF9hc3NpZ25lZXMYCyADKAkSGQoRcG9zdF9tZXJnZV9wcm9tcHQYDCABKAkiVAocSW1wbGVtZW50YXRpb25Xb3JrZmxvd0NvbmZpZxIPCgdlbmFibGVkGAEgASgIEhMKC2NsYWltX2xhYmVsGAIgASgJEg4KBnByb21wdBgDIAEoCSKPAQoXRGVzaWduQ29uZmlybWF0aW9uUnVsZXMSFgoOc3Ryb25nX3BocmFzZXMYASADKAkSFgoOcG9saXRlX3BocmFzZXMYAiADKAkSGQoRbm9ybWFsaXplX3BocmFzZXMYAyADKAkSFgoOcmVqZWN0X3BocmFzZXMYBCADKAkSEQoJbWF4X3J1bmVzGAUgASgFIqcCCg5Xb3JrZmxvd0NvbmZpZxIPCgdlbmFibGVkGAEgASgIEhkKEXBhcnRpY2lwYW50c19vbmx5GAIgASgIEjMKBmRlc2lnbhgDIAEoCzIjLmZvcmdlYWdlbnQudjEuRGVzaWduV29ya2Zsb3dDb25maWcSKwoCcHIYBCABKAsyHy5mb3JnZWFnZW50LnYxLlBSV29ya2Zsb3dDb25maWcSQwoOaW1wbGVtZW50YXRpb24YBSABKAsyKy5mb3JnZWFnZW50LnYxLkltcGxlbWVudGF0aW9uV29ya2Zsb3dDb25maWcSQgoSY29uZmlybWF0aW9uX3J1bGVzGAYgASgLMiYuZm9yZ2VhZ2VudC52MS5EZXNpZ25Db25maXJtYXRpb25SdWxlcyKyBQoHUHJvamVjdBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhEKCWdpdGVhX3VybBgDIAEoCRIMCgRyZXBvGAQgASgJEhQKDGJvdF91c2VybmFtZRgFIAEoCRINCgV0b2tlbhgGIAEoCRIVCgl0b2tlbl9lbnYYByABKAlCAhgBEhEKCWJvdF90b2tlbhgIIAEoCRIZCg1ib3RfdG9rZW5fZW52GAkgASgJQgIYARIWCg53ZWJob29rX3NlY3JldBgKIAEoCRIeChJ3ZWJob29rX3NlY3JldF9lbnYYCyABKAlCAhgBEg0KBWFnZW50GAwgASgJEikKCHRyaWdnZXJzGA0gASgLMhcuZm9yZ2VhZ2VudC52MS5UcmlnZ2VycxIRCgl0b2tlbl9zZXQYDiABKAgSFQoNYm90X3Rva2VuX3NldBgPIAEoCBIaChJ3ZWJob29rX3NlY3JldF9zZXQYECABKAgSDwoHd29ya2RpchgRIAEoCRIyCgtwZXJtaXNzaW9ucxgSIAMoCzIdLmZvcmdlYWdlbnQudjEuUGVybWlzc2lvblJ1bGUSFAoMdG9vbF9wcm9maWxlGBMgASgJEi0KB3B1Ymxpc2gYFCABKAsyHC5mb3JnZWFnZW50LnYxLlB1Ymxpc2hDb25maWcSDQoFbW9kZWwYFSABKAkSEAoIcHJvdmlkZXIYFiABKAkSDgoGcGF1c2VkGBcgASgIEi0KCmd1YXJkcmFpbHMYGCABKAsyGS5mb3JnZWFnZW50LnYxLkd1YXJkcmFpbHMSLwoId29ya2Zsb3cYGSABKAsyHS5mb3JnZWFnZW50LnYxLldvcmtmbG93Q29uZmlnEhYKDnByaW1hcnlfd29ya2VyGBogASgJEhcKD3N0YW5kYnlfd29ya2VycxgbIAMoCSIVChNMaXN0UHJvamVjdHNSZXF1ZXN0ImYKFExpc3RQcm9qZWN0c1Jlc3BvbnNlEhAKCHJldmlzaW9uGAEgASgDEhIKCnVwZGF0ZWRfYXQYAiABKAkSKAoIcHJvamVjdHMYAyADKAsyFi5mb3JnZWFnZW50LnYxLlByb2plY3QiRAoQV29ya2Zsb3dLaXRMYWJlbBIMCgRuYW1lGAEgASgJEg0KBWNvbG9yGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJIkUKD1dvcmtmbG93S2l0RmlsZRIMCgRwYXRoGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkiKwoVR2V0V29ya2Zsb3dLaXRSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkivAEKFkdldFdvcmtmbG93S2l0UmVzcG9uc2USEgoKcHJvamVjdF9pZBgBIAEoCRIYChB0ZW1wbGF0ZV92ZXJzaW9uGAIgASgJEhQKDGdlbmVyYXRlZF9hdBgDIAEoCRIvCgZsYWJlbHMYBCADKAsyHy5mb3JnZWFnZW50LnYxLldvcmtmbG93S2l0TGFiZWwSLQoFZmlsZXMYBSADKAsyHi5mb3JnZWFnZW50LnYxLldvcmtmbG93S2l0RmlsZSIfChFHZXRQcm9qZWN0UmVxdWVzdBIKCgJpZBgBIAEoCSI9ChJHZXRQcm9qZWN0UmVzcG9uc2USJwoHcHJvamVjdBgBIAEoCzIWLmZvcmdlYWdlbnQudjEuUHJvamVjdCI8ChFQdXRQcm9qZWN0UmVxdWVzdBInCgdwcm9qZWN0GAEgASgLMhYuZm9yZ2VhZ2VudC52MS5Qcm9qZWN0ImMKElB1dFByb2plY3RSZXNwb25zZRInCgdwcm9qZWN0GAEgASgLMhYuZm9yZ2VhZ2VudC52MS5Qcm9qZWN0EhAKCHJldmlzaW9uGAIgASgDEhIKCnVwZGF0ZWRfYXQYAyABKAkiMQoURGVsZXRlUHJvamVjdFJlcXVlc3QSCgoCaWQYASABKAkSDQoFcHVyZ2UYAiABKAgiZAoVRGVsZXRlUHJvamVjdFJlc3BvbnNlEg8KB2RlbGV0ZWQYASABKAkSEAoIcmV2aXNpb24YAiABKAMSEwoLcHVyZ2VkX2tleXMYAyABKAUSEwoLcHVyZ2VfZXJyb3IYBCABKAkiHQoPQ2hlY2tCb3RSZXF1ZXN0EgoKAmlkGAEgASgJIo4BChBDaGVja0JvdFJlc3BvbnNlEg8KB3Byb2plY3QYASABKAkSFAoMYm90X3VzZXJuYW1lGAIgASgJEg0KBWxvZ2luGAMgASgJEhIKCmFjY291bnRfaWQYBCABKAMSDgoGc291cmNlGAUgASgJEg8KB21hdGNoZXMYBiABKAgSDwoHbWVudGlvbhgHIAEoCSJ9CgRIb29rEgoKAmlkGAEgASgDEgsKA3VybBgCIAEoCRIOCgZhY3RpdmUYAyABKAgSDgoGZXZlbnRzGAQgAygJEhQKDGNvbnRlbnRfdHlwZRgFIAEoCRISCgpjcmVhdGVkX2F0GAYgASgJEhIKCnVwZGF0ZWRfYXQYByABKAkiHwoRR2V0V2ViaG9va1JlcXVlc3QSCgoCaWQYASABKAkiigEKEkdldFdlYmhvb2tSZXNwb25zZRIPCgdwcm9qZWN0GAEgASgJEhMKC3dlYmhvb2tfdXJsGAIgASgJEhIKCmNvbmZpZ3VyZWQYAyABKAgSIgoFaG9va3MYBCADKAsyEy5mb3JnZWFnZW50LnYxLkhvb2sSFgoOZGVmYXVsdF9ldmVudHMYBSADKAkiQQoWUmVnaXN0ZXJXZWJob29rUmVxdWVzdBIKCgJpZBgBIAEoCRILCgN1cmwYAiABKAkSDgoGZXZlbnRzGAMgAygJInIKF1JlZ2lzdGVyV2ViaG9va1Jlc3BvbnNlEg4KBmFjdGlvbhgBIAEoCRIPCgdwcm9qZWN0GAIgASgJEhMKC3dlYmhvb2tfdXJsGAMgASgJEiEKBGhvb2sYBCABKAsyEy5mb3JnZWFnZW50LnYxLkhvb2sylwQKDlByb2plY3RTZXJ2aWNlElcKDExpc3RQcm9qZWN0cxIiLmZvcmdlYWdlbnQudjEuTGlzdFByb2plY3RzUmVxdWVzdBojLmZvcmdlYWdlbnQudjEuTGlzdFByb2plY3RzUmVzcG9uc2USUQoKR2V0UHJvamVjdBIgLmZvcmdlYWdlbnQudjEuR2V0UHJvamVjdFJlcXVlc3QaIS5mb3JnZWFnZW50LnYxLkdldFByb2plY3RSZXNwb25zZRJRCgpQdXRQcm9qZWN0EiAuZm9yZ2VhZ2VudC52MS5QdXRQcm9qZWN0UmVxdWVzdBohLmZvcmdlYWdlbnQudjEuUHV0UHJvamVjdFJlc3BvbnNlEloKDURlbGV0ZVByb2plY3QSIy5mb3JnZWFnZW50LnYxLkRlbGV0ZVByb2plY3RSZXF1ZXN0GiQuZm9yZ2VhZ2VudC52MS5EZWxldGVQcm9qZWN0UmVzcG9uc2USSwoIQ2hlY2tCb3QSHi5mb3JnZWFnZW50LnYxLkNoZWNrQm90UmVxdWVzdBofLmZvcmdlYWdlbnQudjEuQ2hlY2tCb3RSZXNwb25zZRJdCg5HZXRXb3JrZmxvd0tpdBIkLmZvcmdlYWdlbnQudjEuR2V0V29ya2Zsb3dLaXRSZXF1ZXN0GiUuZm9yZ2VhZ2VudC52MS5HZXRXb3JrZmxvd0tpdFJlc3BvbnNlMsUBCg5XZWJob29rU2VydmljZRJRCgpHZXRXZWJob29rEiAuZm9yZ2VhZ2VudC52MS5HZXRXZWJob29rUmVxdWVzdBohLmZvcmdlYWdlbnQudjEuR2V0V2ViaG9va1Jlc3BvbnNlEmAKD1JlZ2lzdGVyV2ViaG9vaxIlLmZvcmdlYWdlbnQudjEuUmVnaXN0ZXJXZWJob29rUmVxdWVzdBomLmZvcmdlYWdlbnQudjEuUmVnaXN0ZXJXZWJob29rUmVzcG9uc2VCPlo8Z2l0aHViLmNvbS9jaGVuanB1L2ZvcmdlYWdlbnQvZ2VuL2ZvcmdlYWdlbnQvdjE7Zm9yZ2VhZ2VudHYxYgZwcm90bzM", [file_forgeagent_v1_runtime]);
 
 /**
  * @generated from message forgeagent.v1.Triggers
@@ -273,6 +273,46 @@ export const ImplementationWorkflowConfigSchema: GenMessage<ImplementationWorkfl
   messageDesc(file_forgeagent_v1_project, 5);
 
 /**
+ * DesignConfirmationRules is the read-only built-in deterministic ruleset
+ * shown in the console; it is not editable project configuration.
+ *
+ * @generated from message forgeagent.v1.DesignConfirmationRules
+ */
+export type DesignConfirmationRules = Message<"forgeagent.v1.DesignConfirmationRules"> & {
+  /**
+   * @generated from field: repeated string strong_phrases = 1;
+   */
+  strongPhrases: string[];
+
+  /**
+   * @generated from field: repeated string polite_phrases = 2;
+   */
+  politePhrases: string[];
+
+  /**
+   * @generated from field: repeated string normalize_phrases = 3;
+   */
+  normalizePhrases: string[];
+
+  /**
+   * @generated from field: repeated string reject_phrases = 4;
+   */
+  rejectPhrases: string[];
+
+  /**
+   * @generated from field: int32 max_runes = 5;
+   */
+  maxRunes: number;
+};
+
+/**
+ * Describes the message forgeagent.v1.DesignConfirmationRules.
+ * Use `create(DesignConfirmationRulesSchema)` to create a new message.
+ */
+export const DesignConfirmationRulesSchema: GenMessage<DesignConfirmationRules> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_project, 6);
+
+/**
  * @generated from message forgeagent.v1.WorkflowConfig
  */
 export type WorkflowConfig = Message<"forgeagent.v1.WorkflowConfig"> & {
@@ -300,6 +340,11 @@ export type WorkflowConfig = Message<"forgeagent.v1.WorkflowConfig"> & {
    * @generated from field: forgeagent.v1.ImplementationWorkflowConfig implementation = 5;
    */
   implementation?: ImplementationWorkflowConfig | undefined;
+
+  /**
+   * @generated from field: forgeagent.v1.DesignConfirmationRules confirmation_rules = 6;
+   */
+  confirmationRules?: DesignConfirmationRules | undefined;
 };
 
 /**
@@ -307,7 +352,7 @@ export type WorkflowConfig = Message<"forgeagent.v1.WorkflowConfig"> & {
  * Use `create(WorkflowConfigSchema)` to create a new message.
  */
 export const WorkflowConfigSchema: GenMessage<WorkflowConfig> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 6);
+  messageDesc(file_forgeagent_v1_project, 7);
 
 /**
  * @generated from message forgeagent.v1.Project
@@ -491,7 +536,7 @@ export type Project = Message<"forgeagent.v1.Project"> & {
  * Use `create(ProjectSchema)` to create a new message.
  */
 export const ProjectSchema: GenMessage<Project> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 7);
+  messageDesc(file_forgeagent_v1_project, 8);
 
 /**
  * @generated from message forgeagent.v1.ListProjectsRequest
@@ -504,7 +549,7 @@ export type ListProjectsRequest = Message<"forgeagent.v1.ListProjectsRequest"> &
  * Use `create(ListProjectsRequestSchema)` to create a new message.
  */
 export const ListProjectsRequestSchema: GenMessage<ListProjectsRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 8);
+  messageDesc(file_forgeagent_v1_project, 9);
 
 /**
  * @generated from message forgeagent.v1.ListProjectsResponse
@@ -531,7 +576,7 @@ export type ListProjectsResponse = Message<"forgeagent.v1.ListProjectsResponse">
  * Use `create(ListProjectsResponseSchema)` to create a new message.
  */
 export const ListProjectsResponseSchema: GenMessage<ListProjectsResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 9);
+  messageDesc(file_forgeagent_v1_project, 10);
 
 /**
  * @generated from message forgeagent.v1.WorkflowKitLabel
@@ -558,7 +603,7 @@ export type WorkflowKitLabel = Message<"forgeagent.v1.WorkflowKitLabel"> & {
  * Use `create(WorkflowKitLabelSchema)` to create a new message.
  */
 export const WorkflowKitLabelSchema: GenMessage<WorkflowKitLabel> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 10);
+  messageDesc(file_forgeagent_v1_project, 11);
 
 /**
  * @generated from message forgeagent.v1.WorkflowKitFile
@@ -585,7 +630,7 @@ export type WorkflowKitFile = Message<"forgeagent.v1.WorkflowKitFile"> & {
  * Use `create(WorkflowKitFileSchema)` to create a new message.
  */
 export const WorkflowKitFileSchema: GenMessage<WorkflowKitFile> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 11);
+  messageDesc(file_forgeagent_v1_project, 12);
 
 /**
  * @generated from message forgeagent.v1.GetWorkflowKitRequest
@@ -602,7 +647,7 @@ export type GetWorkflowKitRequest = Message<"forgeagent.v1.GetWorkflowKitRequest
  * Use `create(GetWorkflowKitRequestSchema)` to create a new message.
  */
 export const GetWorkflowKitRequestSchema: GenMessage<GetWorkflowKitRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 12);
+  messageDesc(file_forgeagent_v1_project, 13);
 
 /**
  * @generated from message forgeagent.v1.GetWorkflowKitResponse
@@ -639,7 +684,7 @@ export type GetWorkflowKitResponse = Message<"forgeagent.v1.GetWorkflowKitRespon
  * Use `create(GetWorkflowKitResponseSchema)` to create a new message.
  */
 export const GetWorkflowKitResponseSchema: GenMessage<GetWorkflowKitResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 13);
+  messageDesc(file_forgeagent_v1_project, 14);
 
 /**
  * @generated from message forgeagent.v1.GetProjectRequest
@@ -656,7 +701,7 @@ export type GetProjectRequest = Message<"forgeagent.v1.GetProjectRequest"> & {
  * Use `create(GetProjectRequestSchema)` to create a new message.
  */
 export const GetProjectRequestSchema: GenMessage<GetProjectRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 14);
+  messageDesc(file_forgeagent_v1_project, 15);
 
 /**
  * @generated from message forgeagent.v1.GetProjectResponse
@@ -673,7 +718,7 @@ export type GetProjectResponse = Message<"forgeagent.v1.GetProjectResponse"> & {
  * Use `create(GetProjectResponseSchema)` to create a new message.
  */
 export const GetProjectResponseSchema: GenMessage<GetProjectResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 15);
+  messageDesc(file_forgeagent_v1_project, 16);
 
 /**
  * @generated from message forgeagent.v1.PutProjectRequest
@@ -690,7 +735,7 @@ export type PutProjectRequest = Message<"forgeagent.v1.PutProjectRequest"> & {
  * Use `create(PutProjectRequestSchema)` to create a new message.
  */
 export const PutProjectRequestSchema: GenMessage<PutProjectRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 16);
+  messageDesc(file_forgeagent_v1_project, 17);
 
 /**
  * @generated from message forgeagent.v1.PutProjectResponse
@@ -717,7 +762,7 @@ export type PutProjectResponse = Message<"forgeagent.v1.PutProjectResponse"> & {
  * Use `create(PutProjectResponseSchema)` to create a new message.
  */
 export const PutProjectResponseSchema: GenMessage<PutProjectResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 17);
+  messageDesc(file_forgeagent_v1_project, 18);
 
 /**
  * @generated from message forgeagent.v1.DeleteProjectRequest
@@ -739,7 +784,7 @@ export type DeleteProjectRequest = Message<"forgeagent.v1.DeleteProjectRequest">
  * Use `create(DeleteProjectRequestSchema)` to create a new message.
  */
 export const DeleteProjectRequestSchema: GenMessage<DeleteProjectRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 18);
+  messageDesc(file_forgeagent_v1_project, 19);
 
 /**
  * @generated from message forgeagent.v1.DeleteProjectResponse
@@ -771,7 +816,7 @@ export type DeleteProjectResponse = Message<"forgeagent.v1.DeleteProjectResponse
  * Use `create(DeleteProjectResponseSchema)` to create a new message.
  */
 export const DeleteProjectResponseSchema: GenMessage<DeleteProjectResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 19);
+  messageDesc(file_forgeagent_v1_project, 20);
 
 /**
  * @generated from message forgeagent.v1.CheckBotRequest
@@ -788,7 +833,7 @@ export type CheckBotRequest = Message<"forgeagent.v1.CheckBotRequest"> & {
  * Use `create(CheckBotRequestSchema)` to create a new message.
  */
 export const CheckBotRequestSchema: GenMessage<CheckBotRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 20);
+  messageDesc(file_forgeagent_v1_project, 21);
 
 /**
  * @generated from message forgeagent.v1.CheckBotResponse
@@ -835,7 +880,7 @@ export type CheckBotResponse = Message<"forgeagent.v1.CheckBotResponse"> & {
  * Use `create(CheckBotResponseSchema)` to create a new message.
  */
 export const CheckBotResponseSchema: GenMessage<CheckBotResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 21);
+  messageDesc(file_forgeagent_v1_project, 22);
 
 /**
  * @generated from message forgeagent.v1.Hook
@@ -882,7 +927,7 @@ export type Hook = Message<"forgeagent.v1.Hook"> & {
  * Use `create(HookSchema)` to create a new message.
  */
 export const HookSchema: GenMessage<Hook> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 22);
+  messageDesc(file_forgeagent_v1_project, 23);
 
 /**
  * @generated from message forgeagent.v1.GetWebhookRequest
@@ -899,7 +944,7 @@ export type GetWebhookRequest = Message<"forgeagent.v1.GetWebhookRequest"> & {
  * Use `create(GetWebhookRequestSchema)` to create a new message.
  */
 export const GetWebhookRequestSchema: GenMessage<GetWebhookRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 23);
+  messageDesc(file_forgeagent_v1_project, 24);
 
 /**
  * @generated from message forgeagent.v1.GetWebhookResponse
@@ -936,7 +981,7 @@ export type GetWebhookResponse = Message<"forgeagent.v1.GetWebhookResponse"> & {
  * Use `create(GetWebhookResponseSchema)` to create a new message.
  */
 export const GetWebhookResponseSchema: GenMessage<GetWebhookResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 24);
+  messageDesc(file_forgeagent_v1_project, 25);
 
 /**
  * @generated from message forgeagent.v1.RegisterWebhookRequest
@@ -963,7 +1008,7 @@ export type RegisterWebhookRequest = Message<"forgeagent.v1.RegisterWebhookReque
  * Use `create(RegisterWebhookRequestSchema)` to create a new message.
  */
 export const RegisterWebhookRequestSchema: GenMessage<RegisterWebhookRequest> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 25);
+  messageDesc(file_forgeagent_v1_project, 26);
 
 /**
  * @generated from message forgeagent.v1.RegisterWebhookResponse
@@ -995,7 +1040,7 @@ export type RegisterWebhookResponse = Message<"forgeagent.v1.RegisterWebhookResp
  * Use `create(RegisterWebhookResponseSchema)` to create a new message.
  */
 export const RegisterWebhookResponseSchema: GenMessage<RegisterWebhookResponse> = /*@__PURE__*/
-  messageDesc(file_forgeagent_v1_project, 26);
+  messageDesc(file_forgeagent_v1_project, 27);
 
 /**
  * ProjectService manages projects, trigger rules and bot account credentials.

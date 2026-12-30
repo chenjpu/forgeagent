@@ -13,6 +13,7 @@ import (
 	v1 "github.com/chenjpu/forgeagent/gen/forgeagent/v1"
 	"github.com/chenjpu/forgeagent/gen/forgeagent/v1/forgeagentv1connect"
 	"github.com/chenjpu/forgeagent/internal/auth"
+	"github.com/chenjpu/forgeagent/internal/designrules"
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
 	"github.com/chenjpu/forgeagent/internal/settings"
@@ -106,7 +107,17 @@ func protoWorkflowFromSettings(w *settings.WorkflowConfig) *v1.WorkflowConfig {
 	if w == nil {
 		return nil
 	}
-	out := &v1.WorkflowConfig{Enabled: w.Enabled, ParticipantsOnly: w.ParticipantsOnly}
+	rules := designrules.DefaultRules()
+	out := &v1.WorkflowConfig{
+		Enabled: w.Enabled, ParticipantsOnly: w.ParticipantsOnly,
+		ConfirmationRules: &v1.DesignConfirmationRules{
+			StrongPhrases:    rules.StrongPhrases,
+			PolitePhrases:    rules.PolitePhrases,
+			NormalizePhrases: rules.NormalizePhrases,
+			RejectPhrases:    rules.RejectPhrases,
+			MaxRunes:         int32(rules.MaxRunes),
+		},
+	}
 	if w.Design != nil {
 		out.Design = &v1.DesignWorkflowConfig{
 			InProgressLabel: w.Design.InProgressLabel,
