@@ -3,7 +3,7 @@ package version
 
 // Version is the current project version. It may be overridden at build time
 // with -ldflags "-X github.com/chenjpu/forgeagent/internal/version.Version=...".
-var Version = "0.5.0"
+var Version = "0.5.1"
 
 // DefaultMinWorkerVersion is the default minimum worker version accepted by
 // the control plane and relay. Older workers are reported as outdated (warning)
