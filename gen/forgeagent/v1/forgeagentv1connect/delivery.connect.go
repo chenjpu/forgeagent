@@ -50,6 +50,9 @@ const (
 	// DeliveryServiceGetGiteaWebhookDeliveryProcedure is the procedure name of the DeliveryService's
 	// GetGiteaWebhookDelivery RPC.
 	DeliveryServiceGetGiteaWebhookDeliveryProcedure = "/forgeagent.v1.DeliveryService/GetGiteaWebhookDelivery"
+	// DeliveryServiceListIssuePRLinksProcedure is the procedure name of the DeliveryService's
+	// ListIssuePRLinks RPC.
+	DeliveryServiceListIssuePRLinksProcedure = "/forgeagent.v1.DeliveryService/ListIssuePRLinks"
 	// DLQServiceListDLQProcedure is the procedure name of the DLQService's ListDLQ RPC.
 	DLQServiceListDLQProcedure = "/forgeagent.v1.DLQService/ListDLQ"
 	// DLQServiceGetDLQProcedure is the procedure name of the DLQService's GetDLQ RPC.
@@ -205,6 +208,13 @@ var (
 			Procedure:  DeliveryServiceGetGiteaWebhookDeliveryProcedure,
 		}
 	})
+	deliveryServiceListIssuePRLinksSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_delivery_proto.Services().ByName("DeliveryService").Methods().ByName("ListIssuePRLinks"),
+			Procedure:  DeliveryServiceListIssuePRLinksProcedure,
+		}
+	})
 )
 
 // DeliveryServiceClient is a client for the forgeagent.v1.DeliveryService service.
@@ -216,6 +226,7 @@ type DeliveryServiceClient interface {
 	RedeliverIgnoredReceipt(context.Context, *v1.RedeliverIgnoredReceiptRequest) (*v1.RedeliverIgnoredReceiptResponse, error)
 	// Deprecated: do not use.
 	GetGiteaWebhookDelivery(context.Context, *v1.GetGiteaWebhookDeliveryRequest) (*v1.GetGiteaWebhookDeliveryResponse, error)
+	ListIssuePRLinks(context.Context, *v1.ListIssuePRLinksRequest) (*v1.ListIssuePRLinksResponse, error)
 }
 
 // NewDeliveryServiceClient constructs a client for the forgeagent.v1.DeliveryService service.
@@ -233,6 +244,7 @@ type DeliveryServiceHandler interface {
 	RedeliverIgnoredReceipt(context.Context, *v1.RedeliverIgnoredReceiptRequest) (*v1.RedeliverIgnoredReceiptResponse, error)
 	// Deprecated: do not use.
 	GetGiteaWebhookDelivery(context.Context, *v1.GetGiteaWebhookDeliveryRequest) (*v1.GetGiteaWebhookDeliveryResponse, error)
+	ListIssuePRLinks(context.Context, *v1.ListIssuePRLinksRequest) (*v1.ListIssuePRLinksResponse, error)
 }
 
 // RegisterDeliveryServiceHandler registers svc as the forgeagent.v1.DeliveryService implementation
@@ -246,6 +258,7 @@ func RegisterDeliveryServiceHandler(server *connect.Server, svc DeliveryServiceH
 		connect.Method{Spec: deliveryServiceListIgnoredReceiptsSpec(), Handler: adapter.listIgnoredReceipts},
 		connect.Method{Spec: deliveryServiceRedeliverIgnoredReceiptSpec(), Handler: adapter.redeliverIgnoredReceipt},
 		connect.Method{Spec: deliveryServiceGetGiteaWebhookDeliverySpec(), Handler: adapter.getGiteaWebhookDelivery},
+		connect.Method{Spec: deliveryServiceListIssuePRLinksSpec(), Handler: adapter.listIssuePRLinks},
 	)
 }
 
@@ -274,6 +287,10 @@ func (UnimplementedDeliveryServiceHandler) RedeliverIgnoredReceipt(context.Conte
 
 func (UnimplementedDeliveryServiceHandler) GetGiteaWebhookDelivery(context.Context, *v1.GetGiteaWebhookDeliveryRequest) (*v1.GetGiteaWebhookDeliveryResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.DeliveryService.GetGiteaWebhookDelivery is not implemented")
+}
+
+func (UnimplementedDeliveryServiceHandler) ListIssuePRLinks(context.Context, *v1.ListIssuePRLinksRequest) (*v1.ListIssuePRLinksResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.DeliveryService.ListIssuePRLinks is not implemented")
 }
 
 type deliveryServiceClient struct {
@@ -323,6 +340,14 @@ func (c *deliveryServiceClient) RedeliverIgnoredReceipt(ctx context.Context, req
 func (c *deliveryServiceClient) GetGiteaWebhookDelivery(ctx context.Context, req *v1.GetGiteaWebhookDeliveryRequest) (*v1.GetGiteaWebhookDeliveryResponse, error) {
 	var res v1.GetGiteaWebhookDeliveryResponse
 	if err := c.client.CallUnary(ctx, deliveryServiceGetGiteaWebhookDeliverySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *deliveryServiceClient) ListIssuePRLinks(ctx context.Context, req *v1.ListIssuePRLinksRequest) (*v1.ListIssuePRLinksResponse, error) {
+	var res v1.ListIssuePRLinksResponse
+	if err := c.client.CallUnary(ctx, deliveryServiceListIssuePRLinksSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -396,6 +421,18 @@ func (h deliveryServiceHandler) getGiteaWebhookDelivery(ctx context.Context, _ c
 		return err
 	}
 	res, err := h.svc.GetGiteaWebhookDelivery(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h deliveryServiceHandler) listIssuePRLinks(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListIssuePRLinksRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListIssuePRLinks(ctx, &req)
 	if err != nil {
 		return err
 	}

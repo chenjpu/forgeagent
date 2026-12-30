@@ -315,3 +315,85 @@ func TestDeliveryHistoryUnavailableWithoutDB(t *testing.T) {
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/ReplayDelivery", ownerAuth, map[string]any{"project": "demo", "delivery": "del-1"})
 	expectConnectCode(t, resp, body, "unimplemented")
 }
+
+
+func TestDeliveryHistoryProjectionRecordsImplementationAndIssuePRLinks(t *testing.T) {
+	dsn := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "links.db")) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
+	dbStore, err := database.Open(context.Background(), database.Config{Driver: "sqlite", DSN: dsn})
+	if err != nil {
+		t.Fatalf("database.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = dbStore.Close() })
+	kv := newMemBackend()
+	kv.hasDoc = true
+	kv.doc = settings.Document{Revision: 1, Projects: []settings.Project{{
+		ID: "demo", Name: "Demo", GiteaURL: "https://git.example", Repo: "o/r",
+		BotUsername: "bot", Token: "t", WebhookSecret: "s",
+	}}}
+	backend, err := NewDBBackend(kv, dbStore, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.MigrateFromKV(); err != nil {
+		t.Fatalf("MigrateFromKV: %v", err)
+	}
+	srv, err := NewServer(&Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}, backend, &fakePublisher{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	ownerToken := loginTestUser(t, ts.URL, "admin", "test-password")
+	ownerAuth := "Bearer " + ownerToken
+
+	_ = kv.AddEvent(state.HookEvent{
+		Time: "2026-12-30T01:09:40Z", Project: "demo", Delivery: "assign-102", Event: "issues", Status: "accepted",
+		Actor: "chenjpu", Kind: "assign", Action: "assigned", Domain: "issue", Number: 102,
+		URL: "https://git.example/o/r/issues/102",
+	})
+	kv.replies = append(kv.replies, state.ReplyRecord{
+		Time: "2026-12-30T01:10:00Z", WorkerID: "0001", Project: "demo", Domain: "issue",
+		Number: 102, Delivery: "assign-102", SessionID: "s1", CommentID: 200, Bytes: 10,
+	})
+	kv.processed["demo:assign-102"] = state.ProcessedDelivery{
+		Delivery: "demo:assign-102", WorkerID: "0001", FinishedAt: "2026-12-30T01:10:00Z",
+		ImplementationStatus: "pr_created", ClaimCommentID: 199,
+		ImplementationBranch: "feat/102-issue-pr-links", ImplementationOwner: "chenjpu",
+		PRNumber: 250, PRURL: "https://git.example/o/r/pulls/250",
+		DesignRound: 3, DesignCommentID: 4007, LinkedIssues: []int{102},
+	}
+	if err := srv.SyncDeliveryHistory(context.Background()); err != nil {
+		t.Fatalf("SyncDeliveryHistory: %v", err)
+	}
+	resp, body := rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/GetDelivery", ownerAuth, map[string]any{"project": "demo", "delivery": "assign-102"})
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"implementationStatus":"pr_created"`) ||
+		!strings.Contains(string(body), `"claimCommentId":"199"`) ||
+		!strings.Contains(string(body), `"prNumber":250`) ||
+		!strings.Contains(string(body), `"prUrl":"https://git.example/o/r/pulls/250"`) ||
+		!strings.Contains(string(body), `"implementationBranch":"feat/102-issue-pr-links"`) ||
+		!strings.Contains(string(body), `"designRound":3`) || !strings.Contains(string(body), `"designCommentId":"4007"`) {
+		t.Fatalf("get delivery with implementation = %d %s", resp.StatusCode, body)
+	}
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/ListIssuePRLinks", ownerAuth, map[string]any{"project": "demo", "issueNumber": 102})
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"prNumber":250`) ||
+		!strings.Contains(string(body), `"relation":"closes"`) || !strings.Contains(string(body), `"source":"implementation"`) ||
+		!strings.Contains(string(body), `"prState":"open"`) {
+		t.Fatalf("list issue pr links = %d %s", resp.StatusCode, body)
+	}
+	_ = kv.AddEvent(state.HookEvent{
+		Time: "2026-12-30T02:00:00Z", Project: "demo", Delivery: "pr-250-closed", Event: "pull_request", Status: "accepted",
+		Actor: "chenjpu", Kind: "pull_request", Action: "closed", Domain: "pr", Number: 250,
+		URL: "https://git.example/o/r/pulls/250",
+	})
+	kv.processed["demo:pr-250-closed"] = state.ProcessedDelivery{
+		Delivery: "demo:pr-250-closed", WorkerID: "0001", FinishedAt: "2026-12-30T02:00:01Z",
+		LinkedIssues: []int{102},
+	}
+	if err := srv.SyncDeliveryHistory(context.Background()); err != nil {
+		t.Fatalf("SyncDeliveryHistory after PR closed: %v", err)
+	}
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/ListIssuePRLinks", ownerAuth, map[string]any{"prNumber": 250})
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"prState":"closed"`) {
+		t.Fatalf("issue pr link after PR closed = %d %s", resp.StatusCode, body)
+	}
+}

@@ -37,7 +37,19 @@ func protoDeliveryAttempt(a DeliveryAttemptRecord) *v1.DeliveryAttempt {
 		StartedAt: formatHistoryTime(a.StartedAt), FinishedAt: formatHistoryTime(a.FinishedAt),
 		DurationMs: a.DurationMS, Reason: a.Reason, ErrorCode: a.ErrorCode, ErrorSummary: a.ErrorSummary,
 		ReplyCommentId: a.ReplyCommentID, ReplyAction: a.ReplyAction, UsageDelivery: a.UsageDelivery,
+		ImplementationStatus: a.ImplementationStatus, ClaimCommentId: a.ClaimCommentID,
+		ImplementationBranch: a.ImplementationBranch, ImplementationOwner: a.ImplementationOwner,
+		PrNumber: int32(a.PRNumber), PrUrl: a.PRURL, DesignRound: int32(a.DesignRound),
+		DesignCommentId: a.DesignCommentID, LinkedIssues: int32Slice(parseLinkedIssues(a.LinkedIssues)),
 	}
+}
+
+func int32Slice(in []int) []int32 {
+	out := make([]int32, 0, len(in))
+	for _, n := range in {
+		out = append(out, int32(n))
+	}
+	return out
 }
 
 func protoIgnoredReceipt(rec IgnoredReceiptRecord) *v1.IgnoredReceipt {
@@ -241,6 +253,35 @@ func (h *connectService) GetGiteaWebhookDelivery(ctx context.Context, req *v1.Ge
 		return nil, err
 	}
 	return nil, connectErr(connect.CodeUnimplemented, "Gitea webhook delivery debug is not supported")
+}
+
+
+// ListIssuePRLinks returns indexed Issue↔PR relations (from implementation
+// results or PR body Closes/Refs references).
+func (h *connectService) ListIssuePRLinks(ctx context.Context, req *v1.ListIssuePRLinksRequest) (*v1.ListIssuePRLinksResponse, error) {
+	if _, err := requireRole(ctx, auth.RoleViewer); err != nil {
+		return nil, err
+	}
+	links, ok := h.s.backend.(IssuePRLinkBackend)
+	if !ok {
+		return &v1.ListIssuePRLinksResponse{Available: false}, nil
+	}
+	if err := h.s.SyncDeliveryHistory(ctx); err != nil {
+		h.s.logf("control: sync issue-pr links before list failed: %v", err)
+	}
+	rows, err := links.ListIssuePRLinks(strings.TrimSpace(req.GetProject()), int(req.GetIssueNumber()), int(req.GetPrNumber()), clampLimit(req.GetLimit(), 100, 500))
+	if err != nil {
+		h.s.logf("control: list issue-pr links failed: %v", err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to list issue-pr links")
+	}
+	resp := &v1.ListIssuePRLinksResponse{Available: true}
+	for _, rec := range rows {
+		resp.Links = append(resp.Links, &v1.IssuePRLink{
+			Project: rec.ProjectID, IssueNumber: int32(rec.IssueNumber), PrNumber: int32(rec.PRNumber),
+			PrUrl: rec.PRURL, Relation: rec.Relation, PrState: rec.PRState, Source: rec.Source, Delivery: rec.Delivery,
+		})
+	}
+	return resp, nil
 }
 
 // ListIgnoredReceipts returns replayable relay-ignored webhooks (currently

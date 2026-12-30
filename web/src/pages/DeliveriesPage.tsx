@@ -14,6 +14,7 @@ import { matchesQuery, uniqueSorted } from "../lib/filter";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import { formatDateTime } from "../lib/time";
 import { DeliveryHistoryTab } from "./DeliveryHistoryTab";
+import { IssuePRLinksTab } from "./IssuePRLinksTab";
 import { IgnoredReceiptsPanel } from "./IgnoredReceiptsPanel";
 import type { HookEvent } from "../gen/forgeagent/v1/delivery_pb";
 
@@ -392,6 +393,11 @@ export function DeliveriesPage() {
               key: "history",
               label: t("deliveries.historyTab"),
               children: <DeliveryHistoryTab />,
+            },
+            {
+              key: "issue-pr",
+              label: t("deliveries.issuePRTab"),
+              children: <IssuePRLinksTab />,
             },
             {
               key: "receipts",

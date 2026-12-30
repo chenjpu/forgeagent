@@ -201,6 +201,13 @@ type DeliveryRecord struct {
 	LatestReason           string
 	LatestWorkerID         string
 	LatestSessionID        string
+	LatestImplementationStatus string
+	LatestClaimCommentID   int64
+	LatestImplementationBranch string
+	LatestImplementationOwner  string
+	LatestPRNumber         int
+	LatestPRURL            string
+	LatestLinkedIssues     string
 	CurrentReplyCommentID  int64
 	OriginalReplyCommentID int64
 	ReplayInProgress       bool
@@ -237,6 +244,34 @@ type DeliveryAttempt struct {
 	ReplyCommentID  int64
 	ReplyAction     string
 	UsageDelivery   string
+	ImplementationStatus string
+	ClaimCommentID       int64
+	ImplementationBranch string
+	ImplementationOwner  string
+	PRNumber             int
+	PRURL                string
+	DesignRound          int
+	DesignCommentID      int64
+	LinkedIssues         string
+}
+
+// IssuePRLink indexes the relationship between an Issue and a Pull Request
+// derived from implementation results or PR body Closes/Refs references.
+type IssuePRLink struct {
+	ant.Base
+	ProjectID   string
+	IssueNumber int
+	PRNumber    int
+	PRURL       string
+	Relation    string
+	PRState     string
+	Source      string
+	Delivery    string
+}
+
+func (IssuePRLink) Configure(b *ant.ModelBuilder[IssuePRLink]) {
+	b.Index(&IssuePRLinks.ProjectID).And(&IssuePRLinks.IssueNumber).And(&IssuePRLinks.PRNumber).Unique()
+	b.Index(&IssuePRLinks.ProjectID).And(&IssuePRLinks.PRNumber)
 }
 
 func (DeliveryAttempt) Configure(b *ant.ModelBuilder[DeliveryAttempt]) {
@@ -299,6 +334,7 @@ type AppDB struct {
 	DeliveryRecords          ant.Table[DeliveryRecord]
 	DeliveryAttempts         ant.Table[DeliveryAttempt]
 	IgnoredReceipts          ant.Table[IgnoredReceipt]
+	IssuePRLinks             ant.Table[IssuePRLink]
 }
 
 var (
@@ -318,4 +354,5 @@ var (
 	DeliveryRecords          = ant.Fields[DeliveryRecord]()
 	DeliveryAttempts         = ant.Fields[DeliveryAttempt]()
 	IgnoredReceipts          = ant.Fields[IgnoredReceipt]()
+	IssuePRLinks             = ant.Fields[IssuePRLink]()
 )

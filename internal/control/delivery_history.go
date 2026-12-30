@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -33,6 +34,13 @@ type DeliveryHistoryRecord struct {
 	LatestReason           string
 	LatestWorkerID         string
 	LatestSessionID        string
+	LatestImplementationStatus string
+	LatestClaimCommentID   int64
+	LatestImplementationBranch string
+	LatestImplementationOwner  string
+	LatestPRNumber         int
+	LatestPRURL            string
+	LatestLinkedIssues     string
 	CurrentReplyCommentID  int64
 	OriginalReplyCommentID int64
 	ReplayInProgress       bool
@@ -63,6 +71,15 @@ type DeliveryAttemptRecord struct {
 	ReplyCommentID  int64
 	ReplyAction     string
 	UsageDelivery   string
+	ImplementationStatus string
+	ClaimCommentID       int64
+	ImplementationBranch string
+	ImplementationOwner  string
+	PRNumber             int
+	PRURL                string
+	DesignRound          int
+	DesignCommentID      int64
+	LinkedIssues         string
 }
 
 // DeliveryHistoryQuery narrows persisted history listing.
@@ -88,6 +105,9 @@ func deliveryHistoryRecordFromDB(r database.DeliveryRecord) DeliveryHistoryRecor
 		Kind: r.Kind, Action: r.Action, Actor: r.Actor, URL: r.URL, TriggerCommentID: r.TriggerCommentID,
 		ReceivedAt: r.ReceivedAt, ReplayCount: r.ReplayCount, LatestAttemptNo: r.LatestAttemptNo,
 		LatestStatus: r.LatestStatus, LatestReason: r.LatestReason, LatestWorkerID: r.LatestWorkerID, LatestSessionID: r.LatestSessionID,
+		LatestImplementationStatus: r.LatestImplementationStatus, LatestClaimCommentID: r.LatestClaimCommentID,
+		LatestImplementationBranch: r.LatestImplementationBranch, LatestImplementationOwner: r.LatestImplementationOwner,
+		LatestPRNumber: r.LatestPRNumber, LatestPRURL: r.LatestPRURL, LatestLinkedIssues: r.LatestLinkedIssues,
 		CurrentReplyCommentID: r.CurrentReplyCommentID, OriginalReplyCommentID: r.OriginalReplyCommentID,
 		ReplayInProgress: r.ReplayInProgress, LastProcessedAt: r.LastProcessedAt, LastReplayedAt: r.LastReplayedAt,
 	}
@@ -99,6 +119,9 @@ func deliveryRecordToDB(r DeliveryHistoryRecord) database.DeliveryRecord {
 		Kind: r.Kind, Action: r.Action, Actor: r.Actor, URL: r.URL, TriggerCommentID: r.TriggerCommentID,
 		ReceivedAt: r.ReceivedAt, ReplayCount: r.ReplayCount, LatestAttemptNo: r.LatestAttemptNo,
 		LatestStatus: r.LatestStatus, LatestReason: r.LatestReason, LatestWorkerID: r.LatestWorkerID, LatestSessionID: r.LatestSessionID,
+		LatestImplementationStatus: r.LatestImplementationStatus, LatestClaimCommentID: r.LatestClaimCommentID,
+		LatestImplementationBranch: r.LatestImplementationBranch, LatestImplementationOwner: r.LatestImplementationOwner,
+		LatestPRNumber: r.LatestPRNumber, LatestPRURL: r.LatestPRURL, LatestLinkedIssues: r.LatestLinkedIssues,
 		CurrentReplyCommentID: r.CurrentReplyCommentID, OriginalReplyCommentID: r.OriginalReplyCommentID,
 		ReplayInProgress: r.ReplayInProgress, LastProcessedAt: r.LastProcessedAt, LastReplayedAt: r.LastReplayedAt,
 	}
@@ -112,6 +135,10 @@ func deliveryAttemptToDB(a DeliveryAttemptRecord) database.DeliveryAttempt {
 		SessionID: a.SessionID, Status: a.Status, StartedAt: a.StartedAt, FinishedAt: a.FinishedAt,
 		DurationMS: a.DurationMS, Reason: a.Reason, ErrorCode: a.ErrorCode, ErrorSummary: a.ErrorSummary,
 		ReplyCommentID: a.ReplyCommentID, ReplyAction: a.ReplyAction, UsageDelivery: a.UsageDelivery,
+		ImplementationStatus: a.ImplementationStatus, ClaimCommentID: a.ClaimCommentID,
+		ImplementationBranch: a.ImplementationBranch, ImplementationOwner: a.ImplementationOwner,
+		PRNumber: a.PRNumber, PRURL: a.PRURL, DesignRound: a.DesignRound, DesignCommentID: a.DesignCommentID,
+		LinkedIssues: a.LinkedIssues,
 	}
 }
 
@@ -123,6 +150,10 @@ func deliveryAttemptFromDB(a database.DeliveryAttempt) DeliveryAttemptRecord {
 		SessionID: a.SessionID, Status: a.Status, StartedAt: a.StartedAt, FinishedAt: a.FinishedAt,
 		DurationMS: a.DurationMS, Reason: a.Reason, ErrorCode: a.ErrorCode, ErrorSummary: a.ErrorSummary,
 		ReplyCommentID: a.ReplyCommentID, ReplyAction: a.ReplyAction, UsageDelivery: a.UsageDelivery,
+		ImplementationStatus: a.ImplementationStatus, ClaimCommentID: a.ClaimCommentID,
+		ImplementationBranch: a.ImplementationBranch, ImplementationOwner: a.ImplementationOwner,
+		PRNumber: a.PRNumber, PRURL: a.PRURL, DesignRound: a.DesignRound, DesignCommentID: a.DesignCommentID,
+		LinkedIssues: a.LinkedIssues,
 	}
 }
 
@@ -346,6 +377,7 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 		sessionID := ""
 		replyCommentID := int64(0)
 		replyAction := "none"
+		processed := state.ProcessedDelivery{}
 		if rec, dead := dlqByDelivery[delivery]; dead {
 			attemptStatus = "dlq"
 			errorCode = strings.TrimSpace(rec.Reason)
@@ -357,7 +389,6 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 				finishedAt = startedAt
 			}
 		} else {
-			var processed state.ProcessedDelivery
 			hasProcessedRec := false
 			if hasProcessed {
 				if rec, found, err := processedLookup.GetProcessedDelivery(project + ":" + delivery); err == nil && found {
@@ -435,6 +466,10 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 			Status: attemptStatus, StartedAt: startedAt, FinishedAt: finishedAt, DurationMS: durationMS,
 			Reason: reason, ErrorCode: errorCode, ErrorSummary: "", ReplyCommentID: replyCommentID,
 			ReplyAction: replyAction, UsageDelivery: delivery,
+			ImplementationStatus: strings.TrimSpace(processed.ImplementationStatus), ClaimCommentID: processed.ClaimCommentID,
+			ImplementationBranch: strings.TrimSpace(processed.ImplementationBranch), ImplementationOwner: strings.TrimSpace(processed.ImplementationOwner),
+			PRNumber: processed.PRNumber, PRURL: strings.TrimSpace(processed.PRURL), DesignRound: processed.DesignRound,
+			DesignCommentID: processed.DesignCommentID, LinkedIssues: marshalLinkedIssues(processed.LinkedIssues),
 		}
 		if trigger != "initial" {
 			attemptRecord.RequestedAt = startedAt
@@ -443,6 +478,7 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 			s.logf("control: sync delivery history project=%s delivery=%s failed: %v", project, delivery, err)
 			continue
 		}
+		s.syncIssuePRLinks(history, rootRecord, attemptRecord)
 		if trigger == "initial" && replyCommentID > 0 {
 			rootReplyCache[project+":"+rootDelivery] = replyCommentID
 		} else if replyCommentID > 0 {
@@ -457,6 +493,93 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func marshalLinkedIssues(issues []int) string {
+	if len(issues) == 0 {
+		return ""
+	}
+	raw, err := json.Marshal(issues)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+func parseLinkedIssues(raw string) []int {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	var out []int
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil
+	}
+	return out
+}
+
+func (s *Server) syncIssuePRLinks(history DeliveryHistoryBackend, root DeliveryHistoryRecord, attempt DeliveryAttemptRecord) {
+	links, ok := s.backend.(IssuePRLinkBackend)
+	if !ok {
+		return
+	}
+	prState := "open"
+	if strings.EqualFold(root.Action, "closed") {
+		prState = "closed"
+	}
+	// PR-side event: update recorded PR state and index linked issues parsed
+	// from the PR body by the worker.
+	if root.Domain == event.DomainPR && root.Number > 0 {
+		if strings.EqualFold(root.Action, "closed") || strings.EqualFold(root.Action, "reopened") {
+			state := prState
+			if strings.EqualFold(root.Action, "reopened") {
+				state = "open"
+			}
+			if err := links.UpdateIssuePRState(root.Project, root.Number, state); err != nil {
+				s.logf("control: update issue-pr state project=%s pr=%d failed: %v", root.Project, root.Number, err)
+			}
+		}
+		prURL := strings.TrimSpace(root.URL)
+		if idx := strings.Index(prURL, "#"); idx >= 0 {
+			prURL = prURL[:idx]
+		}
+		parsed := parseLinkedIssues(attempt.LinkedIssues)
+		// Fallback: implementation/reply text may not contain the list for old
+		// markers; keep existing rows untouched.
+		for _, issueNumber := range parsed {
+			if issueNumber <= 0 {
+				continue
+			}
+			rec := IssuePRLinkRecord{
+				ProjectID: root.Project, IssueNumber: issueNumber, PRNumber: root.Number,
+				PRURL: prURL, Relation: "refs", PRState: prState, Source: "pr_body",
+				Delivery: attempt.AttemptDelivery,
+			}
+			if err := links.UpsertIssuePRLink(rec); err != nil {
+				s.logf("control: upsert issue-pr link project=%s issue=%d pr=%d failed: %v", root.Project, issueNumber, root.Number, err)
+			}
+		}
+		return
+	}
+	// Issue-side implementation event: link the triggering Issue to the PR it
+	// created/updated.
+	if root.Domain == event.DomainIssue && attempt.PRNumber > 0 && root.Number > 0 {
+		prURL := strings.TrimSpace(attempt.PRURL)
+		if prURL == "" {
+			prURL = strings.TrimSpace(root.URL)
+			if idx := strings.Index(prURL, "#"); idx >= 0 {
+				prURL = prURL[:idx]
+			}
+		}
+		rec := IssuePRLinkRecord{
+			ProjectID: root.Project, IssueNumber: root.Number, PRNumber: attempt.PRNumber,
+			PRURL: prURL, Relation: "closes", PRState: "open", Source: "implementation",
+			Delivery: attempt.AttemptDelivery,
+		}
+		if err := links.UpsertIssuePRLink(rec); err != nil {
+			s.logf("control: upsert issue-pr link project=%s issue=%d pr=%d failed: %v", root.Project, root.Number, attempt.PRNumber, err)
+		}
+	}
 }
 
 func requestedByFromContext(ctx context.Context) string {

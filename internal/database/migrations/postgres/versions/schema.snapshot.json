@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dialect": "postgres",
-  "latest": "0010_delivery_skip_reason",
+  "latest": "0011_issue_pr_links",
   "tables": [
     {
       "name": "agent_configs",
@@ -260,6 +260,42 @@
         {
           "name": "usage_delivery",
           "type": "text"
+        },
+        {
+          "name": "implementation_status",
+          "type": "text"
+        },
+        {
+          "name": "claim_comment_id",
+          "type": "bigint"
+        },
+        {
+          "name": "implementation_branch",
+          "type": "text"
+        },
+        {
+          "name": "implementation_owner",
+          "type": "text"
+        },
+        {
+          "name": "pr_number",
+          "type": "bigint"
+        },
+        {
+          "name": "prurl",
+          "type": "text"
+        },
+        {
+          "name": "design_round",
+          "type": "bigint"
+        },
+        {
+          "name": "design_comment_id",
+          "type": "bigint"
+        },
+        {
+          "name": "linked_issues",
+          "type": "text"
         }
       ],
       "primaryKey": {
@@ -380,6 +416,34 @@
         },
         {
           "name": "latest_session_id",
+          "type": "text"
+        },
+        {
+          "name": "latest_implementation_status",
+          "type": "text"
+        },
+        {
+          "name": "latest_claim_comment_id",
+          "type": "bigint"
+        },
+        {
+          "name": "latest_implementation_branch",
+          "type": "text"
+        },
+        {
+          "name": "latest_implementation_owner",
+          "type": "text"
+        },
+        {
+          "name": "latest_pr_number",
+          "type": "bigint"
+        },
+        {
+          "name": "latest_prurl",
+          "type": "text"
+        },
+        {
+          "name": "latest_linked_issues",
           "type": "text"
         },
         {
@@ -522,6 +586,90 @@
             }
           ],
           "unique": true
+        }
+      ]
+    },
+    {
+      "name": "issue_pr_links",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "identity": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "project_id",
+          "type": "text"
+        },
+        {
+          "name": "issue_number",
+          "type": "bigint"
+        },
+        {
+          "name": "pr_number",
+          "type": "bigint"
+        },
+        {
+          "name": "prurl",
+          "type": "text"
+        },
+        {
+          "name": "relation",
+          "type": "text"
+        },
+        {
+          "name": "pr_state",
+          "type": "text"
+        },
+        {
+          "name": "source",
+          "type": "text"
+        },
+        {
+          "name": "delivery",
+          "type": "text"
+        }
+      ],
+      "primaryKey": {
+        "name": "issue_pr_links_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "indexes": [
+        {
+          "name": "issue_pr_links_project_id_issue_number_pr_number_idx",
+          "parts": [
+            {
+              "column": "project_id"
+            },
+            {
+              "column": "issue_number"
+            },
+            {
+              "column": "pr_number"
+            }
+          ],
+          "unique": true
+        },
+        {
+          "name": "issue_pr_links_project_id_pr_number_idx",
+          "parts": [
+            {
+              "column": "project_id"
+            },
+            {
+              "column": "pr_number"
+            }
+          ]
         }
       ]
     },

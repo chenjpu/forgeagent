@@ -117,3 +117,36 @@ func TestDeliveryHistoryAppendOnlyAttemptsAndReplayCount(t *testing.T) {
 		t.Fatalf("FindDeliveryReplyComment = %d %v %v", commentID, ok, err)
 	}
 }
+
+
+func TestIssuePRLinksUpsertStateAndList(t *testing.T) {
+	st := openTestSQLite(t)
+	rec := IssuePRLink{
+		ProjectID: "demo", IssueNumber: 102, PRNumber: 120,
+		PRURL: "https://git.example/o/r/pulls/120", Relation: "refs",
+		PRState: "open", Source: "pr_body", Delivery: "del-1",
+	}
+	if err := st.UpsertIssuePRLink(rec); err != nil {
+		t.Fatalf("upsert link: %v", err)
+	}
+	rec.Relation = "closes"
+	rec.Source = "implementation"
+	rec.Delivery = "del-2"
+	if err := st.UpsertIssuePRLink(rec); err != nil {
+		t.Fatalf("upsert link again: %v", err)
+	}
+	links, err := st.ListIssuePRLinks("demo", 102, 0, 10)
+	if err != nil || len(links) != 1 {
+		t.Fatalf("ListIssuePRLinks = %+v err=%v", links, err)
+	}
+	if links[0].Relation != "closes" || links[0].Source != "implementation" || links[0].Delivery != "del-2" || links[0].PRState != "open" {
+		t.Fatalf("link after upsert = %+v", links[0])
+	}
+	if err := st.UpdateIssuePRState("demo", 120, "closed"); err != nil {
+		t.Fatalf("UpdateIssuePRState: %v", err)
+	}
+	links, err = st.ListIssuePRLinks("demo", 0, 120, 10)
+	if err != nil || len(links) != 1 || links[0].PRState != "closed" {
+		t.Fatalf("link after state update = %+v err=%v", links, err)
+	}
+}

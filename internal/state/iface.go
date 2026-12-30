@@ -222,6 +222,10 @@ func (a FileAdapter) MarkProcessedByReason(delivery, workerID, reason string) er
 	return a.F.MarkProcessedByReason(delivery, workerID, reason)
 }
 
+func (a FileAdapter) MarkProcessedResult(rec ProcessedDelivery) error {
+	return a.F.MarkProcessedResult(rec)
+}
+
 func (a FileAdapter) GetProcessedDelivery(delivery string) (ProcessedDelivery, bool, error) {
 	rec, ok := a.F.GetProcessedDelivery(delivery)
 	return rec, ok, nil

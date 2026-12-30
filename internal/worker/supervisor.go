@@ -1155,6 +1155,50 @@ func (s *Supervisor) finishWithReason(b event.Event, recID, reason string) error
 	if markErr := s.markProcessed(recID, reason); markErr != nil {
 		return fmt.Errorf("mark processed: %w", markErr)
 	}
+	return s.finishAfterMark(b)
+}
+
+// finishWithState records the full processed marker including implementation
+// and PR linkage snapshot when available, then clears pending/inflight/DLQ.
+func (s *Supervisor) finishWithState(b event.Event, recID, reason string, rec *state.ResourceState, res *resourceData) error {
+	recorder, ok := s.store.(interface {
+		MarkProcessedResult(rec state.ProcessedDelivery) error
+	})
+	if !ok || rec == nil {
+		return s.finishWithReason(b, recID, reason)
+	}
+	marker := state.ProcessedDelivery{
+		Delivery: recID, WorkerID: strings.TrimSpace(s.cfg.WorkerID), Reason: reason,
+		ImplementationStatus: strings.TrimSpace(rec.ImplementationState),
+		ClaimCommentID:       rec.ImplementationClaimID,
+		ImplementationBranch: strings.TrimSpace(rec.ImplementationBranch),
+		ImplementationOwner:  strings.TrimSpace(rec.ImplementationOwner),
+		PRNumber:             rec.ImplementationPRNumber,
+		PRURL:                strings.TrimSpace(rec.ImplementationPRURL),
+	}
+	if b.Domain == event.DomainIssue {
+		marker.DesignRound = rec.ApprovedRound
+		if marker.DesignRound <= 0 {
+			marker.DesignRound = rec.DesignRound
+		}
+		marker.DesignCommentID = rec.ApprovedDesignCommentID
+		if marker.DesignCommentID <= 0 {
+			marker.DesignCommentID = rec.DesignCommentID
+		}
+	}
+	if res != nil && res.pr != nil {
+		marker.LinkedIssues = linkedIssueNumbers(res.pr.Body)
+	}
+	if len(marker.LinkedIssues) == 0 && b.Domain == event.DomainIssue && marker.PRNumber > 0 && b.Number > 0 {
+		marker.LinkedIssues = []int{b.Number}
+	}
+	if err := recorder.MarkProcessedResult(marker); err != nil {
+		return fmt.Errorf("mark processed result: %w", err)
+	}
+	return s.finishAfterMark(b)
+}
+
+func (s *Supervisor) finishAfterMark(b event.Event) error {
 	if err := s.store.ClearPendingUpTo(b.Key(), b.Delivery); err != nil {
 		return fmt.Errorf("clear pending event: %w", err)
 	}
@@ -1412,7 +1456,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 					wf = impl
 				} else {
 					s.logf("worker: design approved; no automatic implementation start key=%s delivery=%s approved_label=%s", b.Key(), b.Delivery, project.Workflow.Design.ApprovedLabel)
-					return s.finish(b, recID)
+					return s.finishWithState(b, recID, "", &rec, res)
 				}
 			} else {
 				nowStr := s.now().UTC().Format(time.RFC3339)
@@ -1866,7 +1910,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	if err := s.store.PutResource(b.Key(), rec); err != nil {
 		return fmt.Errorf("persist resource state: %w", err)
 	}
-	if err := s.finish(b, recID); err != nil {
+	if err := s.finishWithState(b, recID, "", &rec, res); err != nil {
 		return err
 	}
 	s.logf("worker: processed key=%s session=%s delivery=%s deliveries=%d last_comment_id=%d",

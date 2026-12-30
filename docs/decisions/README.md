@@ -92,3 +92,4 @@ tests: [path/to/test]
 | [44](044-remove-gitea-delivery-debug-entry.md) | 移除 Gitea 投递原文调试入口，只保留原始消息链接 | active | frontend |
 | [45](045-delivery-skip-reason.md) | 投递历史跳过原因：worker 在 processed marker 记录确定性原因并在历史展示 | active | storage |
 | [46](046-ai-auto-claim-and-issue-implementation.md) | 设计批准后由 AI 自动认领并实现：项目配置 workflow.implementation + 固定守卫 | active | architecture |
+| [47](047-issue-pr-links-and-history-implementation.md) | 投递历史记录实现/PR 关联元数据，并建立 Issue↔PR 关系索引 | active | storage |

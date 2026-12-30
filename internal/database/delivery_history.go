@@ -153,6 +153,15 @@ func (s *Store) UpsertDeliveryAttempt(record DeliveryRecord, attempt DeliveryAtt
 				ant.Set(&DeliveryAttempts.ReplyCommentID, updated.ReplyCommentID),
 				ant.Set(&DeliveryAttempts.ReplyAction, updated.ReplyAction),
 				ant.Set(&DeliveryAttempts.UsageDelivery, updated.UsageDelivery),
+				ant.Set(&DeliveryAttempts.ImplementationStatus, updated.ImplementationStatus),
+				ant.Set(&DeliveryAttempts.ClaimCommentID, updated.ClaimCommentID),
+				ant.Set(&DeliveryAttempts.ImplementationBranch, updated.ImplementationBranch),
+				ant.Set(&DeliveryAttempts.ImplementationOwner, updated.ImplementationOwner),
+				ant.Set(&DeliveryAttempts.PRNumber, updated.PRNumber),
+				ant.Set(&DeliveryAttempts.PRURL, updated.PRURL),
+				ant.Set(&DeliveryAttempts.DesignRound, updated.DesignRound),
+				ant.Set(&DeliveryAttempts.DesignCommentID, updated.DesignCommentID),
+				ant.Set(&DeliveryAttempts.LinkedIssues, updated.LinkedIssues),
 				ant.Set(&DeliveryAttempts.UpdatedAt, now),
 			); err != nil {
 				return fmt.Errorf("update delivery attempt %s: %w", updated.AttemptDelivery, err)
@@ -313,6 +322,13 @@ func ensureDeliveryRootTx(tx *AppDB, record DeliveryRecord, now time.Time) (*Del
 	row.LatestReason = ""
 	row.LatestWorkerID = ""
 	row.LatestSessionID = ""
+	row.LatestImplementationStatus = ""
+	row.LatestClaimCommentID = 0
+	row.LatestImplementationBranch = ""
+	row.LatestImplementationOwner = ""
+	row.LatestPRNumber = 0
+	row.LatestPRURL = ""
+	row.LatestLinkedIssues = ""
 	row.CurrentReplyCommentID = 0
 	row.OriginalReplyCommentID = 0
 	row.ReplayInProgress = false
@@ -355,6 +371,13 @@ func refreshDeliveryRootTx(tx *AppDB, root *DeliveryRecord, now time.Time) error
 	latestReason := ""
 	latestWorkerID := ""
 	latestSessionID := ""
+	latestImplStatus := ""
+	var latestClaimID int64
+	latestBranch := ""
+	latestOwner := ""
+	latestPRNumber := 0
+	latestPRURL := ""
+	latestLinkedIssues := ""
 	var lastProcessedAt *time.Time
 	var lastReplayedAt *time.Time
 	var originalReplyID int64
@@ -382,6 +405,25 @@ func refreshDeliveryRootTx(tx *AppDB, root *DeliveryRecord, now time.Time) error
 			latestWorkerID = a.WorkerID
 			latestSessionID = a.SessionID
 		}
+		if strings.TrimSpace(a.ImplementationStatus) != "" {
+			latestImplStatus = a.ImplementationStatus
+		}
+		if a.ClaimCommentID > 0 {
+			latestClaimID = a.ClaimCommentID
+		}
+		if strings.TrimSpace(a.ImplementationBranch) != "" {
+			latestBranch = a.ImplementationBranch
+		}
+		if strings.TrimSpace(a.ImplementationOwner) != "" {
+			latestOwner = a.ImplementationOwner
+		}
+		if a.PRNumber > 0 {
+			latestPRNumber = a.PRNumber
+			latestPRURL = a.PRURL
+		}
+		if strings.TrimSpace(a.LinkedIssues) != "" {
+			latestLinkedIssues = a.LinkedIssues
+		}
 		if a.FinishedAt != nil {
 			t := a.FinishedAt.UTC()
 			if lastProcessedAt == nil || t.After(*lastProcessedAt) {
@@ -408,6 +450,13 @@ func refreshDeliveryRootTx(tx *AppDB, root *DeliveryRecord, now time.Time) error
 		ant.Set(&DeliveryRecords.LatestReason, latestReason),
 		ant.Set(&DeliveryRecords.LatestWorkerID, latestWorkerID),
 		ant.Set(&DeliveryRecords.LatestSessionID, latestSessionID),
+		ant.Set(&DeliveryRecords.LatestImplementationStatus, latestImplStatus),
+		ant.Set(&DeliveryRecords.LatestClaimCommentID, latestClaimID),
+		ant.Set(&DeliveryRecords.LatestImplementationBranch, latestBranch),
+		ant.Set(&DeliveryRecords.LatestImplementationOwner, latestOwner),
+		ant.Set(&DeliveryRecords.LatestPRNumber, latestPRNumber),
+		ant.Set(&DeliveryRecords.LatestPRURL, latestPRURL),
+		ant.Set(&DeliveryRecords.LatestLinkedIssues, latestLinkedIssues),
 		ant.Set(&DeliveryRecords.CurrentReplyCommentID, currentReplyID),
 		ant.Set(&DeliveryRecords.OriginalReplyCommentID, originalReplyID),
 		ant.Set(&DeliveryRecords.ReplayInProgress, replayInProgress),

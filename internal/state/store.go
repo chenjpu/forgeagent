@@ -128,6 +128,16 @@ type ProcessedDelivery struct {
 	// Reason is a small deterministic code explaining why a delivery finished
 	// without a model reply (for example not_triggered or project_paused).
 	Reason string `json:"reason,omitempty"`
+	// Implementation/PR linkage snapshot (metadata only).
+	ImplementationStatus string      `json:"implementation_status,omitempty"`
+	ClaimCommentID       int64       `json:"claim_comment_id,omitempty"`
+	ImplementationBranch string      `json:"implementation_branch,omitempty"`
+	ImplementationOwner  string      `json:"implementation_owner,omitempty"`
+	PRNumber             int         `json:"pr_number,omitempty"`
+	PRURL                string      `json:"pr_url,omitempty"`
+	DesignRound          int         `json:"design_round,omitempty"`
+	DesignCommentID      int64       `json:"design_comment_id,omitempty"`
+	LinkedIssues         []int       `json:"linked_issues,omitempty"`
 }
 
 type diskState struct {
@@ -369,6 +379,29 @@ func (s *FileStore) MarkProcessedByReason(delivery, workerID, reason string) err
 		WorkerID:   workerID,
 		Reason:     strings.TrimSpace(reason),
 	})
+	if n := len(s.state.Processed); n > maxProcessedDeliveries {
+		s.state.Processed = append([]ProcessedDelivery(nil), s.state.Processed[n-maxProcessedDeliveries:]...)
+	}
+	return s.saveLocked()
+}
+
+// MarkProcessedResult records the full processed marker snapshot.
+func (s *FileStore) MarkProcessedResult(rec ProcessedDelivery) error {
+	rec.Delivery = strings.TrimSpace(rec.Delivery)
+	if rec.Delivery == "" {
+		return errors.New("processed delivery is required")
+	}
+	if strings.TrimSpace(rec.FinishedAt) == "" {
+		rec.FinishedAt = s.now().Format(time.RFC3339Nano)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Processed {
+		if s.state.Processed[i].Delivery == rec.Delivery {
+			return nil
+		}
+	}
+	s.state.Processed = append(s.state.Processed, rec)
 	if n := len(s.state.Processed); n > maxProcessedDeliveries {
 		s.state.Processed = append([]ProcessedDelivery(nil), s.state.Processed[n-maxProcessedDeliveries:]...)
 	}

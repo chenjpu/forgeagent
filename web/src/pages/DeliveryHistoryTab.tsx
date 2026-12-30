@@ -143,6 +143,39 @@ export function DeliveryHistoryTab() {
     const path = rec.domain === "pr" ? `/pulls/${rec.number}` : `/issues/${rec.number}`;
     return `${base}${path}#issuecomment-${commentId.toString()}`;
   };
+  const issueURL = (projectId: string, issueNumber: number) => {
+    const project = projectById.get(projectId);
+    if (!project?.giteaUrl || !project.repo || !issueNumber) return "";
+    return `${project.giteaUrl.replace(/\/+$/, "")}/${project.repo}/issues/${issueNumber}`;
+  };
+  const issueCommentURL = (rec: DeliveryRecord, commentId: bigint, issueNumber?: number) => {
+    if (!commentId) return "";
+    const n = issueNumber || (rec.domain === "issue" ? rec.number : rec.linkedIssues?.[0] ?? rec.number);
+    const base = issueURL(rec.project, n);
+    return base ? `${base}#issuecomment-${commentId.toString()}` : "";
+  };
+  const prURL = (projectId: string, prNumber: number, rawURL?: string) => {
+    if (rawURL) return rawURL;
+    const project = projectById.get(projectId);
+    if (!project?.giteaUrl || !project.repo || !prNumber) return "";
+    return `${project.giteaUrl.replace(/\/+$/, "")}/${project.repo}/pulls/${prNumber}`;
+  };
+  const implStatusLabel = (status: string) => {
+    switch (status) {
+      case "claiming":
+        return t("deliveries.implClaiming");
+      case "implementing":
+        return t("deliveries.implImplementing");
+      case "pr_created":
+        return t("deliveries.implPRCreated");
+      case "done":
+        return t("deliveries.implDone");
+      case "failed":
+        return t("deliveries.implFailed");
+      default:
+        return status || t("deliveries.implNotStarted");
+    }
+  };
 
 
   const rows = history.data?.deliveries ?? [];
@@ -177,6 +210,11 @@ export function DeliveryHistoryTab() {
             rec.actor,
             rec.workerId,
             rec.status,
+            rec.implementationStatus,
+            rec.implementationBranch,
+            rec.implementationOwner,
+            rec.prNumber ? `#${rec.prNumber}` : "",
+            ...(rec.linkedIssues ?? []).map((n) => `#${n}`),
           ),
       ),
     [projectFilter, query, rows, statusFilter],
@@ -267,15 +305,32 @@ export function DeliveryHistoryTab() {
                     width: 140,
                     render: (_: unknown, rec) => {
                       const label = rec.domain && rec.number ? `${rec.domain} #${rec.number}` : "";
-                      if (rec.url && label) {
-                        return (
-                          <a href={rec.url} target="_blank" rel="noreferrer" title={rec.url}>
-                            {label}
-                            <ExportOutlined style={{ marginLeft: 4, fontSize: 11 }} />
-                          </a>
-                        );
-                      }
-                      return label || "-";
+                      const href = prURL(rec.project, rec.prNumber, rec.prUrl);
+                      return (
+                        <Space size={4} wrap>
+                          {rec.url && label ? (
+                            <a href={rec.url} target="_blank" rel="noreferrer" title={rec.url}>
+                              {label}
+                              <ExportOutlined style={{ marginLeft: 4, fontSize: 11 }} />
+                            </a>
+                          ) : (
+                            label || "-"
+                          )}
+                          {rec.prNumber > 0 ? (
+                            href ? (
+                              <a href={href} target="_blank" rel="noreferrer">
+                                <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+                                  PR #{rec.prNumber}
+                                </Tag>
+                              </a>
+                            ) : (
+                              <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+                                PR #{rec.prNumber}
+                              </Tag>
+                            )
+                          ) : null}
+                        </Space>
+                      );
                     },
                   },
                   {
@@ -458,6 +513,80 @@ export function DeliveryHistoryTab() {
                   "-"
                 )}
               </Descriptions.Item>
+              {detailRecord.implementationStatus ||
+              detailRecord.claimCommentId ||
+              detailRecord.implementationBranch ||
+              detailRecord.implementationOwner ||
+              detailRecord.prNumber ||
+              (detailRecord.linkedIssues?.length ?? 0) > 0 ? (
+                <>
+                  <Descriptions.Item label={t("deliveries.implementationStatus")}>
+                    {detailRecord.implementationStatus ? (
+                      <Tag color="blue">{implStatusLabel(detailRecord.implementationStatus)}</Tag>
+                    ) : (
+                      "-"
+                    )}
+                  </Descriptions.Item>
+                  <Descriptions.Item label={t("deliveries.implementationClaim")}>
+                    {detailRecord.claimCommentId ? (
+                      issueCommentURL(detailRecord, detailRecord.claimCommentId) ? (
+                        <a
+                          href={issueCommentURL(detailRecord, detailRecord.claimCommentId)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          #{detailRecord.claimCommentId.toString()}
+                        </a>
+                      ) : (
+                        `#${detailRecord.claimCommentId.toString()}`
+                      )
+                    ) : (
+                      "-"
+                    )}
+                  </Descriptions.Item>
+                  <Descriptions.Item label={t("deliveries.implementationOwner")}>
+                    {detailRecord.implementationOwner ? `@${detailRecord.implementationOwner}` : "-"}
+                  </Descriptions.Item>
+                  <Descriptions.Item label={t("deliveries.implementationBranch")}>
+                    {detailRecord.implementationBranch ? (
+                      <span className="mono">{detailRecord.implementationBranch}</span>
+                    ) : (
+                      "-"
+                    )}
+                  </Descriptions.Item>
+                  <Descriptions.Item label={t("deliveries.implementationPR")}>
+                    {detailRecord.prNumber > 0 ? (
+                      prURL(detailRecord.project, detailRecord.prNumber, detailRecord.prUrl) ? (
+                        <a
+                          href={prURL(detailRecord.project, detailRecord.prNumber, detailRecord.prUrl)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          #{detailRecord.prNumber}
+                        </a>
+                      ) : (
+                        `#${detailRecord.prNumber}`
+                      )
+                    ) : (
+                      "-"
+                    )}
+                  </Descriptions.Item>
+                  <Descriptions.Item label={t("deliveries.linkedIssues")}>
+                    {(detailRecord.linkedIssues?.length ?? 0) > 0
+                      ? detailRecord.linkedIssues.map((n) => {
+                          const href = issueURL(detailRecord.project, n);
+                          return href ? (
+                            <a key={n} href={href} target="_blank" rel="noreferrer" style={{ marginRight: 8 }}>
+                              #{n}
+                            </a>
+                          ) : (
+                            <span key={n} style={{ marginRight: 8 }}>#{n}</span>
+                          );
+                        })
+                      : "-"}
+                  </Descriptions.Item>
+                </>
+              ) : null}
               <Descriptions.Item label={t("deliveries.replayCount")}>
                 {detailRecord.replayCount}
               </Descriptions.Item>
@@ -516,6 +645,51 @@ export function DeliveryHistoryTab() {
                     ) : (
                       v || "-"
                     ),
+                },
+                {
+                  title: t("deliveries.implementation"),
+                  width: 220,
+                  render: (_: unknown, a) => {
+                    const parts: string[] = [];
+                    if (a.implementationStatus) parts.push(implStatusLabel(a.implementationStatus));
+                    if (a.implementationBranch) parts.push(a.implementationBranch);
+                    const claimHref = a.claimCommentId ? issueCommentURL(detailRecord, a.claimCommentId) : "";
+                    const pURL = a.prNumber > 0 ? prURL(detailRecord.project, a.prNumber, a.prUrl) : "";
+                    return (
+                      <Space size={4} wrap>
+                        {a.prNumber > 0 ? (
+                          pURL ? (
+                            <a href={pURL} target="_blank" rel="noreferrer">
+                              <Tag color="blue" style={{ marginInlineEnd: 0 }}>PR #{a.prNumber}</Tag>
+                            </a>
+                          ) : (
+                            <Tag color="blue" style={{ marginInlineEnd: 0 }}>PR #{a.prNumber}</Tag>
+                          )
+                        ) : null}
+                        {a.claimCommentId ? (
+                          claimHref ? (
+                            <a href={claimHref} target="_blank" rel="noreferrer">
+                              claim #{a.claimCommentId.toString()}
+                            </a>
+                          ) : (
+                            <span>claim #{a.claimCommentId.toString()}</span>
+                          )
+                        ) : null}
+                        {a.designRound > 0 || a.designCommentId ? (
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            r{a.designRound || "-"}
+                            {a.designCommentId ? ` / #${a.designCommentId.toString()}` : ""}
+                          </Typography.Text>
+                        ) : null}
+                        {parts.length ? (
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            {parts.join(" · ")}
+                          </Typography.Text>
+                        ) : null}
+                        {!parts.length && !a.prNumber && !a.claimCommentId ? "-" : null}
+                      </Space>
+                    );
+                  },
                 },
                 {
                   title: t("deliveries.time"),

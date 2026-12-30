@@ -22,6 +22,7 @@ service DeliveryService {
   rpc GetGiteaWebhookDelivery(GetGiteaWebhookDeliveryRequest) returns (GetGiteaWebhookDeliveryResponse) {
     option deprecated = true;
   }
+  rpc ListIssuePRLinks(ListIssuePRLinksRequest) returns (ListIssuePRLinksResponse);
 }
 
 message DeliveryAttempt {
@@ -43,6 +44,15 @@ message DeliveryAttempt {
   string reply_action = 16;
   string usage_delivery = 17;
   string reason = 18;
+  string implementation_status = 19;
+  int64 claim_comment_id = 20;
+  string implementation_branch = 21;
+  string implementation_owner = 22;
+  int32 pr_number = 23;
+  string pr_url = 24;
+  int32 design_round = 25;
+  int64 design_comment_id = 26;
+  repeated int32 linked_issues = 27;
 }
 
 message DeliveryRecord {
@@ -69,6 +79,13 @@ message DeliveryRecord {
   bool replay_in_progress = 21;
   repeated DeliveryAttempt attempts = 22;
   string reason = 23;
+  string implementation_status = 24;
+  int64 claim_comment_id = 25;
+  string implementation_branch = 26;
+  string implementation_owner = 27;
+  int32 pr_number = 28;
+  string pr_url = 29;
+  repeated int32 linked_issues = 30;
 }
 
 message ListDeliveriesRequest {
@@ -273,6 +290,29 @@ message ReplayEventResponse {
   string delivery = 2;
   string subject = 3;
   Event event = 4;
+}
+
+message IssuePRLink {
+  string project = 1;
+  int32 issue_number = 2;
+  int32 pr_number = 3;
+  string pr_url = 4;
+  string relation = 5;
+  string pr_state = 6;
+  string source = 7;
+  string delivery = 8;
+}
+
+message ListIssuePRLinksRequest {
+  int32 limit = 1;
+  string project = 2;
+  int32 issue_number = 3;
+  int32 pr_number = 4;
+}
+
+message ListIssuePRLinksResponse {
+  repeated IssuePRLink links = 1;
+  bool available = 2;
 }
 
 message DLQRecord {

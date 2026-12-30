@@ -425,6 +425,28 @@ func (s *KVStore) MarkProcessedByReason(delivery, workerID, reason string) error
 	return fmt.Errorf("kv mark processed %s: %w", delivery, err)
 }
 
+// MarkProcessedResult stores the full processed marker snapshot (worker
+// attribution, skip reason and implementation/PR linkage). Existing markers are
+// immutable; retries are idempotent no-ops.
+func (s *KVStore) MarkProcessedResult(rec ProcessedDelivery) error {
+	rec.Delivery = strings.TrimSpace(rec.Delivery)
+	if rec.Delivery == "" {
+		return errors.New("processed delivery is required")
+	}
+	if strings.TrimSpace(rec.FinishedAt) == "" {
+		rec.FinishedAt = s.now().Format(time.RFC3339Nano)
+	}
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	_, err = s.deliveries.Create(processedKVKey(rec.Delivery), data)
+	if err == nil || errors.Is(err, nats.ErrKeyExists) {
+		return nil
+	}
+	return fmt.Errorf("kv mark processed result %s: %w", rec.Delivery, err)
+}
+
 // GetProcessedDelivery returns a processed marker including worker attribution
 // when the marker was written after attribution support was added.
 func (s *KVStore) GetProcessedDelivery(delivery string) (ProcessedDelivery, bool, error) {
