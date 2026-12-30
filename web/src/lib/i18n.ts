@@ -845,9 +845,9 @@ const resources = {
           "运行包包含 Taskfile.yml、运行配置、.env（仅含本次展示的 token）与 README；Taskfile 会按 Windows/Linux/macOS 自动选择启动方式，解压后执行 task start。",
         downloadPackage: "下载运行包（.zip）",
         exportPackage: "导出运行包",
-        exportPackageConfirm:
-          "导出虚拟员工 {{id}} 的运行包需要轮换 token：旧 token 会立即失效，正在运行的实例需要用新包内的 .env 重启。继续？",
-        packageDownloaded: "已导出虚拟员工 {{id}} 运行包（新 token 已写入包内 .env，旧 token 已失效）",
+        exportPackageConfirm: "",
+        packageDownloaded: "已导出虚拟员工 {{id}} 运行包",
+        packageExported: "已导出虚拟员工 {{id}} 运行包（不轮换 token；包内提供 .env.example，请填入现有 Agent Token）",
         copyToken: "复制 Token",
         copyConfig: "复制配置",
         copied: "已复制",

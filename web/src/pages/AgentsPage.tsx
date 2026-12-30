@@ -380,7 +380,7 @@ export function AgentsPage() {
     await queryClient.invalidateQueries({ queryKey: ["agents"] });
   };
 
-  function downloadPackage(agent: Agent, token: string) {
+  function downloadPackage(agent: Agent, token?: string) {
     const zip = buildAgentPackageZip({
       workerId: agent.workerId,
       tokenEnv: agent.tokenEnv || "FORGEAGENT_WORKER_TOKEN",
@@ -483,18 +483,6 @@ export function AgentsPage() {
       message.success(t("agents.rotated", { id: workerId }));
       if (res.agent && res.token) {
         setTokenReveal({ agent: res.agent, token: res.token });
-      }
-      await invalidate();
-    },
-    onError: (err) => message.error(t(errorMessageKey(err))),
-  });
-
-  const exportPackage = useMutation({
-    mutationFn: (workerId: string) => agentClient.rotateAgentToken({ workerId }),
-    onSuccess: async (res, workerId) => {
-      if (res.agent && res.token) {
-        downloadPackage(res.agent, res.token);
-        message.success(t("agents.packageDownloaded", { id: workerId }));
       }
       await invalidate();
     },
@@ -607,16 +595,6 @@ export function AgentsPage() {
       okText: t("agents.rotate"),
       cancelText: t("common.cancel"),
       onOk: () => rotateToken.mutateAsync(agent.workerId),
-    });
-  };
-
-  const confirmExportPackage = (agent: Agent) => {
-    modal.confirm({
-      title: t("agents.exportPackage"),
-      content: t("agents.exportPackageConfirm", { id: agent.workerId }),
-      okText: t("agents.exportPackage"),
-      cancelText: t("common.cancel"),
-      onOk: () => exportPackage.mutateAsync(agent.workerId),
     });
   };
 
@@ -907,8 +885,10 @@ export function AgentsPage() {
                       <Button
                         size="small"
                         icon={<DownloadOutlined />}
-                        loading={exportPackage.isPending}
-                        onClick={() => confirmExportPackage(a)}
+                        onClick={() => {
+                          downloadPackage(a);
+                          message.success(t("agents.packageExported", { id: a.workerId }));
+                        }}
                       >
                         {t("agents.exportPackage")}
                       </Button>
