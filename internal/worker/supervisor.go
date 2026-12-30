@@ -1460,7 +1460,15 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	hasSession := strings.TrimSpace(rec.SessionID) != ""
 	var wf *workflowDecision
 	var decision Decision
-	if workflowEnabled(project) {
+	onboardingTurn := b.Kind == "onboarding" && b.Action == "start"
+	if onboardingTurn {
+		wf = &workflowDecision{
+			Handled: true, Triggered: true, Action: "issue_onboarding",
+			MaxCommentID: maxCommentID(res.comments),
+			Instructions: onboardingInstructions(project, b, res.issue),
+		}
+		decision = Decision{Triggered: true, Reasons: []string{"onboarding"}, MaxCommentID: maxCommentID(res.comments), Instructions: wf.Instructions}
+	} else if workflowEnabled(project) {
 		var werr error
 		wf, werr = s.evaluateWorkflow(ctx, gc, project, b, res, &rec)
 		if werr != nil {
@@ -1504,7 +1512,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			}
 		}
 	}
-	if wf == nil || !wf.Triggered {
+	if !onboardingTurn && (wf == nil || !wf.Triggered) {
 		decision = evaluateTriggers(project, b, res.issue, res.pr, res.comments, rec.LastCommentID, hasSession)
 	}
 	if !decision.Triggered {
@@ -1743,6 +1751,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			WorkspaceDir: wsDir, Publish: pubCtx != nil,
 			Rec: rec, ContextStage: contextStage,
 			MCPEnabled: mcpEnabled, MCPServerName: mcpServer, MCPAllowedTools: mcpTools,
+			Onboarding: onboardingTurn,
 		})
 		text, usage, err := s.promptOpenCode(ctx, sessionID, msgID, prompt)
 		if err == nil {
@@ -1776,7 +1785,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		durationMS = 0
 	}
 	s.reportUsage(b, sessionID, modelRaw, durationMS, turnUsage)
-	if pubCtx != nil && (!workflowTurn || wf.Action == "pr_repair" || wf.Action == "pr_post_merge_cleanup" || wf.Action == "issue_implement") {
+	if pubCtx != nil && (!workflowTurn || wf.Action == "pr_repair" || wf.Action == "pr_post_merge_cleanup" || wf.Action == "issue_implement" || wf.Action == "issue_onboarding") {
 		pub, err := s.publishChanges(ctx, gc, project, b, res, pubCtx, reply)
 		if err != nil {
 			return fmt.Errorf("publish workspace changes: %w", err)

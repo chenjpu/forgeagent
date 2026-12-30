@@ -3,6 +3,7 @@
 package gitea
 
 import (
+	"encoding/base64"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -288,6 +289,58 @@ func (c *Client) GetRepository(ctx context.Context) (*Repository, error) {
 		return nil, err
 	}
 	return &repo, nil
+}
+
+// CreateIssue creates a repository issue and returns its metadata.
+func (c *Client) CreateIssue(ctx context.Context, title, body string) (*Issue, error) {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return nil, errors.New("create issue: title is required")
+	}
+	var out Issue
+	payload := map[string]any{"title": title, "body": body}
+	if err := c.do(ctx, http.MethodPost, c.apiURL("/issues", nil), payload, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetFileContent reads a text file from the repository at ref (default branch
+// when empty). Returns found=false for missing files.
+func (c *Client) GetFileContent(ctx context.Context, path, ref string) (string, bool, error) {
+	path = strings.Trim(strings.TrimSpace(path), "/")
+	if path == "" {
+		return "", false, errors.New("file path is required")
+	}
+	segments := strings.Split(path, "/")
+	for i, seg := range segments {
+		segments[i] = url.PathEscape(seg)
+	}
+	q := url.Values{}
+	if strings.TrimSpace(ref) != "" {
+		q.Set("ref", strings.TrimSpace(ref))
+	}
+	var out struct {
+		Type     string `json:"type"`
+		Encoding string `json:"encoding"`
+		Content  string `json:"content"`
+		Path     string `json:"path"`
+	}
+	if err := c.do(ctx, http.MethodGet, c.apiURL("/contents/"+strings.Join(segments, "/"), q), nil, &out); err != nil {
+		if IsNotFound(err) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	content := out.Content
+	if strings.EqualFold(out.Encoding, "base64") {
+		decoded, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(content, "\n", ""))
+		if err != nil {
+			return "", false, err
+		}
+		content = string(decoded)
+	}
+	return content, true, nil
 }
 
 // GetIssue fetches an issue (works for PR numbers too).

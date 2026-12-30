@@ -654,6 +654,19 @@ func (s *Supervisor) issueImplementationDecision(project *ProjectConfig, b event
 	return dec
 }
 
+func onboardingInstructions(project *ProjectConfig, b event.Event, issue *gitea.Issue) []string {
+	_ = project
+	_ = issue
+	return []string{
+		fmt.Sprintf("Workflow: ForgeAgent project onboarding integration for Issue #%d.", b.Number),
+		"Read the onboarding Issue body (contains the ForgeAgent workflow template files and acceptance requirements) and inspect the repository files in the workspace before editing.",
+		"Preserve existing project rules: if AGENTS.md already exists, merge/update only the ForgeAgent template marked block (or append the template section without deleting custom content); if the repository already has .opencode/skills files, merge safely and preserve custom skills.",
+		"For a fresh repository, add the standard template files; for partial/existing integration only update missing or managed sections.",
+		"Do not change application code outside onboarding docs/skills, do not modify Gitea labels or credentials, and do not run git commit/push yourself; the worker will commit, push and open the PR.",
+		"In your final reply summarize detected integration mode, existing files preserved, files changed and verification performed for the PR.",
+	}
+}
+
 func (s *Supervisor) implementationInstructions(project *ProjectConfig, issue *gitea.Issue, rec *stateResource, owner string, b event.Event) []string {
 	out := []string{
 		fmt.Sprintf("Workflow: implement approved Issue #%d. Assigned owner: @%s. ForgeAgent virtual employee %s will claim and implement on the owner's behalf.", b.Number, owner, attributionWorkerID(s.cfg.WorkerID)),

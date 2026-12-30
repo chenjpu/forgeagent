@@ -47,6 +47,9 @@ const (
 	// ProjectServiceCreateMissingProjectLabelsProcedure is the procedure name of the ProjectService's
 	// CreateMissingProjectLabels RPC.
 	ProjectServiceCreateMissingProjectLabelsProcedure = "/forgeagent.v1.ProjectService/CreateMissingProjectLabels"
+	// ProjectServiceStartProjectOnboardingProcedure is the procedure name of the ProjectService's
+	// StartProjectOnboarding RPC.
+	ProjectServiceStartProjectOnboardingProcedure = "/forgeagent.v1.ProjectService/StartProjectOnboarding"
 	// WebhookServiceGetWebhookProcedure is the procedure name of the WebhookService's GetWebhook RPC.
 	WebhookServiceGetWebhookProcedure = "/forgeagent.v1.WebhookService/GetWebhook"
 	// WebhookServiceRegisterWebhookProcedure is the procedure name of the WebhookService's
@@ -111,6 +114,13 @@ var (
 			Procedure:  ProjectServiceCreateMissingProjectLabelsProcedure,
 		}
 	})
+	projectServiceStartProjectOnboardingSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_project_proto.Services().ByName("ProjectService").Methods().ByName("StartProjectOnboarding"),
+			Procedure:  ProjectServiceStartProjectOnboardingProcedure,
+		}
+	})
 )
 
 // ProjectServiceClient is a client for the forgeagent.v1.ProjectService service.
@@ -127,6 +137,9 @@ type ProjectServiceClient interface {
 	GetProjectOnboarding(context.Context, *v1.GetProjectOnboardingRequest) (*v1.GetProjectOnboardingResponse, error)
 	// CreateMissingProjectLabels creates missing workflow labels in the target repo.
 	CreateMissingProjectLabels(context.Context, *v1.CreateMissingProjectLabelsRequest) (*v1.CreateMissingProjectLabelsResponse, error)
+	// StartProjectOnboarding creates/reuses an onboarding Issue and dispatches an
+	// onboarding event so a worker can adapt the template and open a PR.
+	StartProjectOnboarding(context.Context, *v1.StartProjectOnboardingRequest) (*v1.StartProjectOnboardingResponse, error)
 }
 
 // NewProjectServiceClient constructs a client for the forgeagent.v1.ProjectService service.
@@ -149,6 +162,9 @@ type ProjectServiceHandler interface {
 	GetProjectOnboarding(context.Context, *v1.GetProjectOnboardingRequest) (*v1.GetProjectOnboardingResponse, error)
 	// CreateMissingProjectLabels creates missing workflow labels in the target repo.
 	CreateMissingProjectLabels(context.Context, *v1.CreateMissingProjectLabelsRequest) (*v1.CreateMissingProjectLabelsResponse, error)
+	// StartProjectOnboarding creates/reuses an onboarding Issue and dispatches an
+	// onboarding event so a worker can adapt the template and open a PR.
+	StartProjectOnboarding(context.Context, *v1.StartProjectOnboardingRequest) (*v1.StartProjectOnboardingResponse, error)
 }
 
 // RegisterProjectServiceHandler registers svc as the forgeagent.v1.ProjectService implementation on
@@ -164,6 +180,7 @@ func RegisterProjectServiceHandler(server *connect.Server, svc ProjectServiceHan
 		connect.Method{Spec: projectServiceGetWorkflowKitSpec(), Handler: adapter.getWorkflowKit},
 		connect.Method{Spec: projectServiceGetProjectOnboardingSpec(), Handler: adapter.getProjectOnboarding},
 		connect.Method{Spec: projectServiceCreateMissingProjectLabelsSpec(), Handler: adapter.createMissingProjectLabels},
+		connect.Method{Spec: projectServiceStartProjectOnboardingSpec(), Handler: adapter.startProjectOnboarding},
 	)
 }
 
@@ -200,6 +217,10 @@ func (UnimplementedProjectServiceHandler) GetProjectOnboarding(context.Context, 
 
 func (UnimplementedProjectServiceHandler) CreateMissingProjectLabels(context.Context, *v1.CreateMissingProjectLabelsRequest) (*v1.CreateMissingProjectLabelsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.ProjectService.CreateMissingProjectLabels is not implemented")
+}
+
+func (UnimplementedProjectServiceHandler) StartProjectOnboarding(context.Context, *v1.StartProjectOnboardingRequest) (*v1.StartProjectOnboardingResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.ProjectService.StartProjectOnboarding is not implemented")
 }
 
 type projectServiceClient struct {
@@ -265,6 +286,14 @@ func (c *projectServiceClient) GetProjectOnboarding(ctx context.Context, req *v1
 func (c *projectServiceClient) CreateMissingProjectLabels(ctx context.Context, req *v1.CreateMissingProjectLabelsRequest) (*v1.CreateMissingProjectLabelsResponse, error) {
 	var res v1.CreateMissingProjectLabelsResponse
 	if err := c.client.CallUnary(ctx, projectServiceCreateMissingProjectLabelsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) StartProjectOnboarding(ctx context.Context, req *v1.StartProjectOnboardingRequest) (*v1.StartProjectOnboardingResponse, error) {
+	var res v1.StartProjectOnboardingResponse
+	if err := c.client.CallUnary(ctx, projectServiceStartProjectOnboardingSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -362,6 +391,18 @@ func (h projectServiceHandler) createMissingProjectLabels(ctx context.Context, _
 		return err
 	}
 	res, err := h.svc.CreateMissingProjectLabels(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) startProjectOnboarding(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.StartProjectOnboardingRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.StartProjectOnboarding(ctx, &req)
 	if err != nil {
 		return err
 	}

@@ -1,6 +1,7 @@
 package control
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -131,5 +132,100 @@ func TestProjectOnboardingLabelCheckAndCreate(t *testing.T) {
 	}
 	if strings.Contains(string(body), `"present":false`) || !strings.Contains(string(body), `"key":"labels","ok":true`) {
 		t.Fatalf("onboarding should pass after creating labels: %s", body)
+	}
+}
+
+
+func TestStartProjectOnboardingCreatesIssueAndPublishesEvent(t *testing.T) {
+	p := settings.Project{
+		ID: "demo", Name: "Demo", GiteaURL: "http://placeholder", Repo: "o/r",
+		Token: "read-token", BotToken: "bot-token", BotUsername: "bot",
+		Publish: settings.PublishConfig{Enabled: true},
+		Triggers: settings.Triggers{MentionNames: []string{"@bot"}},
+		Workflow: &settings.WorkflowConfig{
+			Enabled: true,
+			Design:  &settings.DesignWorkflowConfig{},
+			Implementation: &settings.ImplementationWorkflowConfig{
+				Enabled: true, ClaimLabel: "status/in-progress",
+			},
+		},
+	}
+	kitLabels := workflowKitLabelsForProject(p)
+	var createdBody string
+	issueCreated := 0
+	giteaSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/o/r":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 1, "full_name": "o/r", "default_branch": "main"})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/o/r/labels":
+			out := make([]map[string]any, 0, len(kitLabels))
+			for i, l := range kitLabels {
+				color := l.color
+				if len(color) > 0 && color[0] == '#' {
+					color = color[1:]
+				}
+				out = append(out, map[string]any{"id": i + 1, "name": l.name, "color": color})
+			}
+			_ = json.NewEncoder(w).Encode(out)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/o/r/contents/AGENTS.md":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"type": "file", "encoding": "base64", "path": "AGENTS.md",
+				"content": base64.StdEncoding.EncodeToString([]byte("# Existing project rules\n")),
+			})
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/contents/"):
+			http.NotFound(w, r)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/o/r/issues":
+			_, _ = w.Write([]byte(`[]`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/repos/o/r/issues":
+			issueCreated++
+			var in struct {
+				Title string `json:"title"`
+				Body  string `json:"body"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			createdBody = in.Body
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"number": 77, "title": in.Title, "body": in.Body, "state": "open",
+				"html_url": "https://git.example/o/r/issues/77",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer giteaSrv.Close()
+	p.GiteaURL = giteaSrv.URL
+
+	mem := newMemBackend()
+	mem.doc = settings.Document{Revision: 1, Projects: []settings.Project{p}}
+	cfg, err := ParseConfig([]byte(`{"admin_user":"admin","admin_password":"test-password","nats_url":"nats://nats.example:4222"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := &fakePublisher{}
+	srv, err := NewServer(cfg, mem, pub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	adminAuth := "Bearer " + loginTestUser(t, ts.URL, "admin", "test-password")
+
+	resp, body := rpcCall(t, ts.URL, "/forgeagent.v1.ProjectService/StartProjectOnboarding", adminAuth, map[string]any{"projectId": "demo"})
+	if resp.StatusCode != 200 {
+		t.Fatalf("StartProjectOnboarding = %d %s", resp.StatusCode, body)
+	}
+	if issueCreated != 1 || !strings.Contains(createdBody, "forgeagent:onboarding project=demo") ||
+		!strings.Contains(createdBody, "AGENTS.md") || !strings.Contains(createdBody, "接入模式：`partial`") {
+		t.Fatalf("created issue count=%d body=%s", issueCreated, createdBody)
+	}
+	if !strings.Contains(string(body), `"issueNumber":77`) || !strings.Contains(string(body), `"mode":"partial"`) ||
+		!strings.Contains(string(body), `"delivery":"onboarding-`) {
+		t.Fatalf("start response = %s", body)
+	}
+	pub.mu.Lock()
+	defer pub.mu.Unlock()
+	if len(pub.payloads) != 1 || !strings.Contains(string(pub.payloads[0]), `"kind":"onboarding"`) ||
+		!strings.Contains(string(pub.payloads[0]), `"number":77`) {
+		t.Fatalf("published payloads = %+v", pub.payloads)
 	}
 }

@@ -1338,3 +1338,45 @@ func TestMergeCommandWhitespaceNormalization(t *testing.T) {
 		t.Fatal("mergeCommandOnly must reject comments with review feedback")
 	}
 }
+
+
+func TestWorkflowOnboardingEventCreatesIssuePR(t *testing.T) {
+	workflowJSON := `, "workflow": {
+		"enabled": true, "participants_only": true,
+		"design": {},
+		"implementation": {"enabled": true},
+		"pr": {"review_label": "status/needs-human-review", "auto_merge": false}
+	}`
+	f, _, _ := newPublishFixture(t, true, workflowJSON)
+	ctx := context.Background()
+	f.o.setOnPrompt(func(_sessionID, dir string) {
+		if dir != "" {
+			_ = os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("# Existing rules\n\nTemplate merged\n"), 0o644)
+			_ = os.MkdirAll(filepath.Join(dir, ".opencode", "skills", "forgeagent-workflow"), 0o755)
+			_ = os.WriteFile(filepath.Join(dir, ".opencode", "skills", "forgeagent-workflow", "SKILL.md"), []byte("---\nname: forgeagent-workflow\n---\n"), 0o644)
+		}
+	})
+	f.g.seedIssue(50, gitea.Issue{
+		Title: "Onboarding", Body: "TEMPLATE BODY FOR ONBOARDING", State: "open",
+		User: gitea.User{Login: "botuser"},
+	})
+	event := workflowEvent(event.DomainIssue, "onboarding", "start", "onboard-50", 50, "admin")
+	if err := f.sup.handle(ctx, event); err != nil {
+		t.Fatalf("handle onboarding: %v", err)
+	}
+	prs := f.g.openPullRequests()
+	if len(prs) != 1 {
+		t.Fatalf("open PRs = %d, want 1", len(prs))
+	}
+	if !strings.Contains(prs[0].Body, "Closes #50") {
+		t.Fatalf("onboarding PR body missing Closes #50: %s", prs[0].Body)
+	}
+	prompts := f.o.prompts("ses_1")
+	if len(prompts) != 1 {
+		t.Fatalf("onboarding prompts = %d, want 1", len(prompts))
+	}
+	if !strings.Contains(prompts[0], "ForgeAgent project onboarding integration") ||
+		!strings.Contains(prompts[0], "TEMPLATE BODY FOR ONBOARDING") {
+		t.Fatalf("onboarding prompt missing instructions/template:\n%s", prompts[0])
+	}
+}

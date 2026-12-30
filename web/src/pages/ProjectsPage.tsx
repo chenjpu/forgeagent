@@ -245,6 +245,13 @@ export function ProjectsPage() {
     },
     onError: (err) => message.error(t(errorMessageKey(err))),
   });
+  const startOnboarding = useMutation({
+    mutationFn: (projectId: string) => projectClient.startProjectOnboarding({ projectId }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["project-onboarding", kitProjectId] });
+    },
+    onError: (err) => message.error(t(errorMessageKey(err))),
+  });
   const onboardingLabels = onboarding.data?.labels ?? [];
   const onboardingMissing = onboardingLabels.filter((label) => !label.present);
   const workerData = workersQuery.data;
@@ -628,6 +635,7 @@ export function ProjectsPage() {
   const openWorkflowKit = (id: string) => {
     setKitProjectId(id);
     setKitTab("onboarding");
+    startOnboarding.reset();
     setKitTab("labels");
   };
   const copyKitContent = async (content: string) => {
@@ -1434,6 +1442,47 @@ export function ProjectsPage() {
                           />
                         );
                       })()}
+                      <Space wrap style={{ marginBottom: 12 }}>
+                        <Button
+                          type="primary"
+                          size="small"
+                          icon={<FileTextOutlined />}
+                          disabled={
+                            !canAdmin ||
+                            onboardingMissing.length > 0 ||
+                            !onboarding.data.giteaAvailable ||
+                            onboarding.data.checks?.some((c) => c.key === "publish" && !c.ok)
+                          }
+                          loading={startOnboarding.isPending}
+                          onClick={() => kitProjectId && startOnboarding.mutate(kitProjectId)}
+                        >
+                          {t("projects.onboardingAiStart")}
+                        </Button>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {t("projects.onboardingAiHint")}
+                        </Typography.Text>
+                      </Space>
+                      {startOnboarding.data ? (
+                        <Alert
+                          type="success"
+                          showIcon
+                          style={{ marginBottom: 12 }}
+                          message={
+                            <span>
+                              {t("projects.onboardingStarted", {
+                                number: startOnboarding.data.issueNumber,
+                                mode: startOnboarding.data.mode,
+                                reused: startOnboarding.data.reusedIssue ? t("projects.onboardingReusedSuffix") : "",
+                              })}{" "}
+                              {startOnboarding.data.issueUrl ? (
+                                <a href={startOnboarding.data.issueUrl} target="_blank" rel="noreferrer">
+                                  {t("projects.onboardingOpenIssue")}
+                                </a>
+                              ) : null}
+                            </span>
+                          }
+                        />
+                      ) : null}
                       {!onboarding.data.giteaAvailable ? (
                         <Alert
                           type="warning"

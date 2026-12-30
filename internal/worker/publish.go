@@ -21,6 +21,9 @@ type publishContext struct {
 	// Closeout marks a post-merge docs cleanup PR: it is opened without the
 	// human-review label/reviewers so it can follow the auto-merge path.
 	Closeout bool
+	// CloseIssue makes the PR body use Closes #N even when no explicit owner
+	// is set (for example AI project onboarding PRs).
+	CloseIssue bool
 	// Owner is the explicitly assigned Issue owner for AI-claimed
 	// implementation PRs; it becomes the PR assignee.
 	Owner string
@@ -120,6 +123,9 @@ func (s *Supervisor) prepareSessionWorkspace(ctx context.Context, gc *gitea.Clie
 		pc.Owner = strings.TrimSpace(wf.ImplementationOwner)
 		pc.DesignRound = wf.Round
 		pc.DesignCommentID = wf.DesignCommentID
+	}
+	if wf != nil && wf.Action == "issue_onboarding" {
+		pc.CloseIssue = true
 	}
 	return dir, pc, nil
 }
@@ -273,7 +279,7 @@ func publishPRBody(b event.Event, res *resourceData, pc *publishContext, reply, 
 		sb.WriteString(summary)
 		sb.WriteString("\n")
 	}
-	if pc.Owner != "" && b.Domain == event.DomainIssue {
+	if (pc.Owner != "" || pc.CloseIssue) && b.Domain == event.DomainIssue {
 		fmt.Fprintf(&sb, "\nCloses #%d\n", b.Number)
 	} else {
 		fmt.Fprintf(&sb, "\nRefs #%d\n", b.Number)

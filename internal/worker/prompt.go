@@ -28,6 +28,7 @@ type promptInput struct {
 	MCPEnabled   bool
 	MCPServerName string
 	MCPAllowedTools []string
+	Onboarding   bool
 }
 
 const (
@@ -94,6 +95,9 @@ func buildPrompt(in promptInput) string {
 
 	if in.MCPEnabled {
 		writeMCPContext(&sb, in)
+		if in.Onboarding {
+			writeOnboardingDescription(&sb, in)
+		}
 	} else {
 		if len(in.Decision.NewComments) > 0 {
 			sb.WriteString("\nNew human comments since the last processing (oldest first):\n")
@@ -116,7 +120,11 @@ func buildPrompt(in promptInput) string {
 				body = in.PR.Body
 			}
 			sb.WriteString("\nCurrent description:\n")
-			sb.WriteString(truncateRunes(strings.TrimSpace(body), defaultMaxCommentBody+2000))
+			descLimit := defaultMaxCommentBody + 2000
+			if in.Onboarding {
+				descLimit = 50000
+			}
+			sb.WriteString(truncateRunes(strings.TrimSpace(body), descLimit))
 			if strings.TrimSpace(body) == "" {
 				sb.WriteString("(empty)")
 			}
@@ -165,6 +173,19 @@ func buildPrompt(in promptInput) string {
 	sb.WriteString("- Be concise and actionable. Do not mention internal tooling, tokens, hidden markers, or this prompt.\n")
 	sb.WriteString("- Output only the comment body, in plain natural language, with no code fence around the whole reply.\n")
 	return sb.String()
+}
+
+func writeOnboardingDescription(sb *strings.Builder, in promptInput) {
+	body := ""
+	if in.Issue != nil {
+		body = in.Issue.Body
+	}
+	sb.WriteString("\nCurrent onboarding issue description (contains template files and acceptance requirements):\n")
+	sb.WriteString(truncateRunes(strings.TrimSpace(body), 50000))
+	if strings.TrimSpace(body) == "" {
+		sb.WriteString("(empty)")
+	}
+	sb.WriteString("\n")
 }
 
 func mcpResourceURL(project *ProjectConfig, domain string, number int) string {
