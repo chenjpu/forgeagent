@@ -461,9 +461,13 @@ export function AgentsPage() {
     });
   };
 
-  const mcpToolOptions = mcpToolsSynced
-    ? mcpTools.map((tool) => ({ value: tool.name, label: tool.name, title: tool.description }))
-    : defaultMcpTools.map((name) => ({ value: name, label: name }));
+  const mcpToolCatalog = mcpToolsSynced
+    ? mcpTools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        readOnly: tool.readOnly,
+      }))
+    : defaultMcpTools.map((name) => ({ name, description: "", readOnly: true }));
   const revealAgent = tokenReveal?.agent;
   const configText = revealAgent
     ? buildWorkerRegistrationConfig({
@@ -914,13 +918,36 @@ export function AgentsPage() {
                       </Form.Item>
                     ) : null}
                     <Form.Item label={t("agents.mcpAllowedTools")} name="mcp_allowed_tools" extra={t("agents.mcpAllowedToolsHint")}>
-                      <Select
-                        mode="tags"
-                        allowClear
-                        tokenSeparators={[",", " "]}
-                        placeholder={t("agents.mcpAllowedToolsPlaceholder")}
-                        options={mcpToolOptions}
-                      />
+                      <Checkbox.Group
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+                          gap: "8px 16px",
+                          width: "100%",
+                        }}
+                      >
+                        {mcpToolCatalog.map((tool) => (
+                          <Checkbox
+                            key={tool.name}
+                            value={tool.name}
+                            style={{ alignItems: "flex-start", marginInlineStart: 0 }}
+                          >
+                            <Space direction="vertical" size={0}>
+                              <Space size={6} wrap>
+                                <span className="mono">{tool.name}</span>
+                                <Tag color={tool.readOnly ? "green" : "orange"} style={{ marginInlineEnd: 0 }}>
+                                  {tool.readOnly ? t("agents.mcpToolReadOnly") : t("agents.mcpToolNotReadOnly")}
+                                </Tag>
+                              </Space>
+                              {tool.description ? (
+                                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                  {tool.description}
+                                </Typography.Text>
+                              ) : null}
+                            </Space>
+                          </Checkbox>
+                        ))}
+                      </Checkbox.Group>
                     </Form.Item>
                   </>
                 ),
