@@ -22,6 +22,7 @@ const (
 // lease. Keeping it as an interface lets tests exercise renewal resilience
 // without a running NATS server.
 type workerLeaseKV interface {
+	AcquireWorkerLease(workerID, instanceID, hostname string, ttl time.Duration) error
 	RenewWorkerLease(workerID, instanceID string, ttl time.Duration) error
 	ReleaseWorkerLease(workerID, instanceID string) error
 }
@@ -98,8 +99,9 @@ func (l *InstanceLease) InstanceID() string {
 // RunRenew keeps renewing the lease until ctx is canceled or the lease is
 // lost. Transient NATS/network errors are retried until the local lease
 // deadline approaches; an explicit owner loss (including key deletion) or
-// expiry stops the worker immediately to avoid split-brain processing. On loss
-// it calls cancel so the supervisor stops consuming events.
+// expiry pauses consumption immediately to avoid split-brain processing. On
+// loss it calls cancel so the supervisor stops consuming events while the
+// process keeps waiting to reacquire the lease.
 func (l *InstanceLease) RunRenew(ctx context.Context, cancel context.CancelFunc, logf func(string, ...any)) {
 	if l == nil || l.kv == nil || cancel == nil {
 		return
@@ -156,13 +158,13 @@ func (l *InstanceLease) RunRenew(ctx context.Context, cancel context.CancelFunc,
 			continue
 		}
 		if errors.Is(err, state.ErrWorkerLeaseLost) {
-			stop("worker: single-instance lease lost for worker_id=%s: %v; stopping", l.workerID, err)
+			stop("worker: single-instance lease lost for worker_id=%s: %v; pausing consumption", l.workerID, err)
 			return
 		}
 
 		remaining := deadline.Sub(now())
 		if remaining <= margin {
-			stop("worker: single-instance lease expired for worker_id=%s after failed renewals (last error: %v); stopping", l.workerID, err)
+			stop("worker: single-instance lease expired for worker_id=%s after failed renewals (last error: %v); pausing consumption", l.workerID, err)
 			return
 		}
 		if !failing {
@@ -174,8 +176,83 @@ func (l *InstanceLease) RunRenew(ctx context.Context, cancel context.CancelFunc,
 			wait = maxWait
 		}
 		if wait <= 0 {
-			stop("worker: single-instance lease expired for worker_id=%s after failed renewals (last error: %v); stopping", l.workerID, err)
+			stop("worker: single-instance lease expired for worker_id=%s after failed renewals (last error: %v); pausing consumption", l.workerID, err)
 			return
+		}
+	}
+}
+
+// Reacquire claims the worker lease again using this process's existing
+// instance id. Reusing the instance id lets a paused process resume
+// immediately when NATS recovers before the server-side lease expires, while
+// an instance that already took over still blocks it with ErrWorkerLeaseHeld.
+func (l *InstanceLease) Reacquire() error {
+	if l == nil || l.kv == nil {
+		return fmt.Errorf("instance lease is not initialized")
+	}
+	ttl := l.ttl
+	if ttl <= 0 {
+		ttl = workerLeaseTTL
+	}
+	if err := l.kv.AcquireWorkerLease(l.workerID, l.instanceID, l.hostname, ttl); err != nil {
+		return err
+	}
+	now := l.now
+	if now == nil {
+		now = time.Now
+	}
+	l.deadline = now().Add(ttl)
+	return nil
+}
+
+// WaitAcquire retries reclaiming the lease until it succeeds or ctx is
+// canceled. Transient NATS errors and another live instance holding the same
+// worker_id are both retried without exiting the process or consuming events.
+func (l *InstanceLease) WaitAcquire(ctx context.Context, logf func(string, ...any)) error {
+	if l == nil || l.kv == nil {
+		return fmt.Errorf("instance lease is not initialized")
+	}
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	interval := l.retryEvery
+	if interval <= 0 {
+		interval = workerLeaseRetry
+	}
+	now := l.now
+	if now == nil {
+		now = time.Now
+	}
+	var lastLogKey string
+	var lastLogAt time.Time
+	logLimited := func(key, format string, args ...any) {
+		nowAt := now()
+		if key == lastLogKey && nowAt.Sub(lastLogAt) < time.Minute {
+			return
+		}
+		lastLogKey, lastLogAt = key, nowAt
+		logf(format, args...)
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := l.Reacquire()
+		if err == nil {
+			logf("worker: single-instance lease reacquired worker_id=%s instance_id=%s", l.workerID, l.instanceID)
+			return nil
+		}
+		if errors.Is(err, state.ErrWorkerLeaseHeld) {
+			logLimited("held", "worker: single-instance lease held by another instance worker_id=%s: %v; waiting to reacquire", l.workerID, err)
+		} else {
+			logLimited("error:"+err.Error(), "worker: single-instance lease reacquire failed worker_id=%s: %v; retrying", l.workerID, err)
+		}
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
 		}
 	}
 }

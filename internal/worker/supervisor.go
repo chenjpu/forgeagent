@@ -105,9 +105,10 @@ type Supervisor struct {
 
 	// Version-incompatible degraded mode: stop task work/leases but keep the
 	// heartbeat goroutine alive so the control plane can observe the worker.
-	workCancelMu sync.Mutex
-	workCancel   context.CancelFunc
-	observeOnly  atomic.Bool
+	workCancelMu        sync.Mutex
+	workCancel          context.CancelFunc
+	observeOnly         atomic.Bool
+	heartbeatAuthFailed atomic.Bool
 }
 
 const maxRecentWorkerErrors = 5
@@ -188,6 +189,11 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 // SetNATSConn tells Run to reuse an existing NATS connection (normally the one
 // backing the JetStream KV store). The supervisor does not close it.
 func (s *Supervisor) SetNATSConn(nc *nats.Conn) { s.nc = nc }
+
+// HeartbeatAuthFailed reports whether the most recent Run stopped because the
+// relay rejected the worker's credentials (401/403). The caller should exit
+// the process in that case instead of waiting to reacquire the lease.
+func (s *Supervisor) HeartbeatAuthFailed() bool { return s.heartbeatAuthFailed.Load() }
 
 // SetProjectLeaseStore enables project-level active-worker ownership using
 // the per-process lease instance id acquired by main.
@@ -914,6 +920,21 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		s.workCancelMu.Unlock()
 	}()
 	defer s.releaseProjectLeases()
+	s.heartbeatAuthFailed.Store(false)
+
+	if s.observeOnly.Load() {
+		var wg sync.WaitGroup
+		if s.cfg.RelayURL != "" {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				s.heartbeatLoop(runCtx, cancel)
+			}()
+		}
+		<-runCtx.Done()
+		wg.Wait()
+		return nil
+	}
 
 	s.sched = scheduler.NewScheduler(workCtx, s.handleTracked, s.logf, s.cfg.Retry.MaxAttempts, s.cfg.retryBackoff)
 
@@ -1008,7 +1029,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		len(s.projectIDs()), len(s.activeProjectIDs()), s.cfg.RelayURL)
 
 	<-runCtx.Done()
-	s.logf("worker: shutting down; unprocessed work stays pending for recovery")
+	s.logf("worker: stopping consumption; unprocessed work stays pending for recovery")
 	s.unsubscribeAll()
 	_ = nc.FlushTimeout(2 * time.Second)
 	cancel()

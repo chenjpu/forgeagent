@@ -180,6 +180,7 @@ func (s *Supervisor) heartbeatLoop(ctx context.Context, cancel context.CancelFun
 					return
 				}
 				s.logf("worker: heartbeat rejected by %s: HTTP %d (credentials invalid/disabled); stopping worker", endpoint, resp.StatusCode)
+				s.heartbeatAuthFailed.Store(true)
 				if cancel != nil {
 					cancel()
 				}

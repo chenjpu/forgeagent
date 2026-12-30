@@ -14,9 +14,22 @@ import (
 
 type fakeWorkerLeaseKV struct {
 	mu           sync.Mutex
+	acquireCalls atomic.Int32
 	renewCalls   atomic.Int32
 	releaseCalls atomic.Int32
+	acquireFunc  func(workerID, instanceID, hostname string, ttl time.Duration) error
 	renewFunc    func(workerID, instanceID string, ttl time.Duration) error
+}
+
+func (f *fakeWorkerLeaseKV) AcquireWorkerLease(workerID, instanceID, hostname string, ttl time.Duration) error {
+	f.acquireCalls.Add(1)
+	f.mu.Lock()
+	fn := f.acquireFunc
+	f.mu.Unlock()
+	if fn == nil {
+		return nil
+	}
+	return fn(workerID, instanceID, hostname, ttl)
 }
 
 func (f *fakeWorkerLeaseKV) RenewWorkerLease(workerID, instanceID string, ttl time.Duration) error {
@@ -144,5 +157,74 @@ func TestInstanceLeaseRenewStopsPersistentTransientFailureAtExpiry(t *testing.T)
 	}
 	if !strings.Contains(logs.String(), "single-instance lease expired for worker_id=worker-1") {
 		t.Fatalf("missing expiry log: %s", logs.String())
+	}
+}
+
+func TestInstanceLeaseWaitAcquireReusesInstanceID(t *testing.T) {
+	var attempts atomic.Int32
+	store := &fakeWorkerLeaseKV{
+		acquireFunc: func(workerID, instanceID, hostname string, ttl time.Duration) error {
+			if attempts.Add(1) <= 2 {
+				return &state.WorkerLeaseHeldError{
+					WorkerID: workerID, InstanceID: "other-instance", Hostname: "other-host",
+					ExpiresAt: time.Now().Add(time.Minute),
+				}
+			}
+			return nil
+		},
+	}
+	lease := &InstanceLease{
+		kv:         store,
+		workerID:   "worker-1",
+		instanceID: "inst-keep",
+		hostname:   "host-1",
+		ttl:        60 * time.Second,
+		retryEvery: 5 * time.Millisecond,
+		now:        time.Now,
+	}
+	logs := &logBuffer{}
+	if err := lease.WaitAcquire(context.Background(), logs.logf); err != nil {
+		t.Fatalf("WaitAcquire: %v", err)
+	}
+	if calls := store.acquireCalls.Load(); calls != 3 {
+		t.Fatalf("acquire calls = %d, want 3", calls)
+	}
+	if lease.InstanceID() != "inst-keep" {
+		t.Fatalf("instance id changed to %q", lease.InstanceID())
+	}
+	if got := logs.String(); !strings.Contains(got, "waiting to reacquire") ||
+		!strings.Contains(got, "single-instance lease reacquired worker_id=worker-1 instance_id=inst-keep") {
+		t.Fatalf("unexpected reacquire logs: %s", got)
+	}
+}
+
+func TestInstanceLeaseWaitAcquireStopsOnContextCancel(t *testing.T) {
+	store := &fakeWorkerLeaseKV{
+		acquireFunc: func(workerID, instanceID, hostname string, ttl time.Duration) error {
+			return errors.New("get worker lease worker-1: context deadline exceeded")
+		},
+	}
+	lease := &InstanceLease{
+		kv:         store,
+		workerID:   "worker-1",
+		instanceID: "inst-1",
+		ttl:        60 * time.Second,
+		retryEvery: 5 * time.Millisecond,
+		now:        time.Now,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- lease.WaitAcquire(ctx, nil) }()
+	waitWorker(t, time.Second, "reacquire attempt", func() bool {
+		return store.acquireCalls.Load() >= 1
+	})
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("WaitAcquire error = %v, want context canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("WaitAcquire did not stop after context cancel")
 	}
 }
