@@ -49,7 +49,7 @@ func TestProjectOnboardingLabelCheckAndCreate(t *testing.T) {
 	mem.doc = settings.Document{Revision: 1, Projects: []settings.Project{{
 		ID: "demo", Name: "Demo", GiteaURL: giteaSrv.URL, Repo: "o/r",
 		Token: "read-token", BotToken: "bot-token", BotUsername: "bot",
-		Publish: settings.PublishConfig{Enabled: true},
+		Publish:  settings.PublishConfig{Enabled: true},
 		Triggers: settings.Triggers{MentionNames: []string{"@bot"}},
 		Workflow: &settings.WorkflowConfig{
 			Enabled: true,
@@ -76,9 +76,9 @@ func TestProjectOnboardingLabelCheckAndCreate(t *testing.T) {
 		t.Fatalf("GetProjectOnboarding = %d %s", resp.StatusCode, body)
 	}
 	var got struct {
-		ProjectID       string `json:"projectId"`
-		GiteaAvailable  bool   `json:"giteaAvailable"`
-		Checks          []struct {
+		ProjectID      string `json:"projectId"`
+		GiteaAvailable bool   `json:"giteaAvailable"`
+		Checks         []struct {
 			Key     string `json:"key"`
 			OK      bool   `json:"ok"`
 			Message string `json:"message"`
@@ -130,17 +130,31 @@ func TestProjectOnboardingLabelCheckAndCreate(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("GetProjectOnboarding after create = %d %s", resp.StatusCode, body)
 	}
-	if strings.Contains(string(body), `"present":false`) || !strings.Contains(string(body), `"key":"labels","ok":true`) {
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	labelsOK := false
+	for _, c := range got.Checks {
+		if c.Key == "labels" && c.OK {
+			labelsOK = true
+		}
+	}
+	missingAfter := false
+	for _, l := range got.Labels {
+		if !l.Present {
+			missingAfter = true
+		}
+	}
+	if missingAfter || !labelsOK {
 		t.Fatalf("onboarding should pass after creating labels: %s", body)
 	}
 }
-
 
 func TestStartProjectOnboardingCreatesIssueAndPublishesEvent(t *testing.T) {
 	p := settings.Project{
 		ID: "demo", Name: "Demo", GiteaURL: "http://placeholder", Repo: "o/r",
 		Token: "read-token", BotToken: "bot-token", BotUsername: "bot",
-		Publish: settings.PublishConfig{Enabled: true},
+		Publish:  settings.PublishConfig{Enabled: true},
 		Triggers: settings.Triggers{MentionNames: []string{"@bot"}},
 		Workflow: &settings.WorkflowConfig{
 			Enabled: true,

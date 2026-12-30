@@ -50,6 +50,16 @@ type workflowDecision struct {
 	// PR feedback cursor updates persisted after a successful turn.
 	LastReviewID        int64
 	LastReviewCommentID int64
+
+	// Reason is a deterministic detail explaining why a handled workflow event
+	// finished without a model turn or merge (for example "no designated
+	// reviewers" or "checks not successful: failure"). It is persisted in the
+	// processed marker as "workflow_handled: <reason>".
+	Reason string
+	// Reply is an optional deterministic notice posted back to the resource
+	// (for example when a merge command cannot be honored). It is posted only
+	// when the workflow handled the event without triggering a model turn.
+	Reply string
 }
 
 func workflowEnabled(p *ProjectConfig) bool {
@@ -236,7 +246,10 @@ func (s *Supervisor) evaluateWorkflow(ctx context.Context, gc *gitea.Client, pro
 				rec.LastCommentID = max
 			}
 		}
-		return &workflowDecision{Handled: true, Triggered: false, MaxCommentID: maxCommentID(res.comments)}, nil
+		return &workflowDecision{
+			Handled: true, Triggered: false, MaxCommentID: maxCommentID(res.comments),
+			Reason: "actor is not a project participant",
+		}, nil
 	}
 	if b.Domain == event.DomainPR {
 		return s.evaluatePRWorkflow(ctx, gc, project, b, res, rec)
@@ -282,6 +295,7 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 	replayDesign := b.Replay && (rec.DesignRound > 0 || rec.DesignCommentID > 0 || rec.DesignPlaceholderID > 0 || hasReplayTarget)
 
 	if issue.State != "" && !strings.EqualFold(issue.State, "open") {
+		dec.Reason = "issue is already closed"
 		return dec, nil
 	}
 	// Approved (or implementation-locked) issues are outside the design loop.
@@ -313,12 +327,16 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 			if impl := s.issueImplementationDecision(project, b, res, rec); impl != nil {
 				return impl, nil
 			}
+			dec.Reason = "design approved; no automatic implementation started"
+		} else {
+			dec.Reason = "issue is already locked for implementation"
 		}
 		return dec, nil
 	}
 	if inProgress && !review {
 		// Another design/revision turn is currently active or stalled; do not
 		// start a duplicate design.
+		dec.Reason = "design already in progress"
 		return dec, nil
 	}
 
@@ -355,6 +373,7 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 			if maxID > rec.LastCommentID {
 				rec.LastCommentID = maxID
 			}
+			dec.Reason = "no bot mention or trigger label"
 			return dec, nil
 		}
 		round := rec.DesignRound + 1
@@ -436,6 +455,7 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 			})
 			return dec, nil
 		}
+		dec.Reason = "no new design review comments"
 		return dec, nil
 	}
 	// Review comments/commands must explicitly address the bot (@mention or
@@ -444,6 +464,7 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 		if maxID > rec.LastCommentID {
 			rec.LastCommentID = maxID
 		}
+		dec.Reason = "review comments did not address the bot"
 		return dec, nil
 	}
 	// Human confirmation in the review phase is deterministic approval: worker
@@ -756,7 +777,12 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 	labels := mergedLabels(res.issue, res.pr)
 	maxID := maxCommentID(res.comments)
 	dec := &workflowDecision{Handled: true, MaxCommentID: maxID}
-	if cfg == nil || res.pr == nil {
+	if cfg == nil {
+		dec.Reason = "PR workflow not configured"
+		return dec, nil
+	}
+	if res.pr == nil {
+		dec.Reason = "pull request not found"
 		return dec, nil
 	}
 	pr := res.pr
@@ -769,6 +795,7 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 			dec.Instructions = postMergeInstructions(project, cfg, b, res, rec)
 			return dec, nil
 		}
+		dec.Reason = "pull request is already merged or closed"
 		return dec, nil
 	}
 	reviews, err := gc.ListPullReviews(ctx, b.Number)
@@ -842,10 +869,13 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 	if humanLabel {
 		// New participant feedback drives a repair turn.
 		newComments := make([]gitea.Comment, 0)
+		mergeCommandComment := false
 		for _, c := range res.comments {
 			if c.ID > rec.LastCommentID && !isBotComment(c, project.BotUsername) {
 				if !mergeCommandOnly(c.Body, cfg.MergeCommands) {
 					newComments = append(newComments, c)
+				} else if hasMergeCommand(c.Body, cfg.MergeCommands) {
+					mergeCommandComment = true
 				}
 			}
 		}
@@ -880,6 +910,7 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 			if err := s.performWorkflowMerge(ctx, gc, project, b, res, rec, cfg); err != nil {
 				return nil, err
 			}
+			s.deleteMergeBlockedComment(ctx, gc, project, res, b.Number)
 			if rec.PostMergePending && !rec.PostMergeDone && !rec.Closeout && strings.TrimSpace(cfg.PostMergePrompt) != "" {
 				dec.Triggered = true
 				dec.Action = "pr_post_merge_cleanup"
@@ -890,6 +921,10 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 		}
 		if reason != "" {
 			s.logf("worker: workflow PR not ready key=%s reason=%s", b.Key(), reason)
+			dec.Reason = reason
+			if mergeCommandComment {
+				dec.Reply = mergeBlockedReply(reason, head)
+			}
 		}
 		rec.LastReviewID = maxIDOr(rec.LastReviewID, maxReviewID(reviews))
 		rec.LastReviewCommentID = maxIDOr(rec.LastReviewCommentID, maxReviewCommentID(reviewComments))
@@ -901,6 +936,7 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 
 	// No human-review label: only configured AutoMerge PRs are eligible.
 	if !cfg.AutoMerge {
+		dec.Reason = "auto-merge disabled"
 		return dec, nil
 	}
 	if isHighRiskDiff(res.diff, cfg.HighRiskPaths) {
@@ -909,6 +945,7 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 		}
 		rec.Reviewers = append([]string(nil), reviewers...)
 		s.logf("worker: workflow escalated high-risk PR key=%s label=%s", b.Key(), cfg.ReviewLabel)
+		dec.Reason = "high-risk PR escalated for human review"
 		return dec, nil
 	}
 	ok, reason, err := s.autoMergeReady(ctx, gc, project, pr, reviews, head, cfg)
@@ -919,6 +956,7 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 		if err := s.performWorkflowMerge(ctx, gc, project, b, res, rec, cfg); err != nil {
 			return nil, err
 		}
+		s.deleteMergeBlockedComment(ctx, gc, project, res, b.Number)
 		if rec.PostMergePending && !rec.PostMergeDone && !rec.Closeout && strings.TrimSpace(cfg.PostMergePrompt) != "" {
 			dec.Triggered = true
 			dec.Action = "pr_post_merge_cleanup"
@@ -929,6 +967,7 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 	}
 	if reason != "" {
 		s.logf("worker: workflow auto-merge not ready key=%s reason=%s", b.Key(), reason)
+		dec.Reason = reason
 	}
 	if maxID > rec.LastCommentID {
 		rec.LastCommentID = maxID
@@ -1158,6 +1197,135 @@ func parseTimeOrZero(raw string) time.Time {
 		return time.Time{}
 	}
 	return t.UTC()
+}
+
+// mergeBlockedReply builds the deterministic PR reply posted when a human
+// merge command cannot be honored because the merge guards are not satisfied.
+func mergeBlockedReply(reason, head string) string {
+	detail := strings.TrimSpace(reason)
+	switch {
+	case detail == "no designated reviewers":
+		detail = "未指定评审人：PR 没有请求 reviewer，且项目未配置 `workflow.pr.default_reviewers`。请先在项目配置中设置默认评审人，或在本 PR 上指定评审人。"
+	case detail == "pr not ready/mergeable":
+		detail = "PR 当前不可合并（可能存在冲突、仍为草稿，或 head 提交已变化）。"
+	case detail == "combined status unavailable":
+		detail = "无法获取当前提交的检查状态。"
+	case strings.HasPrefix(detail, "checks not successful:"):
+		state := strings.TrimSpace(strings.TrimPrefix(detail, "checks not successful:"))
+		if state == "" {
+			state = "unknown"
+		}
+		detail = fmt.Sprintf("当前提交的检查未通过（状态：`%s`）。", state)
+	case strings.HasPrefix(detail, "waiting confirmation from "):
+		reviewer := strings.TrimSpace(strings.TrimPrefix(detail, "waiting confirmation from "))
+		detail = fmt.Sprintf("等待指定评审人 @%s 确认当前提交。", reviewer)
+	case strings.HasPrefix(detail, "changes requested by "):
+		reviewer := strings.TrimSpace(strings.TrimPrefix(detail, "changes requested by "))
+		detail = fmt.Sprintf("评审人 @%s 要求修改当前提交。", reviewer)
+	case detail == "changes requested":
+		detail = "存在未解决的 Request changes 评审。"
+	default:
+		if detail == "" {
+			detail = "合并条件尚未满足。"
+		}
+	}
+	shortHead := strings.TrimSpace(head)
+	if len(shortHead) > 8 {
+		shortHead = shortHead[:8]
+	}
+	headLine := ""
+	if shortHead != "" {
+		headLine = fmt.Sprintf("\n\n当前 head：`%s`", shortHead)
+	}
+	return fmt.Sprintf("暂未合并 PR：%s%s\n\n请处理上述条件后再次评论合并命令。", detail, headLine)
+}
+
+func skipReasonDetail(reason string) string {
+	if detail := strings.TrimSpace(reason); detail != "" {
+		return detail
+	}
+	return "-"
+}
+
+// mergeBlockedMarker identifies the single persistent merge-block notice
+// comment on a PR. It is kept independent of delivery IDs so repeated merge
+// commands edit the same comment instead of piling up new ones.
+func mergeBlockedMarker(number int) string {
+	return fmt.Sprintf("<!-- forgeagent:merge-block pr=%d -->", number)
+}
+
+func findMergeBlockedComment(comments []gitea.Comment, botUsername string, number int) (int64, string) {
+	marker := mergeBlockedMarker(number)
+	for i := len(comments) - 1; i >= 0; i-- {
+		c := comments[i]
+		if strings.Contains(c.Body, marker) && isBotComment(c, botUsername) {
+			return c.ID, c.Body
+		}
+	}
+	return 0, ""
+}
+
+func (s *Supervisor) deleteMergeBlockedComment(ctx context.Context, gc *gitea.Client, project *ProjectConfig, res *resourceData, number int) {
+	if res == nil {
+		return
+	}
+	id, _ := findMergeBlockedComment(res.comments, project.BotUsername, number)
+	if id <= 0 {
+		return
+	}
+	if err := gc.DeleteComment(ctx, id); err != nil {
+		if gitea.IsNotFound(err) {
+			return
+		}
+		s.logf("worker: delete stale merge-block comment=%d failed: %v", id, err)
+	}
+}
+
+// postWorkflowNoticeReply upserts the single merge-block notice comment for a
+// handled workflow event (for example a rejected merge command). Repeated
+// merge commands edit the existing comment in place; other PR events never
+// touch it, so pushes/check updates cannot spam the PR.
+func (s *Supervisor) postWorkflowNoticeReply(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData, reply string) error {
+	reply = strings.TrimSpace(reply)
+	if reply == "" {
+		return nil
+	}
+	replayOf := replayOfForEvent(b)
+	body := buildReplyBodyWithReplay(
+		reply+"\n\n"+mergeBlockedMarker(b.Number),
+		s.cfg.WorkerID, s.agentRole(), b.Delivery, "merge-block-"+b.Delivery, replayOf,
+	)
+	commentID, existingBody := findMergeBlockedComment(res.comments, project.BotUsername, b.Number)
+	if commentID > 0 {
+		if existingBody == body {
+			s.logf("worker: workflow notice reply already current key=%s delivery=%s comment=%d", b.Key(), b.Delivery, commentID)
+			return nil
+		}
+		if _, err := gc.EditComment(ctx, commentID, body); err == nil {
+			s.logf("worker: workflow notice reply updated in place key=%s delivery=%s comment=%d", b.Key(), b.Delivery, commentID)
+		} else if gitea.IsNotFound(err) {
+			commentID = 0
+		} else {
+			return fmt.Errorf("edit workflow notice comment: %w", err)
+		}
+	}
+	if commentID == 0 {
+		created, err := gc.CreateComment(ctx, b.Number, body)
+		if err != nil {
+			return fmt.Errorf("post workflow notice comment: %w", err)
+		}
+		commentID = created.ID
+		s.logf("worker: workflow notice reply posted key=%s delivery=%s comment=%d", b.Key(), b.Delivery, commentID)
+	}
+	if err := s.store.AddReply(state.ReplyRecord{
+		Time: s.now().UTC().Format(time.RFC3339), WorkerID: s.cfg.WorkerID,
+		Project: b.Project, Key: b.Key(), Domain: b.Domain, Number: b.Number,
+		Delivery: b.Delivery, CommentID: commentID, ReplayOf: replayOf,
+		Bytes: len(body), Excerpt: excerpt(reply, 240),
+	}); err != nil {
+		s.logf("worker: record workflow notice reply audit failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
+	}
+	return nil
 }
 
 func hasMergeCommand(body string, commands []string) bool {

@@ -90,10 +90,11 @@ tests: [path/to/test]
 | [42](042-current-state-replay-and-trigger-comment-refs.md) | 重放语义为 Gitea 当前状态重评：不存 webhook body，仅记录定位元数据与触发评论 ID | active | architecture |
 | [43](043-gitea-webhook-delivery-debug-rpc.md) | 调测入口：operator 通过 control 按需读取 Gitea Webhook 投递原文，不落 ForgeAgent 存储 | superseded | api |
 | [44](044-remove-gitea-delivery-debug-entry.md) | 移除 Gitea 投递原文调试入口，只保留原始消息链接 | active | frontend |
-| [45](045-delivery-skip-reason.md) | 投递历史跳过原因：worker 在 processed marker 记录确定性原因并在历史展示 | active | storage |
+| [45](045-delivery-skip-reason.md) | 投递历史跳过原因：worker 在 processed marker 记录确定性原因并在历史展示 | amended | storage |
 | [46](046-ai-auto-claim-and-issue-implementation.md) | 设计批准后由 AI 自动认领并实现：项目配置 workflow.implementation + 固定守卫 | active | architecture |
 | [47](047-issue-pr-links-and-history-implementation.md) | 投递历史记录实现/PR 关联元数据，并建立 Issue↔PR 关系索引 | active | storage |
 | [48](048-mcp-context-mode.md) | 员工级只读 Gitea MCP 上下文模式：精简 prompt + OpenCode 运行时 MCP | active | architecture |
 | [49](049-implementation-resume-and-processed-marker.md) | 实现中断恢复与已完成投递不再误标 coalesced | active | architecture |
 | [50](050-design-confirmation-phrase-normalization.md) | 设计确认识别兼容 design-approved 与 已确定/已确认 等明确批准措辞 | active | architecture |
 | [51](051-configurable-exact-design-confirm-commands.md) | 设计确认改为项目自定义 confirm_commands 精确匹配（忽略大小写） | active | architecture |
+| [52](052-merge-blocked-pr-notice.md) | 合并命令被守卫拦截时在 PR 写回原因并保持单条通知（扩展决策 45） | active | architecture |

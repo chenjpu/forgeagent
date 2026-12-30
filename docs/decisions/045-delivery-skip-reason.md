@@ -2,15 +2,17 @@
 id: 45
 title: "投递历史跳过原因：worker 在 processed marker 记录确定性原因并在历史展示"
 area: storage
-status: active
+status: amended
 tags: [delivery, history, skip, reason, worker]
 related: [3, 40]
-changed_by: []
+changed_by: [52]
 code: [internal/state/store.go, internal/state/kv.go, internal/worker/supervisor.go, internal/database/models.go, internal/database/delivery_history.go, internal/control/delivery_history.go, web/src/pages/DeliveryHistoryTab.tsx]
 tests: [internal/worker/supervisor_test.go, internal/control/delivery_history_test.go]
 ---
 
 # 45. 投递历史跳过原因：worker 在 processed marker 记录确定性原因并在历史展示
+
+> 由决策 52 修订：`workflow_handled` 可携带确定性细节（`workflow_handled: <detail>`），控制台按前缀本地化展示；合并命令被拦截时另在 PR 维护单条原因通知评论。
 
 **In short:** worker 结束一个 accepted 投递但不产生回复时，在 processed marker 额外写入小写原因码（`not_triggered` / `project_paused` / `repo_mismatch` / `resource_not_found` / `unconfigured_project` / `workflow_handled`）；控制面历史投影将其写入 `delivery_attempts.reason` 与 `delivery_records.latest_reason`，历史列表、详情与尝试快照时间线展示可读原因；旧 worker 无原因时回退显示 `handled_without_reply`。
 

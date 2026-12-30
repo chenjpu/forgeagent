@@ -3,9 +3,9 @@
 package gitea
 
 import (
-	"encoding/base64"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -451,6 +451,15 @@ func (c *Client) EditComment(ctx context.Context, commentID int64, body string) 
 		return nil, err
 	}
 	return &updated, nil
+}
+
+// DeleteComment removes an issue/PR conversation comment.
+func (c *Client) DeleteComment(ctx context.Context, commentID int64) error {
+	if commentID <= 0 {
+		return errors.New("delete comment: invalid comment id")
+	}
+	path := "/issues/comments/" + strconv.FormatInt(commentID, 10)
+	return c.do(ctx, http.MethodDelete, c.apiURL(path, nil), nil, nil)
 }
 
 // ListRepoLabels returns all repository labels (for name -> id resolution).

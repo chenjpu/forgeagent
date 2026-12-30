@@ -1494,15 +1494,29 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 					return s.finishWithState(b, recID, "", &rec, res)
 				}
 			} else {
+				if strings.TrimSpace(wf.Reply) != "" {
+					if err := s.postWorkflowNoticeReply(ctx, gc, project, b, res, wf.Reply); err != nil {
+						return err
+					}
+				}
 				nowStr := s.now().UTC().Format(time.RFC3339)
 				rec.UpdatedAt = nowStr
 				updateCheckpoint(&rec, resourceDisplayTitle(res), currentContextStage(project, b, wf, &rec), 0, "", b.Delivery, "workflow", nowStr)
 				if err := s.store.PutResource(b.Key(), rec); err != nil {
 					return fmt.Errorf("persist workflow resource state: %w", err)
 				}
-				s.logf("worker: workflow handled without model turn key=%s delivery=%s kind=%s action=%s actor=%s",
-					b.Key(), b.Delivery, b.Kind, b.Action, b.Actor)
-				return s.finishWithReason(b, recID, "workflow_handled")
+				s.logf("worker: workflow handled without model turn key=%s delivery=%s kind=%s action=%s actor=%s reason=%s",
+					b.Key(), b.Delivery, b.Kind, b.Action, b.Actor, skipReasonDetail(wf.Reason))
+				reason := "workflow_handled"
+				if detail := strings.TrimSpace(wf.Reason); detail != "" {
+					reason += ": " + detail
+				}
+				if strings.TrimSpace(wf.Reply) != "" {
+					// A deterministic notice comment was posted, so this is a
+					// replied delivery rather than a no-reply skip (decision 45/52).
+					reason = ""
+				}
+				return s.finishWithReason(b, recID, reason)
 			}
 		}
 		if wf.Handled && wf.Triggered {

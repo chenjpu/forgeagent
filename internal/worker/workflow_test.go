@@ -42,6 +42,7 @@ type workflowFakeGitea struct {
 	merges          []map[string]any
 	mergedBody      map[string]any
 	deletedBranches []string
+	deletedComments []int64
 	patched         []map[string]any
 }
 
@@ -194,6 +195,23 @@ func (f *workflowFakeGitea) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(v)
+	}
+	// DELETE /issues/comments/{id}
+	if len(parts) == 3 && parts[0] == "issues" && parts[1] == "comments" && r.Method == http.MethodDelete {
+		id, _ := strconv.ParseInt(parts[2], 10, 64)
+		for n, list := range f.comments {
+			kept := make([]gitea.Comment, 0, len(list))
+			for _, c := range list {
+				if c.ID == id {
+					f.deletedComments = append(f.deletedComments, id)
+					continue
+				}
+				kept = append(kept, c)
+			}
+			f.comments[n] = kept
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
 	// PATCH /issues/comments/{id}
 	if len(parts) == 3 && parts[0] == "issues" && parts[1] == "comments" && r.Method == http.MethodPatch {
@@ -920,6 +938,156 @@ func TestWorkflowAutoMergeAndHighRiskEscalation(t *testing.T) {
 	}
 }
 
+func TestWorkflowMergeCommandSkipRepliesWithReason(t *testing.T) {
+	processedReason := func(t *testing.T, store state.Store, delivery string) string {
+		t.Helper()
+		lookup, ok := store.(interface {
+			GetProcessedDelivery(string) (state.ProcessedDelivery, bool, error)
+		})
+		if !ok {
+			t.Fatal("store lacks GetProcessedDelivery")
+		}
+		rec, found, err := lookup.GetProcessedDelivery("demo:" + delivery)
+		if err != nil || !found {
+			t.Fatalf("processed marker missing delivery=%s found=%v err=%v", delivery, found, err)
+		}
+		return rec.Reason
+	}
+	lastComment := func(t *testing.T, g *workflowFakeGitea, number int) gitea.Comment {
+		t.Helper()
+		comments := g.commentsFor(number)
+		if len(comments) == 0 {
+			t.Fatalf("no comments for #%d", number)
+		}
+		return comments[len(comments)-1]
+	}
+
+	t.Run("no designated reviewers", func(t *testing.T) {
+		g, o, sup, store := newWorkflowFixture(t)
+		sup.projects["demo"].Workflow.PR.DefaultReviewers = nil
+		pr := gitea.PullRequest{Title: "PR no reviewers", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+		pr.Head.Ref = "feat/no-reviewers"
+		pr.Head.SHA = "sha-no-reviewers"
+		pr.Base.Ref = "main"
+		pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+		g.seedPR(25, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+		g.status["sha-no-reviewers"] = "success"
+		g.addComment(25, "alice", "@agent 可合并")
+
+		delivery := "skip-no-reviewers"
+		if err := sup.handle(context.Background(), workflowEvent(event.DomainPR, "comment", "created", delivery, 25, "alice")); err != nil {
+			t.Fatalf("handle: %v", err)
+		}
+		if len(g.merges) != 0 || len(o.prompts("ses_1")) != 0 {
+			t.Fatalf("must not merge or call model: merges=%d prompts=%d", len(g.merges), len(o.prompts("ses_1")))
+		}
+		reply := lastComment(t, g, 25)
+		if reply.User.Login != "botuser" || !strings.Contains(reply.Body, "暂未合并 PR") ||
+			!strings.Contains(reply.Body, "未指定评审人") || !strings.Contains(reply.Body, "delivery="+delivery+" ") {
+			t.Fatalf("skip reply = %+v", reply)
+		}
+		if got := processedReason(t, store, delivery); got != "" {
+			t.Fatalf("processed reason = %q, want empty after notice reply", got)
+		}
+		firstReplyID := reply.ID
+
+		// A later merge command after config/CI changes updates the same single
+		// notice comment in place instead of posting another one.
+		sup.projects["demo"].Workflow.PR.DefaultReviewers = []string{"alice"}
+		g.status["sha-no-reviewers"] = "failure"
+		g.addComment(25, "alice", "@agent 可合并")
+		delivery2 := "skip-checks-after-update"
+		if err := sup.handle(context.Background(), workflowEvent(event.DomainPR, "comment", "created", delivery2, 25, "alice")); err != nil {
+			t.Fatalf("handle second: %v", err)
+		}
+		replies := 0
+		for _, c := range g.commentsFor(25) {
+			if c.User.Login == "botuser" && strings.Contains(c.Body, "forgeagent:merge-block pr=25") {
+				replies++
+				if c.ID != firstReplyID || !strings.Contains(c.Body, "检查未通过") || !strings.Contains(c.Body, "failure") {
+					t.Fatalf("updated merge-block reply = %+v", c)
+				}
+			}
+		}
+		if replies != 1 {
+			t.Fatalf("merge-block replies = %d, want 1", replies)
+		}
+		if len(g.commentEdits) == 0 {
+			t.Fatal("expected merge-block comment edit")
+		}
+		if got := processedReason(t, store, delivery2); got != "" {
+			t.Fatalf("second processed reason = %q, want empty after notice reply", got)
+		}
+
+		// Once checks pass and the merge succeeds, the stale notice is removed.
+		g.status["sha-no-reviewers"] = "success"
+		g.addComment(25, "alice", "@agent 可合并")
+		if err := sup.handle(context.Background(), workflowEvent(event.DomainPR, "comment", "created", "merge-after-skip", 25, "alice")); err != nil {
+			t.Fatalf("handle merge: %v", err)
+		}
+		if len(g.merges) != 1 {
+			t.Fatalf("merges = %d, want 1", len(g.merges))
+		}
+		for _, c := range g.commentsFor(25) {
+			if strings.Contains(c.Body, "forgeagent:merge-block pr=25") {
+				t.Fatalf("merge-block reply not deleted after merge: %+v", c)
+			}
+		}
+		if len(g.deletedComments) != 1 || g.deletedComments[0] != firstReplyID {
+			t.Fatalf("deleted comments = %v, want [%d]", g.deletedComments, firstReplyID)
+		}
+	})
+
+	t.Run("auto-merge disabled keeps detail in processed reason", func(t *testing.T) {
+		g, o, sup, store := newWorkflowFixture(t)
+		sup.projects["demo"].Workflow.PR.AutoMerge = false
+		pr := gitea.PullRequest{Title: "PR auto-merge off", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+		pr.Head.Ref = "feat/auto-off"
+		pr.Head.SHA = "sha-auto-off"
+		pr.Base.Ref = "main"
+		g.seedPR(27, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}})
+		g.status["sha-auto-off"] = "success"
+		delivery := "skip-auto-off"
+		if err := sup.handle(context.Background(), workflowEvent(event.DomainPR, "state", "opened", delivery, 27, "alice")); err != nil {
+			t.Fatalf("handle: %v", err)
+		}
+		if len(g.merges) != 0 || len(o.prompts("ses_1")) != 0 || len(g.commentsFor(27)) != 0 {
+			t.Fatalf("must stay silent: merges=%d prompts=%d comments=%d", len(g.merges), len(o.prompts("ses_1")), len(g.commentsFor(27)))
+		}
+		if got := processedReason(t, store, delivery); got != "workflow_handled: auto-merge disabled" {
+			t.Fatalf("processed reason = %q", got)
+		}
+	})
+
+	t.Run("checks not successful", func(t *testing.T) {
+		g, o, sup, store := newWorkflowFixture(t)
+		pr := gitea.PullRequest{Title: "PR failing checks", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+		pr.Head.Ref = "feat/checks-fail"
+		pr.Head.SHA = "sha-checks-fail"
+		pr.Base.Ref = "main"
+		pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+		g.seedPR(26, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+		g.status["sha-checks-fail"] = "failure"
+		g.addComment(26, "alice", "@agent 可合并")
+
+		delivery := "skip-checks-fail"
+		if err := sup.handle(context.Background(), workflowEvent(event.DomainPR, "comment", "created", delivery, 26, "alice")); err != nil {
+			t.Fatalf("handle: %v", err)
+		}
+		if len(g.merges) != 0 || len(o.prompts("ses_1")) != 0 {
+			t.Fatalf("must not merge or call model: merges=%d prompts=%d", len(g.merges), len(o.prompts("ses_1")))
+		}
+		reply := lastComment(t, g, 26)
+		if reply.User.Login != "botuser" || !strings.Contains(reply.Body, "暂未合并 PR") ||
+			!strings.Contains(reply.Body, "检查未通过") || !strings.Contains(reply.Body, "failure") {
+			t.Fatalf("skip reply = %+v", reply)
+		}
+		if got := processedReason(t, store, delivery); got != "" {
+			t.Fatalf("processed reason = %q, want empty after notice reply", got)
+		}
+	})
+}
+
 func TestWorkflowHumanReviewMergeCommandComment(t *testing.T) {
 	g, o, sup, _ := newWorkflowFixture(t)
 	ctx := context.Background()
@@ -1214,7 +1382,6 @@ func TestWorkflowPreassignedDesignApprovalAutoClaimsAndImplements(t *testing.T) 
 	}
 }
 
-
 func TestWorkflowImplementationResumesInterruptedClaim(t *testing.T) {
 	workflowJSON := `, "workflow": {
 		"enabled": true, "participants_only": true,
@@ -1272,14 +1439,13 @@ func TestWorkflowImplementationResumesInterruptedClaim(t *testing.T) {
 	}
 }
 
-
 func TestWorkflowDesignApprovalRequiresBotMention(t *testing.T) {
 	g, o, sup, store := newWorkflowFixture(t)
 	ctx := context.Background()
 	g.seedIssue(40, gitea.Issue{
 		Title: "Design me", Body: "Need design", State: "open", User: gitea.User{Login: "alice"},
 		Assignees: []gitea.User{{Login: "alice"}},
-		Labels: []gitea.Label{{ID: 2, Name: "status/needs-design-review"}},
+		Labels:    []gitea.Label{{ID: 2, Name: "status/needs-design-review"}},
 	})
 	g.addComment(40, "botuser", "@agent design r1 <!-- forgeagent:v1 delivery=r1 msg=m worker_id=worker-1 -->")
 	if err := store.PutResource("gitea/demo/issue/40", state.ResourceState{
@@ -1311,7 +1477,6 @@ func TestWorkflowDesignApprovalRequiresBotMention(t *testing.T) {
 	}
 }
 
-
 func TestMergeCommandWhitespaceNormalization(t *testing.T) {
 	commands := []string{"  LGTM  ", "可以合并", "/merge"}
 	for _, body := range []string{
@@ -1338,7 +1503,6 @@ func TestMergeCommandWhitespaceNormalization(t *testing.T) {
 		t.Fatal("mergeCommandOnly must reject comments with review feedback")
 	}
 }
-
 
 func TestWorkflowOnboardingEventCreatesIssuePR(t *testing.T) {
 	workflowJSON := `, "workflow": {

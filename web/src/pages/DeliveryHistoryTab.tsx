@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { AsyncView } from "../components/AsyncView";
 import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { deliveryClient, projectClient } from "../lib/clients";
+import { formatDeliverySkipReason } from "../lib/deliveryReason";
 import { errorMessageKey } from "../lib/errors";
 import { matchesQuery, uniqueSorted } from "../lib/filter";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
@@ -101,28 +102,7 @@ export function DeliveryHistoryTab() {
         return status || "-";
     }
   };
-  const skipReasonLabel = (reason: string) => {
-    switch (reason) {
-      case "not_triggered":
-        return t("deliveries.reasonNotTriggered");
-      case "project_paused":
-        return t("deliveries.reasonProjectPaused");
-      case "repo_mismatch":
-        return t("deliveries.reasonRepoMismatch");
-      case "resource_not_found":
-        return t("deliveries.reasonResourceNotFound");
-      case "unconfigured_project":
-        return t("deliveries.reasonUnconfiguredProject");
-      case "workflow_handled":
-        return t("deliveries.reasonWorkflowHandled");
-      case "coalesced":
-        return t("deliveries.reasonCoalesced");
-      case "handled_without_reply":
-        return t("deliveries.reasonHandledWithoutReply");
-      default:
-        return reason || "-";
-    }
-  };
+  const skipReasonLabel = (reason: string) => formatDeliverySkipReason(reason);
   const triggerLabel = (trigger: string) => {
     switch (trigger) {
       case "initial":
