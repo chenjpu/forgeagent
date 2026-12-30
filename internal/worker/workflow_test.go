@@ -452,7 +452,7 @@ func TestWorkflowDesignRoundsAndLabels(t *testing.T) {
 	}
 
 	// Review comment triggers a new round as a new comment (old r1 preserved).
-	g.addComment(10, "alice", "请补充失败回滚")
+	g.addComment(10, "alice", "@agent 请补充失败回滚")
 	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "d2", 10, "alice")); err != nil {
 		t.Fatalf("handle d2: %v", err)
 	}
@@ -1290,5 +1290,44 @@ func TestWorkflowImplementationResumesInterruptedClaim(t *testing.T) {
 	rec, _ := f.resource("gitea/demo/issue/33")
 	if rec.ImplementationState != "pr_created" || rec.ImplementationDelivery != "impl-resume" || rec.ImplementationPRNumber == 0 {
 		t.Fatalf("state after resume = %+v", rec)
+	}
+}
+
+
+func TestWorkflowDesignApprovalRequiresBotMention(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	g.seedIssue(40, gitea.Issue{
+		Title: "Design me", Body: "Need design", State: "open", User: gitea.User{Login: "alice"},
+		Assignees: []gitea.User{{Login: "alice"}},
+		Labels: []gitea.Label{{ID: 2, Name: "status/needs-design-review"}},
+	})
+	g.addComment(40, "botuser", "@agent design r1 <!-- forgeagent:v1 delivery=r1 msg=m worker_id=worker-1 -->")
+	if err := store.PutResource("gitea/demo/issue/40", state.ResourceState{
+		DesignRound: 1, DesignCommentID: 1, DesignPhase: "review", LastCommentID: 1, SessionID: "ses_1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Bare confirmation without addressing the bot must not approve or reply.
+	g.addComment(40, "alice", "已确定，进入开发")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "bare-approve", 40, "alice")); err != nil {
+		t.Fatalf("handle bare confirmation: %v", err)
+	}
+	if issue := g.issue(40); hasLabel(issue.Labels, "status/design-approved") || !hasLabel(issue.Labels, "status/needs-design-review") {
+		t.Fatalf("bare confirmation changed labels: %v", issue.Labels)
+	}
+	if len(g.commentsFor(40)) != 2 || len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("bare confirmation should be ignored: comments=%d prompts=%d", len(g.commentsFor(40)), len(o.prompts("ses_1")))
+	}
+	// Explicit mention still triggers deterministic approval without a model turn.
+	g.addComment(40, "alice", "@agent 已确定，进入开发")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "mention-approve", 40, "alice")); err != nil {
+		t.Fatalf("handle mentioned confirmation: %v", err)
+	}
+	if issue := g.issue(40); !hasLabel(issue.Labels, "status/design-approved") || hasLabel(issue.Labels, "status/needs-design-review") {
+		t.Fatalf("mentioned confirmation labels = %v", issue.Labels)
+	}
+	if len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("mentioned confirmation should not call model: prompts=%d", len(o.prompts("ses_1")))
 	}
 }

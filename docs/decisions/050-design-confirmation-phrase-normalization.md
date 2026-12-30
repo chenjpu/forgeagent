@@ -19,6 +19,7 @@ tests: [internal/worker/workflow_test.go]
 - `isDesignConfirmation` 在移除 mention、拒绝引用/问题/修改意见之前，将常见明确批准措辞归一到既有强确认 token（`approved/确定/确认/同意/批准`）。
 - 仍保留长度、引用、否定词、修改/评审意见等严格拒绝规则，不扩大歧义批准范围。
 - 确定性命中后走 `design_approve`：加 `status/design-approved` 并移除 review/in-progress 标签，后续按项目 `workflow.implementation` 配置决定是否自动认领实现。
+- **显式指定机器人**：review 阶段的评论必须 @机器人（项目 `mention_names` 或 `bot_username`）或命中配置的 slash command，才会进入设计确认/修订；未 @ 机器人的裸“确认/已确定”评论被忽略（不审批、不改标签、不调用模型）。人类直接添加 `status/design-approved` 标签仍然生效；assignee 不作为调用机器人的依据。
 
 ## 结果与影响
 

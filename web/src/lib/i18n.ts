@@ -339,12 +339,12 @@ const resources = {
         designConfirmationRulesReadOnly: "内置只读",
         designConfirmationRulesHint:
           "确定性识别规则由 worker 内置，项目暂不支持扩展；符合以下规则且评论长度不超过 {{max}} 字符时才自动确认。",
-        designConfirmationStrong: "确认词（评论需由这些词及可选礼貌词组成）",
+        designConfirmationStrong: "确认词（评论需明确 @机器人，由这些词及可选礼貌词组成）",
         designConfirmationNormalize: "常见归一化短语（{{count}}）",
         designConfirmationPolite: "可附带礼貌词：{{phrases}}",
         designConfirmationReject: "拒绝 / 歧义词（命中任一即不自动确认，{{count}}）",
         designConfirmationRulesBehavior:
-          "命中确认后自动添加 status/design-approved 并移除 review/design-in-progress 标签；直接由人类添加 status/design-approved 标签也会生效。是否自动认领实现仍取决于 workflow.implementation、单一 assignee 与 publish.enabled。",
+          "评论必须明确 @机器人 或使用配置的命令才会进入设计确认/修订；未指定机器人的评论不会触发审批。命中确认后自动添加 status/design-approved 并移除 review/design-in-progress 标签；直接由人类添加 status/design-approved 标签也会生效。是否自动认领实现仍取决于 workflow.implementation、单一 assignee 与 publish.enabled。",
         workflowDesignPlaceholder: "占位评论文案",
         workflowDesignPlaceholderHint: "支持 {round} 占位符；留空使用默认文案",
         workflowDesignPrompt: "设计 prompt 追加说明",

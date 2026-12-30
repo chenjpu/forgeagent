@@ -244,6 +244,27 @@ func (s *Supervisor) evaluateWorkflow(ctx context.Context, gc *gitea.Client, pro
 	return s.evaluateDesignWorkflow(ctx, gc, project, b, res, rec)
 }
 
+func commentAddressedToBot(project *ProjectConfig, c gitea.Comment) bool {
+	if project == nil {
+		return false
+	}
+	names := append([]string(nil), project.Triggers.MentionNames...)
+	if bot := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(project.BotUsername)), "@"); bot != "" {
+		names = append(names, "@"+bot)
+	}
+	for _, name := range names {
+		if containsMention(c.Body, name) {
+			return true
+		}
+	}
+	for _, cmd := range project.Triggers.SlashCommands {
+		if containsSlashCommand(c.Body, cmd) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData, rec *stateResource) (*workflowDecision, error) {
 	cfg := project.Workflow.Design
 	maxID := maxCommentID(res.comments)
@@ -308,6 +329,12 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 		}
 		newHuman = append(newHuman, c)
 	}
+	addressedHuman := make([]gitea.Comment, 0, len(newHuman))
+	for _, c := range newHuman {
+		if commentAddressedToBot(project, c) {
+			addressedHuman = append(addressedHuman, c)
+		}
+	}
 	mentionTriggered := false
 	for _, c := range newHuman {
 		for _, name := range append(append([]string(nil), project.Triggers.MentionNames...), mentionName(project.BotUsername)) {
@@ -365,7 +392,7 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 			if c.ID != b.TriggerCommentID || isBotComment(c, project.BotUsername) {
 				continue
 			}
-			if isDesignConfirmation(c.Body) {
+			if commentAddressedToBot(project, c) && isDesignConfirmation(c.Body) {
 				dec.Action = "design_approve"
 				dec.NewComments = []gitea.Comment{c}
 				dec.ApprovalCommentID = c.ID
@@ -411,13 +438,21 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 		}
 		return dec, nil
 	}
+	// Review comments/commands must explicitly address the bot (@mention or
+	// configured slash command); bare human-to-human comments are ignored.
+	if len(addressedHuman) == 0 {
+		if maxID > rec.LastCommentID {
+			rec.LastCommentID = maxID
+		}
+		return dec, nil
+	}
 	// Human confirmation in the review phase is deterministic approval: worker
 	// syncs status/design-approved on the human's behalf (recording actor,
 	// comment and design round) and posts a short confirmation without a
 	// model call. Negative/change-request comments still enter design_review.
-	if confirm, ok := designConfirmationComment(newHuman); ok {
+	if confirm, ok := designConfirmationComment(addressedHuman); ok {
 		dec.Action = "design_approve"
-		dec.NewComments = newHuman
+		dec.NewComments = addressedHuman
 		dec.ApprovalCommentID = confirm.ID
 		dec.ApprovalActor = confirm.User.Login
 		dec.PreLabelsAdd = []string{cfg.ApprovedLabel}
@@ -437,13 +472,13 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 	dec.Round = round
 	dec.Placeholder = true
 	dec.EditPlaceholder = true
-	dec.NewComments = newHuman
+	dec.NewComments = addressedHuman
 	clearApprovalState(rec)
 	dec.PreLabelsRemove = []string{cfg.ReviewLabel}
 	dec.PreLabelsAdd = []string{cfg.InProgressLabel}
 	dec.PostLabelsAdd = []string{cfg.ReviewLabel}
 	dec.PostLabelsRemove = []string{cfg.InProgressLabel}
-	dec.Instructions = designInstructions(project, cfg, prompt, round, labels, assigneeNames(issue, nil), newHuman, nil)
+	dec.Instructions = designInstructions(project, cfg, prompt, round, labels, assigneeNames(issue, nil), addressedHuman, nil)
 	return dec, nil
 }
 
