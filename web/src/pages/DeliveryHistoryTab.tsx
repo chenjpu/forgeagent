@@ -1,5 +1,5 @@
 import { ExportOutlined, EyeOutlined, PlayCircleOutlined, SearchOutlined } from "@ant-design/icons";
-import { Alert, App, Button, Descriptions, Drawer, Input, Select, Space, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Descriptions, Drawer, Input, Select, Space, Switch, Table, Tag, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,7 +9,7 @@ import { overviewQueryKey, useMe } from "../features/auth/hooks";
 import { deliveryClient, projectClient } from "../lib/clients";
 import { formatDeliverySkipReason } from "../lib/deliveryReason";
 import { errorMessageKey } from "../lib/errors";
-import { matchesQuery, uniqueSorted } from "../lib/filter";
+import { isSkippedHistoryHidden, matchesQuery, uniqueSorted } from "../lib/filter";
 import { POLL_FAST_MS, pollQuery } from "../lib/polling";
 import { formatDateTime } from "../lib/time";
 import type { DeliveryAttempt, DeliveryRecord } from "../gen/forgeagent/v1/delivery_pb";
@@ -42,6 +42,7 @@ export function DeliveryHistoryTab() {
   const [query, setQuery] = useState("");
   const [projectFilter, setProjectFilter] = useState<string | undefined>();
   const [statusFilter, setStatusFilter] = useState<string | undefined>();
+  const [showSkipped, setShowSkipped] = useState(false);
   const [detail, setDetail] = useState<DeliveryRecord | null>(null);
 
   const history = useQuery({
@@ -176,6 +177,7 @@ export function DeliveryHistoryTab() {
     () =>
       rows.filter(
         (rec) =>
+          !isSkippedHistoryHidden(rec.status, showSkipped, statusFilter) &&
           (!projectFilter || rec.project === projectFilter) &&
           (!statusFilter || rec.status === statusFilter) &&
           matchesQuery(
@@ -197,13 +199,14 @@ export function DeliveryHistoryTab() {
             ...(rec.linkedIssues ?? []).map((n) => `#${n}`),
           ),
       ),
-    [projectFilter, query, rows, statusFilter],
+    [projectFilter, query, rows, showSkipped, statusFilter],
   );
   const hasFilters = Boolean(query.trim() || projectFilter || statusFilter);
   const clearFilters = () => {
     setQuery("");
     setProjectFilter(undefined);
     setStatusFilter(undefined);
+    setShowSkipped(false);
   };
   const detailRecord = detailQuery.data?.delivery ?? detail;
   const detailAttempts = detailQuery.data?.delivery?.attempts ?? detailRecord?.attempts ?? [];
@@ -252,6 +255,10 @@ export function DeliveryHistoryTab() {
                   options={statusOptions}
                   style={{ width: 160 }}
                 />
+                <Space size={6}>
+                  <Switch size="small" checked={showSkipped} onChange={setShowSkipped} />
+                  <Typography.Text type="secondary">{t("deliveries.showSkipped")}</Typography.Text>
+                </Space>
                 <Button onClick={clearFilters} disabled={!hasFilters}>
                   {t("common.clearFilters")}
                 </Button>

@@ -532,6 +532,7 @@ const resources = {
         triggerDlqReplay: "死信重放",
         statusSuccess: "成功",
         statusSkipped: "已跳过",
+        showSkipped: "显示跳过事件",
         statusFailed: "失败",
         statusDlq: "死信",
         statusIgnored: "已忽略",
