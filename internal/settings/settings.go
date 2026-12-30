@@ -460,6 +460,85 @@ type AgentSettings struct {
 	Model      string            `json:"model,omitempty"`
 	Role       string            `json:"role,omitempty"`
 	Guardrails *GuardrailsConfig `json:"guardrails,omitempty"`
+	MCP        *MCPConfig        `json:"mcp,omitempty"`
+}
+
+// DefaultMCPServerName is the OpenCode runtime MCP server name managed by
+// ForgeAgent unless overridden in employee settings.
+const DefaultMCPServerName = "forgeagent-gitea"
+
+// DefaultMCPAllowedTools is the read-only gitea-mcp tool allowlist used when
+// MCP is enabled without an explicit list.
+var DefaultMCPAllowedTools = []string{
+	"issue_read", "list_issues", "pull_request_read", "get_file_contents",
+	"get_repository_tree", "search_issues", "search_code", "branch_read",
+	"commit_read", "repo_read", "label_read", "release_read", "tag_read",
+	"wiki_read", "get_me",
+}
+
+// MCPConfig configures the optional read-only Gitea MCP context mode for one
+// virtual employee. Token is a secret: API views must only expose token_set.
+type MCPConfig struct {
+	Enabled      bool     `json:"enabled,omitempty"`
+	ServerName   string   `json:"server_name,omitempty"`
+	URL          string   `json:"url,omitempty"`
+	Token        string   `json:"token,omitempty"`
+	AllowedTools []string `json:"allowed_tools,omitempty"`
+}
+
+// NormalizeMCPConfig validates and fills defaults for employee MCP settings.
+// Nil means MCP is not configured/disabled. Token is required only when the
+// caller expects authenticated access; validation stays permissive so existing
+// secret values can be preserved by the control layer before save.
+func NormalizeMCPConfig(raw *MCPConfig) (*MCPConfig, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	out := &MCPConfig{
+		Enabled:    raw.Enabled,
+		ServerName: strings.TrimSpace(raw.ServerName),
+		URL:        strings.TrimSpace(raw.URL),
+		Token:      strings.TrimSpace(raw.Token),
+	}
+	if out.ServerName == "" {
+		out.ServerName = DefaultMCPServerName
+	}
+	if len(out.ServerName) > 64 {
+		return nil, errors.New("mcp.server_name is too long (max 64)")
+	}
+	for _, r := range out.ServerName {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			continue
+		}
+		return nil, fmt.Errorf("invalid mcp.server_name %q (want letters, numbers, hyphens or underscores)", out.ServerName)
+	}
+	if out.Enabled {
+		if out.URL == "" {
+			return nil, errors.New("mcp.url is required when mcp.enabled is true")
+		}
+		u, err := url.Parse(out.URL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return nil, fmt.Errorf("invalid mcp.url %q (want http or https URL)", out.URL)
+		}
+	}
+	seen := map[string]bool{}
+	var tools []string
+	for _, rawTool := range raw.AllowedTools {
+		tool := strings.TrimSpace(rawTool)
+		if tool == "" || seen[tool] {
+			continue
+		}
+		seen[tool] = true
+		tools = append(tools, tool)
+		if len(tools) > 128 {
+			return nil, errors.New("too many mcp.allowed_tools (max 128)")
+		}
+	}
+	if len(tools) == 0 {
+		tools = append([]string(nil), DefaultMCPAllowedTools...)
+	}
+	out.AllowedTools = tools
+	return out, nil
 }
 
 // GuardrailsConfig is the online per-agent AI risk profile (rate limits,
@@ -608,7 +687,11 @@ func NormalizeAgentSettings(ws AgentSettings) (AgentSettings, error) {
 	if err != nil {
 		return AgentSettings{}, err
 	}
-	return AgentSettings{Projects: projects, Model: model, Role: role, Guardrails: guardrails}, nil
+	mcp, err := NormalizeMCPConfig(ws.MCP)
+	if err != nil {
+		return AgentSettings{}, err
+	}
+	return AgentSettings{Projects: projects, Model: model, Role: role, Guardrails: guardrails, MCP: mcp}, nil
 }
 
 // NormalizeWorkerSettings is the compatibility entry point for the platform

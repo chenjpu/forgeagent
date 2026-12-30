@@ -165,6 +165,7 @@ message WorkerSettings {
   string model = 2;
   string role = 3;
   Guardrails guardrails = 4;
+  McpConfig mcp = 5;
 }
 
 // AgentSettings owns the platform-managed behavior of a digital employee:
@@ -175,6 +176,18 @@ message AgentSettings {
   string model = 2;
   string role = 3;
   Guardrails guardrails = 4;
+  McpConfig mcp = 5;
+}
+
+// McpConfig configures the optional read-only Gitea MCP context mode for one
+// virtual employee. Token is write-only; reads expose token_set instead.
+message McpConfig {
+  bool enabled = 1;
+  string server_name = 2;
+  string url = 3;
+  string token = 4;
+  bool token_set = 5;
+  repeated string allowed_tools = 6;
 }
 
 message ListWorkersRequest {}

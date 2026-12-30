@@ -330,3 +330,28 @@ func TestNormalizeWorkflowConfigImplementation(t *testing.T) {
 		t.Fatal("implementation claim label must not collide with design labels")
 	}
 }
+
+
+func TestNormalizeMCPConfig(t *testing.T) {
+	cfg, err := NormalizeMCPConfig(&MCPConfig{Enabled: true, URL: " http://127.0.0.1:18080/mcp "})
+	if err != nil {
+		t.Fatalf("NormalizeMCPConfig: %v", err)
+	}
+	if cfg.ServerName != DefaultMCPServerName || cfg.URL != "http://127.0.0.1:18080/mcp" || len(cfg.AllowedTools) == 0 {
+		t.Fatalf("normalized mcp = %+v", cfg)
+	}
+	if _, err := NormalizeMCPConfig(&MCPConfig{Enabled: true, URL: "file:///tmp/x"}); err == nil {
+		t.Fatal("non-http mcp url accepted")
+	}
+	if _, err := NormalizeMCPConfig(&MCPConfig{Enabled: true}); err == nil {
+		t.Fatal("enabled mcp without url accepted")
+	}
+	if _, err := NormalizeMCPConfig(&MCPConfig{Enabled: true, URL: "http://x/mcp", ServerName: "bad name"}); err == nil {
+		t.Fatal("invalid mcp server name accepted")
+	}
+	raw := AgentSettings{Projects: []string{"demo"}, Role: AgentRoleViewer, MCP: &MCPConfig{Enabled: true, URL: "http://x/mcp", Token: " secret ", AllowedTools: []string{" issue_read ", "issue_read", ""}}}
+	ws, err := NormalizeAgentSettings(raw)
+	if err != nil || ws.MCP == nil || ws.MCP.Token != "secret" || len(ws.MCP.AllowedTools) != 1 || ws.MCP.AllowedTools[0] != "issue_read" {
+		t.Fatalf("NormalizeAgentSettings mcp = %+v err=%v", ws.MCP, err)
+	}
+}

@@ -56,6 +56,46 @@ interface AgentFormValues {
   guardrails_max_per_day?: number;
   guardrails_max_failures?: number;
   guardrails_cooldown?: string;
+  mcp_enabled?: boolean;
+  mcp_server_name?: string;
+  mcp_url?: string;
+  mcp_token?: string;
+  mcp_allowed_tools?: string[];
+}
+
+const defaultMcpTools = [
+  "issue_read",
+  "list_issues",
+  "pull_request_read",
+  "get_file_contents",
+  "get_repository_tree",
+  "search_issues",
+  "search_code",
+  "branch_read",
+  "commit_read",
+  "repo_read",
+  "label_read",
+  "release_read",
+  "tag_read",
+  "wiki_read",
+  "get_me",
+];
+
+function mcpFromValues(input: AgentFormValues) {
+  const configured =
+    input.mcp_enabled !== undefined ||
+    Boolean(input.mcp_server_name?.trim()) ||
+    Boolean(input.mcp_url?.trim()) ||
+    Boolean(input.mcp_token?.trim()) ||
+    (input.mcp_allowed_tools?.length ?? 0) > 0;
+  if (!configured) return undefined;
+  return {
+    enabled: Boolean(input.mcp_enabled),
+    serverName: (input.mcp_server_name ?? "").trim(),
+    url: (input.mcp_url ?? "").trim(),
+    token: (input.mcp_token ?? "").trim(),
+    allowedTools: input.mcp_allowed_tools ?? [],
+  };
 }
 
 const defaultGuardrails = {
@@ -196,6 +236,7 @@ export function AgentsPage() {
           model: (input.model ?? "").trim(),
           role: input.role || "viewer",
           guardrails: guardrailsFromValues(input),
+          mcp: mcpFromValues(input),
         },
       }),
     onSuccess: async (res) => {
@@ -222,6 +263,7 @@ export function AgentsPage() {
           model: (input.model ?? "").trim(),
           role: input.role || "viewer",
           guardrails: guardrailsFromValues(input),
+          mcp: mcpFromValues(input),
         },
       }),
     onSuccess: async (res) => {
@@ -296,6 +338,11 @@ export function AgentsPage() {
       guardrails_max_per_day: defaultGuardrails.maxTriggersPerDay,
       guardrails_max_failures: defaultGuardrails.maxConsecutiveFailures,
       guardrails_cooldown: defaultGuardrails.cooldown,
+      mcp_enabled: false,
+      mcp_server_name: "forgeagent-gitea",
+      mcp_url: "",
+      mcp_token: "",
+      mcp_allowed_tools: [...defaultMcpTools],
     });
     setFormOpen(true);
   };
@@ -304,6 +351,7 @@ export function AgentsPage() {
     setEditAgent(agent);
     setFormTab("basic");
     const g = agent.settings?.guardrails;
+    const mcp = agent.settings?.mcp;
     form.setFieldsValue({
       worker_id: agent.workerId,
       name: agent.name ?? "",
@@ -317,6 +365,11 @@ export function AgentsPage() {
       guardrails_max_per_day: g?.maxTriggersPerDay || defaultGuardrails.maxTriggersPerDay,
       guardrails_max_failures: g?.maxConsecutiveFailures || defaultGuardrails.maxConsecutiveFailures,
       guardrails_cooldown: g?.cooldown || defaultGuardrails.cooldown,
+      mcp_enabled: Boolean(mcp?.enabled),
+      mcp_server_name: mcp?.serverName || "forgeagent-gitea",
+      mcp_url: mcp?.url ?? "",
+      mcp_token: "",
+      mcp_allowed_tools: mcp?.allowedTools?.length ? [...mcp.allowedTools] : [...defaultMcpTools],
     });
     setFormOpen(true);
   };
@@ -754,6 +807,47 @@ export function AgentsPage() {
           <Form.Item label={t("agents.model")} name="model" extra={t("agents.modelHint")}>
             <Input placeholder={t("agents.modelPlaceholder")} autoComplete="off" />
           </Form.Item>
+                  </>
+                ),
+              },
+              {
+                key: "mcp",
+                label: t("agents.formTabs.mcp"),
+                forceRender: true,
+                children: (
+                  <>
+                    <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "0 0 12px" }}>
+                      {t("agents.mcpHint")}
+                    </Typography.Paragraph>
+                    <Form.Item name="mcp_enabled" valuePropName="checked">
+                      <Checkbox>{t("agents.mcpEnabled")}</Checkbox>
+                    </Form.Item>
+                    <Form.Item label={t("agents.mcpServerName")} name="mcp_server_name" extra={t("agents.mcpServerNameHint")}>
+                      <Input placeholder="forgeagent-gitea" autoComplete="off" />
+                    </Form.Item>
+                    <Form.Item label={t("agents.mcpUrl")} name="mcp_url" extra={t("agents.mcpUrlHint")}>
+                      <Input placeholder="http://127.0.0.1:18080/mcp" autoComplete="off" />
+                    </Form.Item>
+                    <Form.Item
+                      label={t("agents.mcpToken")}
+                      name="mcp_token"
+                      extra={
+                        editAgent?.settings?.mcp?.tokenSet
+                          ? t("agents.mcpTokenKeepHint")
+                          : t("agents.mcpTokenHint")
+                      }
+                    >
+                      <Input.Password autoComplete="new-password" placeholder={t("agents.mcpTokenPlaceholder")} />
+                    </Form.Item>
+                    <Form.Item label={t("agents.mcpAllowedTools")} name="mcp_allowed_tools" extra={t("agents.mcpAllowedToolsHint")}>
+                      <Select
+                        mode="tags"
+                        allowClear
+                        tokenSeparators={[",", " "]}
+                        placeholder={t("agents.mcpAllowedToolsPlaceholder")}
+                        options={defaultMcpTools.map((tool) => ({ value: tool, label: tool }))}
+                      />
+                    </Form.Item>
                   </>
                 ),
               },

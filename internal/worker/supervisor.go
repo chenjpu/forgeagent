@@ -92,6 +92,9 @@ type Supervisor struct {
 	recentErrors map[string]state.WorkerError
 	errorOrder   []string
 
+	mcpMu      sync.Mutex
+	mcpApplied map[string]string
+
 	// Version-incompatible degraded mode: stop task work/leases but keep the
 	// heartbeat goroutine alive so the control plane can observe the worker.
 	workCancelMu sync.Mutex
@@ -150,6 +153,7 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 		projectLeaseInterval: 5 * time.Second,
 		primaryFailoverGrace: 10 * time.Second,
 		sessionOwnerInstance: computeSessionOwnerInstance(cfg.WorkerID, cfg.OpenCode.URL),
+		mcpApplied:           make(map[string]string),
 	}
 	for i := range cfg.Projects {
 		p := &cfg.Projects[i]
@@ -1609,6 +1613,15 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	if err != nil {
 		return fmt.Errorf("prepare session workspace: %w", err)
 	}
+	mcpCfg := s.currentMCPConfig()
+	mcpEnabled := mcpCfg != nil && mcpCfg.Enabled
+	if mcpEnabled {
+		if err := s.ensureMCP(ctx, wsDir, mcpCfg); err != nil {
+			return fmt.Errorf("mcp_unavailable: %w", err)
+		}
+	} else if wsDir != "" {
+		s.clearAppliedMCP(ctx, wsDir, mcpCfg)
+	}
 	title := sessionTitle(project, b, res)
 	agent := project.Agent
 	if agent == "" {
@@ -1623,7 +1636,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		return fmt.Errorf("resolve model: %w", err)
 	}
 	perms := s.sessionPermissions(project, wsDir)
-	policy := sessionPolicyFingerprint(agent, modelRaw, wsDir, perms)
+	policy := sessionPolicyFingerprint(agent, modelRaw, wsDir, perms, mcpPolicyKey(mcpCfg))
 	contextStage := currentContextStage(project, b, wf, &rec)
 	sessionID := rec.SessionID
 	fresh := !hasSession
@@ -1695,11 +1708,18 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}
 
 		msgID = opencode.MessageIDForSession(b.Key(), b.Delivery, sessionID)
+		var mcpTools []string
+		mcpServer := ""
+		if mcpEnabled {
+			mcpServer = mcpCfg.ServerName
+			mcpTools = append([]string(nil), mcpCfg.AllowedTools...)
+		}
 		prompt := buildPrompt(promptInput{
 			Project: project, Event: b, Issue: res.issue, PR: res.pr, Comments: res.comments,
 			Decision: decision, Diff: res.diff, Fresh: fresh, BotUsername: project.BotUsername,
 			WorkspaceDir: wsDir, Publish: pubCtx != nil,
 			Rec: rec, ContextStage: contextStage,
+			MCPEnabled: mcpEnabled, MCPServerName: mcpServer, MCPAllowedTools: mcpTools,
 		})
 		text, usage, err := s.promptOpenCode(ctx, sessionID, msgID, prompt)
 		if err == nil {
@@ -1930,7 +1950,7 @@ func excerpt(s string, limit int) string {
 // sessionPermissions returns the effective OpenCode tool rules for a session.
 func (s *Supervisor) sessionPermissions(project *ProjectConfig, wsDir string) []opencode.PermissionRule {
 	profile, explicit := effectiveToolPolicy(project.ToolProfile, project.Permissions, s.cfg.OpenCode.ToolProfile, s.cfg.OpenCode.Permissions)
-	return buildSessionPermissions(profile, explicit, wsDir)
+	return buildSessionPermissionsWithMCP(profile, explicit, wsDir, s.currentMCPConfig())
 }
 
 // currentContextStage maps the current workflow phase into a coarse stage
@@ -2002,13 +2022,14 @@ func (s *Supervisor) sessionOwnerMatches(rec state.ResourceState) bool {
 // sessionPolicyFingerprint hashes the session-affecting policy so a change to
 // the workspace directory, agent or tool permissions recreates existing
 // sessions instead of silently keeping the old location/rules.
-func sessionPolicyFingerprint(agent, model, wsDir string, perms []opencode.PermissionRule) string {
+func sessionPolicyFingerprint(agent, model, wsDir string, perms []opencode.PermissionRule, mcpKey string) string {
 	payload, _ := json.Marshal(struct {
 		Agent       string                    `json:"agent"`
 		Model       string                    `json:"model"`
 		Directory   string                    `json:"directory"`
 		Permissions []opencode.PermissionRule `json:"permissions"`
-	}{Agent: agent, Model: model, Directory: wsDir, Permissions: perms})
+		MCP         string                    `json:"mcp,omitempty"`
+	}{Agent: agent, Model: model, Directory: wsDir, Permissions: perms, MCP: mcpKey})
 	sum := sha256.Sum256(payload)
 	return hex.EncodeToString(sum[:16])
 }

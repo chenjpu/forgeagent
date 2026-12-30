@@ -69,12 +69,39 @@ func guardrailsFromProto(in *v1.Guardrails) *settings.GuardrailsConfig {
 	}
 }
 
+func protoMcpConfig(in *settings.MCPConfig) *v1.McpConfig {
+	if in == nil {
+		return nil
+	}
+	return &v1.McpConfig{
+		Enabled:      in.Enabled,
+		ServerName:   in.ServerName,
+		Url:          in.URL,
+		TokenSet:     strings.TrimSpace(in.Token) != "",
+		AllowedTools: append([]string(nil), in.AllowedTools...),
+	}
+}
+
+func mcpConfigFromProto(in *v1.McpConfig) *settings.MCPConfig {
+	if in == nil {
+		return nil
+	}
+	return &settings.MCPConfig{
+		Enabled:      in.GetEnabled(),
+		ServerName:   in.GetServerName(),
+		URL:          in.GetUrl(),
+		Token:        in.GetToken(),
+		AllowedTools: append([]string(nil), in.GetAllowedTools()...),
+	}
+}
+
 func protoAgentSettings(ws settings.AgentSettings) *v1.AgentSettings {
 	return &v1.AgentSettings{
 		Projects:   append([]string(nil), ws.Projects...),
 		Model:      ws.Model,
 		Role:       ws.Role,
 		Guardrails: protoGuardrails(ws.Guardrails),
+		Mcp:        protoMcpConfig(ws.MCP),
 	}
 }
 
@@ -87,6 +114,7 @@ func settingsFromProto(in *v1.AgentSettings) settings.AgentSettings {
 		Model:      in.GetModel(),
 		Role:       in.GetRole(),
 		Guardrails: guardrailsFromProto(in.GetGuardrails()),
+		MCP:        mcpConfigFromProto(in.GetMcp()),
 	}
 }
 
@@ -438,6 +466,11 @@ func (h *connectService) UpdateAgent(ctx context.Context, req *v1.UpdateAgentReq
 	doc, _, err := s.loadDoc()
 	if err != nil {
 		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
+	}
+	if ws.MCP != nil && isMasked(ws.MCP.Token) {
+		if old := normalizedAgentSettings(doc, workerID); old.MCP != nil {
+			ws.MCP.Token = old.MCP.Token
+		}
 	}
 	agents, err := s.backend.ListAgents()
 	if err != nil {

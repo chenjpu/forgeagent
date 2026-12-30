@@ -1,0 +1,25 @@
+[Unit]
+Description=Gitea MCP Server (read-only HTTP)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=forgeagent
+Group=forgeagent
+WorkingDirectory=/opt/forgeagent
+EnvironmentFile=/etc/forgeagent/gitea-mcp.env
+ExecStart=gitea-mcp -t http -b 0.0.0.0 -p 18080 -H https://git.hgci.io -r -S issue,pull_request,repository,search
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+LimitNOFILE=65535
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=gitea-mcp
+
+[Install]
+WantedBy=multi-user.target

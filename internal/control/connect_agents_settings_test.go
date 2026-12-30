@@ -168,3 +168,67 @@ func TestAgentSettingsRolesPermissionsAndConsistency(t *testing.T) {
 		expectConnectCode(t, resp, body, "not_found")
 	}
 }
+
+
+func TestAgentMCPSettingsMaskAndPreserveToken(t *testing.T) {
+	giteaServer := newAgentGiteaServer(t)
+	mem := newMemBackend()
+	mem.doc = settings.Document{Revision: 1, Projects: []settings.Project{{
+		ID: "demo", GiteaURL: giteaServer.URL, Repo: "o/r", BotToken: "push-token", BotUsername: "bot",
+	}}}
+	cfg, err := ParseConfig([]byte(`{"admin_user":"admin","admin_password":"test-password","webhook_base_url":"http://relay.local"}`))
+	if err != nil {
+		t.Fatalf("ParseConfig: %v", err)
+	}
+	srv, err := NewServer(cfg, mem, &fakePublisher{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	ownerAuth := "Bearer " + loginTestUser(t, ts.URL, "admin", "test-password")
+
+	mcp := map[string]any{
+		"enabled": true, "serverName": "forgeagent-gitea",
+		"url": "http://127.0.0.1:18080/mcp", "token": "readonly-secret",
+		"allowedTools": []string{"issue_read", "list_issues"},
+	}
+	resp, body := rpcCall(t, ts.URL, "/forgeagent.v1.AgentService/CreateAgent", ownerAuth, map[string]any{
+		"workerId": "mcp-worker", "name": "mcp-worker",
+		"settings": map[string]any{"projects": []string{"demo"}, "role": "viewer", "mcp": mcp},
+	})
+	if resp.StatusCode != 200 {
+		t.Fatalf("create agent with mcp = %d %s", resp.StatusCode, body)
+	}
+	if strings.Contains(string(body), "readonly-secret") || !strings.Contains(string(body), `"tokenSet":true`) {
+		t.Fatalf("mcp token not masked in response: %s", body)
+	}
+	ws := mem.doc.Workers["mcp-worker"]
+	if ws.MCP == nil || !ws.MCP.Enabled || ws.MCP.Token != "readonly-secret" || len(ws.MCP.AllowedTools) != 2 {
+		t.Fatalf("stored mcp settings = %+v", ws.MCP)
+	}
+
+	// Blank/masked token on update preserves the existing secret.
+	mcp["token"] = ""
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.AgentService/UpdateAgent", ownerAuth, map[string]any{
+		"workerId": "mcp-worker", "name": "mcp-worker",
+		"settings": map[string]any{"projects": []string{"demo"}, "role": "viewer", "mcp": mcp},
+	})
+	if resp.StatusCode != 200 {
+		t.Fatalf("update mcp with blank token = %d %s", resp.StatusCode, body)
+	}
+	if got := mem.doc.Workers["mcp-worker"].MCP; got == nil || got.Token != "readonly-secret" {
+		t.Fatalf("update blank token lost secret: %+v", got)
+	}
+	mcp["token"] = "new-secret"
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.AgentService/UpdateAgent", ownerAuth, map[string]any{
+		"workerId": "mcp-worker", "name": "mcp-worker",
+		"settings": map[string]any{"projects": []string{"demo"}, "role": "viewer", "mcp": mcp},
+	})
+	if resp.StatusCode != 200 || strings.Contains(string(body), "new-secret") {
+		t.Fatalf("update mcp token = %d %s", resp.StatusCode, body)
+	}
+	if got := mem.doc.Workers["mcp-worker"].MCP; got == nil || got.Token != "new-secret" {
+		t.Fatalf("update mcp token not stored: %+v", got)
+	}
+}

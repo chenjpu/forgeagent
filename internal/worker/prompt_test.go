@@ -100,3 +100,43 @@ func TestBuildPromptPublishWorkspace(t *testing.T) {
 		t.Fatalf("publish instructions present without publish:\n%s", without)
 	}
 }
+
+
+func TestBuildPromptMCPModeUsesCompactContext(t *testing.T) {
+	p := testProject()
+	p.GiteaURL = "https://git.example"
+	issue := &gitea.Issue{Number: 102, Title: "MCP design", Body: "BIG ISSUE BODY SHOULD NOT BE INLINED", State: "open"}
+	b := eventEvent(event.DomainIssue, "comment", "edited")
+	b.Number = 102
+	b.TriggerCommentID = 4002
+	comments := []gitea.Comment{
+		humanComment(4001, "old thread message"),
+		humanComment(4002, "@agent please compare related issues"),
+		humanComment(4003, "recent follow up"),
+	}
+	d := Decision{Triggered: true, Reasons: []string{"comment"}, NewComments: []gitea.Comment{comments[1], comments[2]}, MaxCommentID: 4003}
+	out := buildPrompt(promptInput{
+		Project: p, Event: b, Issue: issue, Comments: comments, Decision: d,
+		Diff: "diff --git a/x b/x\n+big diff", Fresh: true, BotUsername: "agent-bot",
+		WorkspaceDir: "/ws", MCPEnabled: true, MCPServerName: "forgeagent-gitea",
+		MCPAllowedTools: []string{"issue_read", "list_issues"},
+	})
+	for _, want := range []string{
+		"MCP context mode", "forgeagent-gitea", "issue_read", "list_issues",
+		"Gitea resource URL:", "/issues/102", "Trigger comment URL:", "#issuecomment-4002",
+		"@agent please compare related issues", "recent follow up",
+		"read the complete Issue/PR description",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("mcp prompt missing %q\n%s", want, out)
+		}
+	}
+	for _, unwanted := range []string{"BIG ISSUE BODY SHOULD NOT BE INLINED", "old thread message", "big diff", "Current description:", "Conversation thread so far:"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("mcp prompt should not include %q\n%s", unwanted, out)
+		}
+	}
+	if strings.Contains(out, "Do not use tools") {
+		t.Errorf("mcp prompt must allow tools:\n%s", out)
+	}
+}

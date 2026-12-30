@@ -272,3 +272,48 @@ func TestLooksLikeToolCallLeak(t *testing.T) {
 		}
 	}
 }
+
+
+func TestMCPRuntimeAPI(t *testing.T) {
+	var methods []string
+	var putBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		methods = append(methods, r.Method+" "+r.URL.RequestURI())
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/mcp":
+			_, _ = w.Write([]byte(`{"data":[{"name":"forgeagent-gitea","status":{"status":"connected"}}]}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/experimental/mcp/forgeagent-gitea":
+			_ = json.NewDecoder(r.Body).Decode(&putBody)
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/experimental/mcp/forgeagent-gitea":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, "pw", "general")
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "ws")
+	servers, err := c.ListMCPServers(ctx, dir)
+	if err != nil || len(servers) != 1 || servers[0].Name != "forgeagent-gitea" || servers[0].Status != "connected" {
+		t.Fatalf("ListMCPServers = %+v err=%v", servers, err)
+	}
+	err = c.UpsertMCPServer(ctx, "forgeagent-gitea", dir, MCPRemoteConfig{
+		Type: "remote", URL: "http://127.0.0.1:18080/mcp",
+		Headers: map[string]string{"Authorization": "Bearer tok"},
+	})
+	if err != nil {
+		t.Fatalf("UpsertMCPServer: %v", err)
+	}
+	if err := c.RemoveMCPServer(ctx, "forgeagent-gitea", dir); err != nil {
+		t.Fatalf("RemoveMCPServer: %v", err)
+	}
+	if len(methods) != 3 || !strings.Contains(methods[0], "location%5Bdirectory%5D=") {
+		t.Fatalf("methods = %v", methods)
+	}
+	cfg, _ := putBody["config"].(map[string]any)
+	if cfg["type"] != "remote" || cfg["url"] != "http://127.0.0.1:18080/mcp" || cfg["oauth"] != false {
+		t.Fatalf("put body = %v", putBody)
+	}
+}

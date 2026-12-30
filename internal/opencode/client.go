@@ -282,6 +282,78 @@ func (c *Client) CreateSessionWithOptions(ctx context.Context, opts SessionOptio
 	return resp.Data.ID, nil
 }
 
+// MCPServerStatus is the runtime connection state of one OpenCode MCP server.
+type MCPServerStatus struct {
+	Name   string
+	Status string
+	Error  string
+}
+
+// MCPRemoteConfig configures a remote MCP server in OpenCode's runtime set.
+// OAuth is always sent as false for ForgeAgent-managed read-only servers.
+type MCPRemoteConfig struct {
+	Type    string            `json:"type"`
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers,omitempty"`
+	OAuth   bool              `json:"oauth"`
+}
+
+func mcpLocationPath(path, directory string) string {
+	directory = strings.TrimSpace(directory)
+	if directory == "" {
+		return path
+	}
+	q := url.Values{}
+	q.Set("location[directory]", directory)
+	return path + "?" + q.Encode()
+}
+
+// ListMCPServers returns MCP servers visible at the given workspace directory.
+func (c *Client) ListMCPServers(ctx context.Context, directory string) ([]MCPServerStatus, error) {
+	path := mcpLocationPath("/api/mcp", directory)
+	var resp struct {
+		Data []struct {
+			Name   string `json:"name"`
+			Status struct {
+				Status string `json:"status"`
+				Error  string `json:"error"`
+			} `json:"status"`
+		} `json:"data"`
+	}
+	if _, err := c.doJSON(ctx, http.MethodGet, path, nil, &resp); err != nil {
+		return nil, err
+	}
+	out := make([]MCPServerStatus, 0, len(resp.Data))
+	for _, item := range resp.Data {
+		out = append(out, MCPServerStatus{Name: item.Name, Status: item.Status.Status, Error: item.Status.Error})
+	}
+	return out, nil
+}
+
+// UpsertMCPServer adds or replaces an MCP server for the given workspace and
+// connects it immediately. Runtime MCP configuration is scoped by directory.
+func (c *Client) UpsertMCPServer(ctx context.Context, name, directory string, cfg MCPRemoteConfig) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errors.New("mcp server name is required")
+	}
+	path := mcpLocationPath("/api/experimental/mcp/"+url.PathEscape(name), directory)
+	body := map[string]any{"config": cfg}
+	_, err := c.doJSON(ctx, http.MethodPut, path, body, nil)
+	return err
+}
+
+// RemoveMCPServer removes a runtime MCP server from the given workspace.
+func (c *Client) RemoveMCPServer(ctx context.Context, name, directory string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errors.New("mcp server name is required")
+	}
+	path := mcpLocationPath("/api/experimental/mcp/"+url.PathEscape(name), directory)
+	_, err := c.doJSON(ctx, http.MethodDelete, path, nil, nil)
+	return err
+}
+
 // SendPrompt sends a prompt with a stable message id so retries are
 // idempotent.
 func (c *Client) SendPrompt(ctx context.Context, sessionID, messageID, text string) error {

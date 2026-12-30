@@ -1076,6 +1076,7 @@ func (h *connectService) ListWorkers(ctx context.Context, _ *v1.ListWorkersReque
 				Projects: append([]string(nil), ws.Projects...),
 				Model:    ws.Model,
 				Role:     ws.Role,
+				Mcp:      protoMcpConfig(ws.MCP),
 			}
 		}
 	}
@@ -1094,6 +1095,7 @@ func (h *connectService) UpdateWorkerSettings(ctx context.Context, req *v1.Updat
 		Projects: append([]string(nil), req.GetSettings().GetProjects()...),
 		Model:    req.GetSettings().GetModel(),
 		Role:     req.GetSettings().GetRole(),
+		MCP:      mcpConfigFromProto(req.GetSettings().GetMcp()),
 	})
 	if err != nil {
 		return nil, connectErr(connect.CodeInvalidArgument, "invalid worker settings: "+err.Error())
@@ -1105,7 +1107,12 @@ func (h *connectService) UpdateWorkerSettings(ctx context.Context, req *v1.Updat
 	if err != nil {
 		return nil, connectErr(connect.CodeUnavailable, "failed to load platform config")
 	}
-	if len(ws.Projects) == 0 && ws.Model == "" && strings.TrimSpace(req.GetSettings().GetRole()) == "" {
+	if ws.MCP != nil && isMasked(ws.MCP.Token) {
+		if old := doc.Workers[id]; old.MCP != nil {
+			ws.MCP.Token = old.MCP.Token
+		}
+	}
+	if len(ws.Projects) == 0 && ws.Model == "" && strings.TrimSpace(req.GetSettings().GetRole()) == "" && ws.MCP == nil {
 		delete(doc.Workers, id)
 	} else {
 		if doc.Workers == nil {
@@ -1125,6 +1132,7 @@ func (h *connectService) UpdateWorkerSettings(ctx context.Context, req *v1.Updat
 			Projects: append([]string(nil), ws.Projects...),
 			Model:    ws.Model,
 			Role:     ws.Role,
+			Mcp:      protoMcpConfig(ws.MCP),
 		},
 		Revision: saved.Revision, UpdatedAt: saved.UpdatedAt,
 	}, nil

@@ -748,8 +748,23 @@ const resources = {
         modelPlaceholder: "例如 agnes/agnes-2.0-flash",
         formTabs: {
           basic: "基础配置",
+          mcp: "MCP 工具",
           guardrails: "AI 风控",
         },
+        mcpHint:
+          "启用后 worker 不再把完整 Issue/评论/diff 拼入 prompt，而是将只读 Gitea MCP 工具注册到 OpenCode，由其按需查询；需要 OpenCode 支持运行时 MCP API，MCP 不可用时本次处理会明确失败。",
+        mcpEnabled: "启用只读 Gitea MCP 上下文模式",
+        mcpServerName: "MCP Server 名称",
+        mcpServerNameHint: "注册到 OpenCode 的运行时 MCP 名称，只允许字母、数字、短横线和下划线。",
+        mcpUrl: "MCP 地址",
+        mcpUrlHint: "gitea-mcp HTTP 服务地址，例如 http://127.0.0.1:18080/mcp；必须可从 worker/OpenCode 访问。",
+        mcpToken: "只读 Gitea Token",
+        mcpTokenPlaceholder: "粘贴只读 Personal Access Token",
+        mcpTokenHint: "token 仅保存在平台配置中，不会返回给前端或写入日志；建议使用独立只读 PAT。",
+        mcpTokenKeepHint: "已配置 token；留空表示保持不变，填写则替换。",
+        mcpAllowedTools: "允许的 MCP 工具",
+        mcpAllowedToolsHint: "OpenCode 只允许调用这里列出的只读工具；默认包含 gitea-mcp 常用只读工具。",
+        mcpAllowedToolsPlaceholder: "输入工具名后回车",
         guardrails: "AI 风控",
         guardrailsHint:
           "限制触发频率、并发 OpenCode turn 与连续失败熔断，防止 token 被异常耗尽；worker 本地配置为硬上限，虚拟员工配置只能更严格。修改后热生效。",
