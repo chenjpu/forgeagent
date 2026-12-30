@@ -6,6 +6,7 @@ import {
   EditOutlined,
   KeyOutlined,
   PlusOutlined,
+  ReloadOutlined,
   SearchOutlined,
   StopOutlined,
 } from "@ant-design/icons";
@@ -23,6 +24,7 @@ import {
   Modal,
   Select,
   Space,
+  Switch,
   Table,
   Tabs,
   Tag,
@@ -34,7 +36,7 @@ import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
 import { AutoRefresh } from "../components/AutoRefresh";
-import type { Agent, McpTool } from "../gen/forgeagent/v1/runtime_pb";
+import type { Agent } from "../gen/forgeagent/v1/runtime_pb";
 import { buildWorkerRegistrationConfig } from "../lib/agentConfig";
 import { agentPackageFileName, buildAgentPackageZip } from "../lib/agentPackage";
 import { agentClient, projectClient } from "../lib/clients";
@@ -135,9 +137,10 @@ interface McpToolPickerProps {
   tools: McpToolOption[];
   readOnlyLabel: string;
   notReadOnlyLabel: string;
+  emptyLabel: string;
 }
 
-function McpToolPicker({ value = [], onChange, tools, readOnlyLabel, notReadOnlyLabel }: McpToolPickerProps) {
+function McpToolPicker({ value = [], onChange, tools, readOnlyLabel, notReadOnlyLabel, emptyLabel }: McpToolPickerProps) {
   const selected = new Set(value);
   const toggle = (name: string) => {
     if (selected.has(name)) {
@@ -149,78 +152,141 @@ function McpToolPicker({ value = [], onChange, tools, readOnlyLabel, notReadOnly
   return (
     <div
       style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
-        gap: 12,
-        width: "100%",
+        border: "1px solid #f0f0f0",
+        borderRadius: 8,
+        overflow: "hidden",
+        background: "#fff",
       }}
     >
-      {tools.map((tool) => {
-        const checked = selected.has(tool.name);
-        return (
-          <div
-            key={tool.name}
-            role="checkbox"
-            aria-checked={checked}
-            tabIndex={0}
-            onClick={() => toggle(tool.name)}
-            onKeyDown={(event) => {
-              if (event.key === " " || event.key === "Enter") {
-                event.preventDefault();
-                toggle(tool.name);
-              }
-            }}
+      <div style={{ height: 430, overflowY: "auto", overflowX: "hidden" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+          <thead
             style={{
-              display: "flex",
-              alignItems: "flex-start",
-              gap: 10,
-              minHeight: 92,
-              padding: "10px 12px",
-              border: `1px solid ${checked ? "#1677ff" : "#e5e7eb"}`,
-              borderRadius: 8,
-              background: checked ? "#f0f7ff" : "#fff",
-              cursor: "pointer",
-              boxSizing: "border-box",
-              transition: "border-color .15s, background .15s",
+              position: "sticky",
+              top: 0,
+              zIndex: 2,
+              background: "#fafafa",
+              boxShadow: "inset 0 -1px 0 #f0f0f0",
             }}
           >
-            <Checkbox
-              checked={checked}
-              tabIndex={-1}
-              onClick={(event) => event.stopPropagation()}
-              onChange={() => toggle(tool.name)}
-              style={{ marginTop: 1 }}
-            />
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 4 }}>
-                <Typography.Text strong style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 13 }}>
-                  {tool.name}
-                </Typography.Text>
-                <Tag color={tool.readOnly ? "green" : "orange"} style={{ marginInlineEnd: 0 }}>
-                  {tool.readOnly ? readOnlyLabel : notReadOnlyLabel}
-                </Tag>
-              </div>
-              <Typography.Paragraph
-                type="secondary"
-                title={tool.description || undefined}
-                style={{
-                  fontSize: 12,
-                  lineHeight: 1.45,
-                  margin: 0,
-                  display: "-webkit-box",
-                  WebkitLineClamp: 3,
-                  WebkitBoxOrient: "vertical",
-                  overflow: "hidden",
-                }}
-              >
-                {tool.description || "-"}
-              </Typography.Paragraph>
-            </div>
-          </div>
-        );
-      })}
+            <tr style={{ height: 38 }}>
+              <th style={{ textAlign: "left", padding: "0 14px", fontSize: 12, fontWeight: 500, color: "rgba(0,0,0,.65)" }}>
+                工具
+              </th>
+              <th style={{ width: 82, textAlign: "center", fontSize: 12, fontWeight: 500, color: "rgba(0,0,0,.65)" }}>
+                访问
+              </th>
+              <th style={{ width: 78, textAlign: "center", fontSize: 12, fontWeight: 500, color: "rgba(0,0,0,.65)" }}>
+                启用
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {tools.length === 0 ? (
+              <tr style={{ height: 120 }}>
+                <td colSpan={3} style={{ textAlign: "center", color: "rgba(0,0,0,.45)", fontSize: 13 }}>
+                  {emptyLabel}
+                </td>
+              </tr>
+            ) : (
+              tools.map((tool) => {
+                const checked = selected.has(tool.name);
+                return (
+                  <tr key={tool.name} style={{ height: 92, borderTop: "1px solid #f0f0f0" }}>
+                    <td style={{ padding: "10px 14px", verticalAlign: "middle" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                        <span
+                          style={{
+                            fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                            fontWeight: 600,
+                            fontSize: 13,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                          title={tool.name}
+                        >
+                          {tool.name}
+                        </span>
+                      </div>
+                      <div
+                        title={tool.description || undefined}
+                        style={{
+                          fontSize: 12,
+                          lineHeight: 1.45,
+                          color: "rgba(0,0,0,.55)",
+                          display: "-webkit-box",
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: "vertical",
+                          overflow: "hidden",
+                          wordBreak: "break-word",
+                        }}
+                      >
+                        {tool.description || "-"}
+                      </div>
+                    </td>
+                    <td style={{ textAlign: "center", verticalAlign: "middle" }}>
+                      <Tag color={tool.readOnly ? "green" : "orange"} style={{ marginInlineEnd: 0 }}>
+                        {tool.readOnly ? readOnlyLabel : notReadOnlyLabel}
+                      </Tag>
+                    </td>
+                    <td style={{ textAlign: "center", verticalAlign: "middle" }}>
+                      <Switch
+                        size="small"
+                        checked={checked}
+                        onChange={() => toggle(tool.name)}
+                        aria-label={tool.name}
+                      />
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
+}
+
+interface McpToolsCache {
+  tools: McpToolOption[];
+  syncedAt: string;
+  serverName: string;
+}
+
+function mcpCacheKey(workerId: string) {
+  return `forgeagent:mcp-tools:${workerId}`;
+}
+
+function loadMcpToolsCache(workerId: string): McpToolsCache | null {
+  if (!workerId || typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(mcpCacheKey(workerId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<McpToolsCache>;
+    if (!Array.isArray(parsed.tools)) return null;
+    return {
+      tools: parsed.tools.map((tool) => ({
+        name: String(tool?.name ?? ""),
+        description: String(tool?.description ?? ""),
+        readOnly: Boolean(tool?.readOnly),
+      })),
+      syncedAt: String(parsed.syncedAt ?? ""),
+      serverName: String(parsed.serverName ?? ""),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveMcpToolsCache(workerId: string, cache: McpToolsCache) {
+  if (!workerId || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(mcpCacheKey(workerId), JSON.stringify(cache));
+  } catch {
+    // ignore storage quota/private mode errors
+  }
 }
 
 interface TokenReveal {
@@ -236,8 +302,10 @@ export function AgentsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editAgent, setEditAgent] = useState<Agent | null>(null);
   const [tokenReveal, setTokenReveal] = useState<TokenReveal | null>(null);
-  const [mcpTools, setMcpTools] = useState<McpTool[]>([]);
+  const [mcpTools, setMcpTools] = useState<McpToolOption[]>([]);
   const [mcpToolsSynced, setMcpToolsSynced] = useState(false);
+  const [mcpSyncedAt, setMcpSyncedAt] = useState("");
+  const [mcpServerName, setMcpServerName] = useState("");
   const [mcpProbeError, setMcpProbeError] = useState("");
   const [formTab, setFormTab] = useState("basic");
   const [query, setQuery] = useState("");
@@ -384,14 +452,27 @@ export function AgentsPage() {
 
   const probeMcp = useMutation({
     mutationFn: (workerId: string) => agentClient.probeAgentMcp({ workerId }),
-    onSuccess: (res) => {
-      setMcpTools(res.tools ?? []);
+    onSuccess: (res, workerId) => {
+      const tools: McpToolOption[] = (res.tools ?? []).map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        readOnly: tool.readOnly,
+      }));
+      const cache = {
+        tools,
+        syncedAt: res.refreshedAt || new Date().toISOString(),
+        serverName: res.serverName || "forgeagent-gitea",
+      };
+      setMcpTools(tools);
       setMcpToolsSynced(true);
+      setMcpSyncedAt(cache.syncedAt);
+      setMcpServerName(cache.serverName);
       setMcpProbeError("");
+      saveMcpToolsCache(workerId, cache);
     },
     onError: (err) => {
-      setMcpTools([]);
-      setMcpToolsSynced(false);
+      // Keep the last successful tool list; errors are shown separately and
+      // never replace the last known catalog.
       setMcpProbeError(t(errorMessageKey(err)));
     },
   });
@@ -448,6 +529,8 @@ export function AgentsPage() {
     setFormTab("basic");
     setMcpTools([]);
     setMcpToolsSynced(false);
+    setMcpSyncedAt("");
+    setMcpServerName("");
     setMcpProbeError("");
     probeMcp.reset();
     form.resetFields();
@@ -475,8 +558,11 @@ export function AgentsPage() {
   const openEdit = (agent: Agent) => {
     setEditAgent(agent);
     setFormTab("basic");
-    setMcpTools([]);
-    setMcpToolsSynced(false);
+    const cachedMcp = loadMcpToolsCache(agent.workerId);
+    setMcpTools(cachedMcp?.tools ?? []);
+    setMcpToolsSynced(Boolean(cachedMcp));
+    setMcpSyncedAt(cachedMcp?.syncedAt ?? "");
+    setMcpServerName(cachedMcp?.serverName ?? "");
     setMcpProbeError("");
     const mcp = agent.settings?.mcp;
     if (mcp?.url?.trim()) {
@@ -960,36 +1046,12 @@ export function AgentsPage() {
                     <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "0 0 12px" }}>
                       {t("agents.mcpHint")}
                     </Typography.Paragraph>
-                    <Space wrap style={{ marginBottom: 12 }}>
-                      <Button
-                        size="small"
-                        loading={probeMcp.isPending}
-                        disabled={!editAgent || !editAgent.settings?.mcp?.url}
-                        onClick={() => editAgent && probeMcp.mutate(editAgent.workerId)}
-                      >
-                        {t("agents.mcpSyncTools")}
-                      </Button>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        {mcpToolsSynced
-                          ? t("agents.mcpToolsSynced", { count: mcpTools.length })
-                          : t("agents.mcpToolsDefault", { count: defaultMcpTools.length })}
-                      </Typography.Text>
-                    </Space>
                     {!editAgent ? (
                       <Alert
                         type="info"
                         showIcon
                         style={{ marginBottom: 12 }}
                         message={t("agents.mcpSyncSaveFirst")}
-                      />
-                    ) : null}
-                    {mcpProbeError ? (
-                      <Alert
-                        type="warning"
-                        showIcon
-                        style={{ marginBottom: 12 }}
-                        message={t("agents.mcpSyncFailed")}
-                        description={mcpProbeError}
                       />
                     ) : null}
                     <Form.Item name="mcp_enabled" valuePropName="checked">
@@ -1017,11 +1079,44 @@ export function AgentsPage() {
                         <Checkbox>{t("agents.mcpClearToken")}</Checkbox>
                       </Form.Item>
                     ) : null}
-                    <Form.Item label={t("agents.mcpAllowedTools")} name="mcp_allowed_tools" extra={t("agents.mcpAllowedToolsHint")}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "4px 0 6px" }}>
+                      <Typography.Text strong>{t("agents.mcpToolsListTitle")}</Typography.Text>
+                      <Button
+                        type="link"
+                        size="small"
+                        icon={<ReloadOutlined />}
+                        loading={probeMcp.isPending}
+                        disabled={!editAgent || !editAgent.settings?.mcp?.url}
+                        onClick={() => editAgent && probeMcp.mutate(editAgent.workerId)}
+                        style={{ paddingInline: 0 }}
+                      >
+                        {t("agents.mcpRefreshTools")}
+                      </Button>
+                    </div>
+                    <div style={{ marginBottom: 8, fontSize: 12, color: "rgba(0,0,0,.45)" }}>
+                      {mcpToolsSynced
+                        ? t("agents.mcpToolsSyncedMeta", {
+                            count: mcpTools.length,
+                            server: mcpServerName || editAgent?.settings?.mcp?.serverName || "forgeagent-gitea",
+                            time: mcpSyncedAt ? formatDateTime(mcpSyncedAt) : "-",
+                          })
+                        : t("agents.mcpToolsDefault", { count: defaultMcpTools.length })}
+                    </div>
+                    {mcpProbeError ? (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 10 }}
+                        message={t("agents.mcpSyncFailed")}
+                        description={mcpProbeError}
+                      />
+                    ) : null}
+                    <Form.Item name="mcp_allowed_tools" extra={t("agents.mcpAllowedToolsHint")} style={{ marginBottom: 12 }}>
                       <McpToolPicker
                         tools={mcpToolCatalog}
                         readOnlyLabel={t("agents.mcpToolReadOnly")}
                         notReadOnlyLabel={t("agents.mcpToolNotReadOnly")}
+                        emptyLabel={t("agents.mcpToolsEmpty")}
                       />
                     </Form.Item>
                   </>
