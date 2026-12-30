@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -12,17 +13,45 @@ import (
 )
 
 const (
-	workerLeaseTTL   = 30 * time.Second
+	workerLeaseTTL   = 60 * time.Second
 	workerLeaseRenew = 10 * time.Second
+	workerLeaseRetry = 2 * time.Second
 )
+
+// workerLeaseKV is the subset of state.KVStore used by the single-instance
+// lease. Keeping it as an interface lets tests exercise renewal resilience
+// without a running NATS server.
+type workerLeaseKV interface {
+	RenewWorkerLease(workerID, instanceID string, ttl time.Duration) error
+	ReleaseWorkerLease(workerID, instanceID string) error
+}
+
+// leaseExpiryMargin returns how early the worker stops acting on a lease that
+// it can no longer renew. The margin covers one renewal interval and bounded
+// in-flight request latency so this process stops before the server-side TTL
+// can expire and another instance can take over.
+func leaseExpiryMargin(ttl time.Duration) time.Duration {
+	if ttl <= 0 {
+		return 0
+	}
+	margin := ttl / 10
+	if margin > 5*time.Second {
+		margin = 5 * time.Second
+	}
+	return margin
+}
 
 // InstanceLease owns the single-instance lease for a worker id in JetStream KV.
 type InstanceLease struct {
-	kv         *state.KVStore
+	kv         workerLeaseKV
 	workerID   string
 	instanceID string
 	hostname   string
 	ttl        time.Duration
+	renewEvery time.Duration
+	retryEvery time.Duration
+	now        func() time.Time
+	deadline   time.Time
 }
 
 // AcquireInstanceLease claims the single-instance lease for workerID. A second
@@ -39,7 +68,18 @@ func AcquireInstanceLease(kv *state.KVStore, workerID string) (*InstanceLease, e
 	}
 	instanceID := hex.EncodeToString(b[:])
 	host, _ := os.Hostname()
-	lease := &InstanceLease{kv: kv, workerID: workerID, instanceID: instanceID, hostname: host, ttl: workerLeaseTTL}
+	now := time.Now
+	lease := &InstanceLease{
+		kv:         kv,
+		workerID:   workerID,
+		instanceID: instanceID,
+		hostname:   host,
+		ttl:        workerLeaseTTL,
+		renewEvery: workerLeaseRenew,
+		retryEvery: workerLeaseRetry,
+		now:        now,
+		deadline:   now().Add(workerLeaseTTL),
+	}
 	if err := kv.AcquireWorkerLease(workerID, instanceID, host, lease.ttl); err != nil {
 		return nil, err
 	}
@@ -56,20 +96,86 @@ func (l *InstanceLease) InstanceID() string {
 }
 
 // RunRenew keeps renewing the lease until ctx is canceled or the lease is
-// lost. On loss it calls cancel so the supervisor stops consuming events.
+// lost. Transient NATS/network errors are retried until the local lease
+// deadline approaches; an explicit owner loss (including key deletion) or
+// expiry stops the worker immediately to avoid split-brain processing. On loss
+// it calls cancel so the supervisor stops consuming events.
 func (l *InstanceLease) RunRenew(ctx context.Context, cancel context.CancelFunc, logf func(string, ...any)) {
-	t := time.NewTicker(workerLeaseRenew)
-	defer t.Stop()
+	if l == nil || l.kv == nil || cancel == nil {
+		return
+	}
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	renewEvery := l.renewEvery
+	if renewEvery <= 0 {
+		renewEvery = workerLeaseRenew
+	}
+	retryEvery := l.retryEvery
+	if retryEvery <= 0 {
+		retryEvery = workerLeaseRetry
+	}
+	now := l.now
+	if now == nil {
+		now = time.Now
+	}
+	ttl := l.ttl
+	if ttl <= 0 {
+		ttl = workerLeaseTTL
+	}
+	deadline := l.deadline
+	if deadline.IsZero() {
+		deadline = now().Add(ttl)
+	}
+	margin := leaseExpiryMargin(ttl)
+	wait := renewEvery
+	failing := false
+
+	stop := func(format string, args ...any) {
+		logf(format, args...)
+		cancel()
+	}
+
 	for {
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-t.C:
-			if err := l.kv.RenewWorkerLease(l.workerID, l.instanceID, l.ttl); err != nil {
-				logf("worker: single-instance lease lost for worker_id=%s: %v; stopping", l.workerID, err)
-				cancel()
-				return
+		case <-timer.C:
+		}
+
+		err := l.kv.RenewWorkerLease(l.workerID, l.instanceID, ttl)
+		if err == nil {
+			deadline = now().Add(ttl)
+			if failing {
+				logf("worker: single-instance lease renewed worker_id=%s after transient failures", l.workerID)
 			}
+			failing = false
+			wait = renewEvery
+			continue
+		}
+		if errors.Is(err, state.ErrWorkerLeaseLost) {
+			stop("worker: single-instance lease lost for worker_id=%s: %v; stopping", l.workerID, err)
+			return
+		}
+
+		remaining := deadline.Sub(now())
+		if remaining <= margin {
+			stop("worker: single-instance lease expired for worker_id=%s after failed renewals (last error: %v); stopping", l.workerID, err)
+			return
+		}
+		if !failing {
+			logf("worker: single-instance lease renew failed for worker_id=%s: %v; retrying until lease deadline", l.workerID, err)
+		}
+		failing = true
+		wait = retryEvery
+		if maxWait := remaining - margin; maxWait < wait {
+			wait = maxWait
+		}
+		if wait <= 0 {
+			stop("worker: single-instance lease expired for worker_id=%s after failed renewals (last error: %v); stopping", l.workerID, err)
+			return
 		}
 	}
 }
@@ -80,7 +186,7 @@ func (l *InstanceLease) Release() {
 	if l == nil || l.kv == nil {
 		return
 	}
-	if err := l.kv.ReleaseWorkerLease(l.workerID, l.instanceID); err != nil && err != state.ErrWorkerLeaseLost {
+	if err := l.kv.ReleaseWorkerLease(l.workerID, l.instanceID); err != nil && !errors.Is(err, state.ErrWorkerLeaseLost) {
 		// Best-effort cleanup on shutdown.
 	}
 }

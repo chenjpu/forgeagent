@@ -59,7 +59,7 @@ tests: [path/to/test]
 | [11](011-online-model-selection-and-worker-scope.md) | 在线模型选择与项目 Worker 归属 | active | api |
 | [12](012-agent-registration-token-and-bootstrap.md) | Worker 注册表、一次性 token 与在线 Bootstrap | active | security |
 | [13](013-agent-centric-config-and-capability-roles.md) | Agent 集中配置、能力角色与 Gitea 权限交集 | active | security |
-| [14](014-worker-single-instance-lease.md) | Worker 单实例租约与心跳鉴权失败停机 | active | security |
+| [14](014-worker-single-instance-lease.md) | Worker 单实例租约与心跳鉴权失败停机 | amended | security |
 | [15](015-project-scoped-gitea-account-and-worker-attribution.md) | 项目级单一 Gitea 账号与虚拟员工操作标注 | active | security |
 | [16](016-online-only-project-gitea-credentials.md) | 项目 Gitea 凭据只在线配置，移除项目级 *_env | active | security |
 | [17](017-upstream-git-provider-field.md) | 项目预留上游 Git 平台类型 provider | active | api |
@@ -78,7 +78,7 @@ tests: [path/to/test]
 | [30](030-worker-processing-status.md) | 虚拟员工心跳处理状态与总览展示优化 | active | frontend |
 | [31](031-reconcile-pending-dedupe.md) | Reconcile 与共享 pending outbox 去重 | active | architecture |
 | [32](032-review-workflow-labels-merge-cleanup.md) | 确定性评审闭环：标签驱动 Issue 设计多轮、PR 修复、守卫合并与收尾（workflow 配置） | amended | security |
-| [33](033-project-active-worker-lease.md) | 项目级单 active worker 租约、主备路由与会话归属保护（粘滞路由 Phase 0） | active | architecture |
+| [33](033-project-active-worker-lease.md) | 项目级单 active worker 租约、主备路由与会话归属保护（粘滞路由 Phase 0） | amended | architecture |
 | [34](034-context-snapshot-session-rotation.md) | 会话上下文 v1：权威状态快照与确定性会话轮换 | active | architecture |
 | [35](035-context-checkpoint-v2.md) | 会话上下文 v2：结构化 checkpoint 持久化与上下文可观测 API | active | architecture |
 | [36](036-human-design-confirmation-approval.md) | 人类设计确认评论同步批准状态（修订决策 32） | amended | security |
@@ -100,3 +100,4 @@ tests: [path/to/test]
 | [52](052-merge-blocked-pr-notice.md) | 合并命令被守卫拦截时在 PR 写回原因并保持单条通知（扩展决策 45） | active | architecture |
 | [53](053-status-webhook-ci-merge.md) | Gitea status webhook 触发 PR 确定性重评与 CI 完成后自动合并 | active | architecture |
 | [54](054-inflight-redelivery-dedupe.md) | 长任务期间 JetStream 重投去重：不重复入队、不误标 coalesced（修订决策 49） | active | architecture |
+| [56](056-lease-renew-transient-resilience.md) | 租约续期容错：60s TTL、瞬时错误重试与到期前主动停机 | active | architecture |

@@ -82,7 +82,7 @@ func (s *KVStore) AcquireProjectLease(projectID, workerID, instanceID, hostname 
 		return ProjectLeaseRecord{}, errors.New("project lease requires project_id, worker_id and instance_id")
 	}
 	if ttl <= 0 {
-		ttl = 30 * time.Second
+		ttl = 60 * time.Second
 	}
 	if strings.TrimSpace(hostname) == "" {
 		hostname, _ = os.Hostname()
@@ -156,7 +156,7 @@ func (s *KVStore) RenewProjectLease(projectID, workerID, instanceID string, ttl 
 	workerID = strings.TrimSpace(workerID)
 	instanceID = strings.TrimSpace(instanceID)
 	if ttl <= 0 {
-		ttl = 30 * time.Second
+		ttl = 60 * time.Second
 	}
 	key := projectLeaseKey(projectID)
 	for attempt := 0; attempt < 16; attempt++ {
