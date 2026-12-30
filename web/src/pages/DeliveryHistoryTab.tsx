@@ -111,8 +111,6 @@ export function DeliveryHistoryTab() {
         return t("deliveries.triggerManualReplay");
       case "dlq_replay":
         return t("deliveries.triggerDlqReplay");
-      case "reconcile":
-        return t("deliveries.triggerReconcile");
       default:
         return trigger || "-";
     }

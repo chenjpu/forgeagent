@@ -100,4 +100,3 @@ tests: [path/to/test]
 | [52](052-merge-blocked-pr-notice.md) | 合并命令被守卫拦截时在 PR 写回原因并保持单条通知（扩展决策 45） | active | architecture |
 | [53](053-status-webhook-ci-merge.md) | Gitea status webhook 触发 PR 确定性重评与 CI 完成后自动合并 | active | architecture |
 | [54](054-inflight-redelivery-dedupe.md) | 长任务期间 JetStream 重投去重：不重复入队、不误标 coalesced（修订决策 49） | active | architecture |
-| [55](055-reconcile-delivery-history.md) | reconcile 合成事件的回复补录进投递历史台账 | active | storage |

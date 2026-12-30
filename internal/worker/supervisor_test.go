@@ -1379,7 +1379,7 @@ func TestSupervisorReconcileRecoversMissedComment(t *testing.T) {
 	}
 
 	// A second mention arrives, but its webhook event is lost.
-	missed := f.g.addHumanComment(11, "bob", "@agent second missed event")
+	f.g.addHumanComment(11, "bob", "@agent second missed event")
 
 	runCtx, cancel := context.WithCancel(ctx)
 	events := make(chan event.Event, 4)
@@ -1402,9 +1402,6 @@ func TestSupervisorReconcileRecoversMissedComment(t *testing.T) {
 
 	if rb.Kind != "reconcile" || rb.Action != "swept" || rb.Domain != event.DomainIssue || rb.Number != 11 || rb.Project != "demo" {
 		t.Fatalf("reconcile event = %+v", rb)
-	}
-	if rb.TriggerCommentID != missed.ID || missed.ID == 0 {
-		t.Fatalf("reconcile trigger comment = %d, want missed comment %d", rb.TriggerCommentID, missed.ID)
 	}
 	if !strings.HasPrefix(rb.Delivery, "reconcile-") {
 		t.Fatalf("reconcile delivery = %q", rb.Delivery)

@@ -39,12 +39,8 @@ type ReplyRecord struct {
 	// ReplayOf records the original delivery when a manual replay updated an
 	// existing bot reply comment instead of creating a new one.
 	ReplayOf string `json:"replay_of,omitempty"`
-	// TriggerCommentID is the Gitea comment that triggered this reply when
-	// known (metadata only). Reconcile replies carry the latest missed human
-	// comment ID so synthetic history records can link back to it.
-	TriggerCommentID int64  `json:"trigger_comment_id,omitempty"`
-	Bytes            int    `json:"bytes"`
-	Excerpt          string `json:"excerpt,omitempty"`
+	Bytes    int    `json:"bytes"`
+	Excerpt  string `json:"excerpt,omitempty"`
 }
 
 // WorkerHeartbeat is posted by workers to relay /api/workers/heartbeat.

@@ -1924,19 +1924,18 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		replyCommentID = commentID
 		workflowSucceeded = true
 		if err := s.store.AddReply(state.ReplyRecord{
-			Time:             s.now().UTC().Format(time.RFC3339),
-			WorkerID:         s.cfg.WorkerID,
-			Project:          b.Project,
-			Key:              b.Key(),
-			Domain:           b.Domain,
-			Number:           b.Number,
-			Delivery:         b.Delivery,
-			SessionID:        sessionID,
-			CommentID:        commentID,
-			ReplayOf:         replayOf,
-			TriggerCommentID: b.TriggerCommentID,
-			Bytes:            len(body),
-			Excerpt:          excerpt(reply, 240),
+			Time:      s.now().UTC().Format(time.RFC3339),
+			WorkerID:  s.cfg.WorkerID,
+			Project:   b.Project,
+			Key:       b.Key(),
+			Domain:    b.Domain,
+			Number:    b.Number,
+			Delivery:  b.Delivery,
+			SessionID: sessionID,
+			CommentID: commentID,
+			ReplayOf:  replayOf,
+			Bytes:     len(body),
+			Excerpt:   excerpt(reply, 240),
 		}); err != nil {
 			s.logf("worker: record reply audit failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
 		}
@@ -1972,19 +1971,18 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}
 		replyCommentID = commentID
 		if err := s.store.AddReply(state.ReplyRecord{
-			Time:             s.now().UTC().Format(time.RFC3339),
-			WorkerID:         s.cfg.WorkerID,
-			Project:          b.Project,
-			Key:              b.Key(),
-			Domain:           b.Domain,
-			Number:           b.Number,
-			Delivery:         b.Delivery,
-			SessionID:        sessionID,
-			CommentID:        commentID,
-			ReplayOf:         replayOf,
-			TriggerCommentID: b.TriggerCommentID,
-			Bytes:            len(body),
-			Excerpt:          excerpt(reply, 240),
+			Time:      s.now().UTC().Format(time.RFC3339),
+			WorkerID:  s.cfg.WorkerID,
+			Project:   b.Project,
+			Key:       b.Key(),
+			Domain:    b.Domain,
+			Number:    b.Number,
+			Delivery:  b.Delivery,
+			SessionID: sessionID,
+			CommentID: commentID,
+			ReplayOf:  replayOf,
+			Bytes:     len(body),
+			Excerpt:   excerpt(reply, 240),
 		}); err != nil {
 			s.logf("worker: record reply audit failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
 		}
@@ -2295,13 +2293,10 @@ func (s *Supervisor) reconcileOnce(ctx context.Context) {
 			rec = latest
 		}
 		newHuman := false
-		var latestTriggerCommentID int64
 		for _, c := range comments {
 			if c.ID > rec.LastCommentID && !isBotComment(c, project.BotUsername) {
 				newHuman = true
-				if c.ID > latestTriggerCommentID {
-					latestTriggerCommentID = c.ID
-				}
+				break
 			}
 		}
 		workflowPR := workflowEnabled(project) && domain == event.DomainPR && project.Workflow.PR != nil
@@ -2324,7 +2319,6 @@ func (s *Supervisor) reconcileOnce(ctx context.Context) {
 			Project: project.ID, Repo: project.Repo, Domain: domain, Number: number,
 			Kind: "reconcile", Action: "swept", Actor: "reconcile",
 			URL: issue.HTMLURL, TS: now.Format(time.RFC3339),
-			TriggerCommentID: latestTriggerCommentID,
 		}
 		if err := b.Validate(); err != nil {
 			s.logf("worker: reconcile: invalid synthetic event key=%s: %v", key, err)

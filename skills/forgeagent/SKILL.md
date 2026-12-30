@@ -26,7 +26,6 @@ description: Work in the ForgeAgent repository (Gitea/Forgejo AI agent gateway w
 - 设计批准（决策 36）：review 阶段参与人人类明确评论确认设计时，worker 确定性同步 `status/design-approved` 并记录批准元数据/确认回复（无模型调用、不认领）；否定/疑问/修改请求仍走 design_review；手动标签仍有效。
 - 项目接入套件 Phase 1（决策 37）：`ProjectService.GetWorkflowKit` 导出 AGENTS.md/SKILL.md/labels.json（按项目自定义标签、无密钥泄漏），控制台项目页「接入模板」可复制/下载；一键初始化缺失标签留待 Phase 2。
 - CI 状态 Webhook（决策 53）：Webhook 默认订阅 `status`；relay 忽略 pending、缓存 SHA→open PR、按 sha+context+state 15 秒去重，发布 `pr/status/<state>` 元数据事件；worker 以系统事件绕过参与人校验，只做确定性合并守卫（不调模型/不推进游标/无未处理反馈时合并），reconcile 仍兜底。
-- reconcile 历史补录（决策 55）：`reconcile-` 合成事件的 ReplyRecord 由投影器幂等补录为 `kind=reconcile/trigger=reconcile` 的 success 历史记录，带回复评论链接；触发评论来自 ReplyRecord.TriggerCommentID 或事件 URL 推断并补到根记录。
 - 长任务重投去重（决策 54）：同 delivery 处理中重投只 `InProgress()` 不重复入 scheduler/不标 `coalesced`；pending 恢复跳过处理中；`coalesced` 占位 marker 可被真实结果替换。
 - 投递跳过原因（决策 45/52）：processed marker 记录 reason 码（`workflow_handled: <detail>` 可带细节），历史 attempts/root 落 reason 并在控制台展示，旧记录回退 handled_without_reply；合并命令被守卫拦截时在 PR 维护单条 `forgeagent:merge-block` 原因通知评论（原地更新、合并后删除），仅合并命令触发。
 - 投递详情入口（决策 44）：已移除 Gitea 投递原文查询弹窗与 Webhook 列表链接（RPC 保留 deprecated 空桩）；详情页只保留打开 Gitea 消息位置与 delivery ID 复制。

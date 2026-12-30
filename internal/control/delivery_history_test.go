@@ -298,103 +298,6 @@ func TestDeliveryHistorySkippedReason(t *testing.T) {
 	}
 }
 
-func TestDeliveryHistoryIncludesReconcileReplyWithoutWebhookEvent(t *testing.T) {
-	dsn := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "reconcile.db")) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
-	dbStore, err := database.Open(context.Background(), database.Config{Driver: "sqlite", DSN: dsn})
-	if err != nil {
-		t.Fatalf("database.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = dbStore.Close() })
-	kv := newMemBackend()
-	kv.hasDoc = true
-	kv.doc = settings.Document{Revision: 1, Projects: []settings.Project{{
-		ID: "demo", Name: "Demo", GiteaURL: "https://git.example", Repo: "o/r",
-		BotUsername: "bot", Token: "t", WebhookSecret: "s",
-	}}}
-	backend, err := NewDBBackend(kv, dbStore, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := backend.MigrateFromKV(); err != nil {
-		t.Fatalf("MigrateFromKV: %v", err)
-	}
-	srv, err := NewServer(&Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}, backend, &fakePublisher{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ts := httptest.NewServer(srv.Handler())
-	defer ts.Close()
-	ownerAuth := "Bearer " + loginTestUser(t, ts.URL, "admin", "test-password")
-
-	delivery := "reconcile-1798619155027411000-pr171"
-	// The original comment webhook was skipped/coalesced; its trigger comment
-	// ID is the only hint for attributing the later reconcile reply.
-	_ = kv.AddEvent(state.HookEvent{
-		Time: "2026-12-30T16:14:24+08:00", Project: "demo", Delivery: "comment-4318",
-		Event: "issue_comment", Status: "accepted", Actor: "alice", Kind: "comment", Action: "created",
-		Domain: "pr", Number: 171, URL: "https://git.example/o/r/pulls/171#issuecomment-4318",
-	})
-	kv.processed["demo:comment-4318"] = state.ProcessedDelivery{
-		Delivery: "demo:comment-4318", WorkerID: "0001", FinishedAt: "2026-12-30T16:15:24+08:00", Reason: "coalesced",
-	}
-	// No accepted webhook event exists for the reconcile synthetic delivery;
-	// only the worker reply and processed marker are in KV.
-	kv.replies = append(kv.replies, state.ReplyRecord{
-		Time: "2026-12-30T16:28:33+08:00", WorkerID: "0001", Project: "demo",
-		Key: "gitea/demo/pr/171", Domain: "pr", Number: 171, Delivery: delivery,
-		SessionID: "s1", CommentID: 4325, Bytes: 123,
-	})
-	kv.processed["demo:"+delivery] = state.ProcessedDelivery{
-		Delivery: "demo:" + delivery, WorkerID: "0001", FinishedAt: "2026-12-30T16:28:33+08:00",
-	}
-	if err := srv.SyncDeliveryHistory(context.Background()); err != nil {
-		t.Fatalf("SyncDeliveryHistory: %v", err)
-	}
-	// Repeat sync to ensure projection is idempotent.
-	if err := srv.SyncDeliveryHistory(context.Background()); err != nil {
-		t.Fatalf("SyncDeliveryHistory second: %v", err)
-	}
-	resp, body := rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/GetDelivery", ownerAuth, map[string]any{"project": "demo", "delivery": delivery})
-	if resp.StatusCode != 200 {
-		t.Fatalf("get reconcile delivery = %d %s", resp.StatusCode, body)
-	}
-	var got struct {
-		Delivery struct {
-			Project          string `json:"project"`
-			Delivery         string `json:"delivery"`
-			Domain           string `json:"domain"`
-			Number           int    `json:"number"`
-			Kind             string `json:"kind"`
-			Action           string `json:"action"`
-			Actor            string `json:"actor"`
-			URL              string `json:"url"`
-			TriggerCommentID string `json:"triggerCommentId"`
-			Status           string `json:"status"`
-			WorkerID         string `json:"workerId"`
-			ReplyCommentID   string `json:"replyCommentId"`
-			Attempts         []struct {
-				Trigger        string `json:"trigger"`
-				Status         string `json:"status"`
-				ReplyCommentID string `json:"replyCommentId"`
-				ReplyAction    string `json:"replyAction"`
-			} `json:"attempts"`
-		} `json:"delivery"`
-	}
-	if err := json.Unmarshal(body, &got); err != nil {
-		t.Fatal(err)
-	}
-	d := got.Delivery
-	if d.Delivery != delivery || d.Project != "demo" || d.Domain != "pr" || d.Number != 171 ||
-		d.Kind != "reconcile" || d.Action != "swept" || d.Actor != "reconcile" ||
-		d.URL != "https://git.example/o/r/pulls/171#issuecomment-4318" || d.TriggerCommentID != "4318" ||
-		d.Status != "success" || d.WorkerID != "0001" || d.ReplyCommentID != "4325" ||
-		len(d.Attempts) != 1 || d.Attempts[0].Trigger != "reconcile" ||
-		d.Attempts[0].Status != "success" || d.Attempts[0].ReplyCommentID != "4325" ||
-		d.Attempts[0].ReplyAction != "created" {
-		t.Fatalf("reconcile delivery history = %+v\nbody=%s", d, body)
-	}
-}
-
 func TestDeliveryHistoryUnavailableWithoutDB(t *testing.T) {
 	mem := newMemBackend()
 	srv, err := NewServer(&Config{AdminUser: "admin", adminPassword: "test-password", WebhookBaseURL: "http://relay.local"}, mem, &fakePublisher{}, nil)
@@ -412,6 +315,7 @@ func TestDeliveryHistoryUnavailableWithoutDB(t *testing.T) {
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.DeliveryService/ReplayDelivery", ownerAuth, map[string]any{"project": "demo", "delivery": "del-1"})
 	expectConnectCode(t, resp, body, "unimplemented")
 }
+
 
 func TestDeliveryHistoryProjectionRecordsImplementationAndIssuePRLinks(t *testing.T) {
 	dsn := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "links.db")) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"

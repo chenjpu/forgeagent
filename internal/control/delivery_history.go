@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -18,60 +17,60 @@ import (
 // DeliveryHistoryRecord is the root immutable delivery identity plus the
 // latest summary derived from all processing attempts.
 type DeliveryHistoryRecord struct {
-	Project                    string
-	Delivery                   string
-	Repo                       string
-	Domain                     string
-	Number                     int
-	Kind                       string
-	Action                     string
-	Actor                      string
-	URL                        string
-	TriggerCommentID           int64
-	ReceivedAt                 time.Time
-	ReplayCount                int
-	LatestAttemptNo            int
-	LatestStatus               string
-	LatestReason               string
-	LatestWorkerID             string
-	LatestSessionID            string
+	Project                string
+	Delivery               string
+	Repo                   string
+	Domain                 string
+	Number                 int
+	Kind                   string
+	Action                 string
+	Actor                  string
+	URL                    string
+	TriggerCommentID       int64
+	ReceivedAt             time.Time
+	ReplayCount            int
+	LatestAttemptNo        int
+	LatestStatus           string
+	LatestReason           string
+	LatestWorkerID         string
+	LatestSessionID        string
 	LatestImplementationStatus string
-	LatestClaimCommentID       int64
+	LatestClaimCommentID   int64
 	LatestImplementationBranch string
 	LatestImplementationOwner  string
-	LatestPRNumber             int
-	LatestPRURL                string
-	LatestLinkedIssues         string
-	CurrentReplyCommentID      int64
-	OriginalReplyCommentID     int64
-	ReplayInProgress           bool
-	LastProcessedAt            *time.Time
-	LastReplayedAt             *time.Time
+	LatestPRNumber         int
+	LatestPRURL            string
+	LatestLinkedIssues     string
+	CurrentReplyCommentID  int64
+	OriginalReplyCommentID int64
+	ReplayInProgress       bool
+	LastProcessedAt        *time.Time
+	LastReplayedAt         *time.Time
 }
 
 // DeliveryAttemptRecord is one append-only processing/replay attempt snapshot.
 // It contains metadata and outcome only, never raw payloads or comment text.
 type DeliveryAttemptRecord struct {
-	ProjectID            string
-	RootDelivery         string
-	AttemptNo            int
-	AttemptDelivery      string
-	Trigger              string
-	ReplayOf             string
-	RequestedBy          string
-	RequestedAt          *time.Time
-	WorkerID             string
-	SessionID            string
-	Status               string
-	StartedAt            *time.Time
-	FinishedAt           *time.Time
-	DurationMS           int64
-	Reason               string
-	ErrorCode            string
-	ErrorSummary         string
-	ReplyCommentID       int64
-	ReplyAction          string
-	UsageDelivery        string
+	ProjectID       string
+	RootDelivery    string
+	AttemptNo       int
+	AttemptDelivery string
+	Trigger         string
+	ReplayOf        string
+	RequestedBy     string
+	RequestedAt     *time.Time
+	WorkerID        string
+	SessionID       string
+	Status          string
+	StartedAt       *time.Time
+	FinishedAt      *time.Time
+	DurationMS      int64
+	Reason          string
+	ErrorCode       string
+	ErrorSummary    string
+	ReplyCommentID  int64
+	ReplyAction     string
+	UsageDelivery   string
 	ImplementationStatus string
 	ClaimCommentID       int64
 	ImplementationBranch string
@@ -294,11 +293,9 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 		}
 	}
 	repoByProject := map[string]string{}
-	giteaURLByProject := map[string]string{}
 	if doc, ok, err := s.loadDoc(); err == nil && ok {
 		for _, p := range doc.Projects {
 			repoByProject[p.ID] = p.Repo
-			giteaURLByProject[p.ID] = strings.TrimRight(strings.TrimSpace(p.GiteaURL), "/")
 		}
 	}
 	processedLookup, hasProcessed := s.backend.(ProcessedWorkerBackend)
@@ -316,12 +313,6 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 		return v
 	}
 
-	type triggerCommentRef struct {
-		id int64
-		at time.Time
-	}
-	eventDeliveries := map[string]bool{}
-	resourceTriggers := map[string][]triggerCommentRef{}
 	// Process oldest first so replay attempts see the root's previous reply ID.
 	for i := len(events) - 1; i >= 0; i-- {
 		if ctx.Err() != nil {
@@ -362,15 +353,6 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 				}
 			}
 			continue
-		}
-		eventDeliveries[project+":"+delivery] = true
-		if triggerID := triggerCommentIDFromURL(ev.URL); triggerID > 0 && ev.Number > 0 && strings.TrimSpace(ev.Domain) != "" {
-			resourceKey := project + ":" + ev.Domain + ":" + strconv.Itoa(ev.Number)
-			var at time.Time
-			if ts := parseHistoryTime(ev.Time); ts != nil {
-				at = *ts
-			}
-			resourceTriggers[resourceKey] = append(resourceTriggers[resourceKey], triggerCommentRef{id: triggerID, at: at})
 		}
 		reply, hasReply := replyByDelivery[delivery]
 		rootDelivery := delivery
@@ -504,131 +486,6 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 			rootReplyCache[project+":"+rootDelivery] = replyCommentID
 		} else if replyCommentID > 0 {
 			rootReplyCache[project+":"+rootDelivery] = replyCommentID
-		}
-	}
-	// Worker reconcile synthetic events do not pass through relay webhooks, so
-	// they have no accepted KV event entry. Project their reply records into
-	// the history ledger as synthetic reconcile deliveries so responses such as
-	// a late comment reply remain visible and navigable in the console.
-	var reconcileReplies []state.ReplyRecord
-	for _, r := range replies {
-		delivery := strings.TrimSpace(r.Delivery)
-		if !strings.HasPrefix(strings.ToLower(delivery), "reconcile-") || strings.TrimSpace(r.Project) == "" {
-			continue
-		}
-		reconcileReplies = append(reconcileReplies, r)
-	}
-	sort.SliceStable(reconcileReplies, func(i, j int) bool {
-		ti, tj := parseHistoryTime(reconcileReplies[i].Time), parseHistoryTime(reconcileReplies[j].Time)
-		if ti == nil {
-			return tj != nil
-		}
-		if tj == nil {
-			return false
-		}
-		return ti.Before(*tj)
-	})
-	for _, reply := range reconcileReplies {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		project := strings.TrimSpace(reply.Project)
-		delivery := strings.TrimSpace(reply.Delivery)
-		if project == "" || delivery == "" || eventDeliveries[project+":"+delivery] {
-			continue
-		}
-		domain := strings.TrimSpace(reply.Domain)
-		number := reply.Number
-		if (domain == "" || number <= 0) && strings.TrimSpace(reply.Key) != "" {
-			parts := strings.Split(strings.TrimSpace(reply.Key), "/")
-			if len(parts) == 4 {
-				if domain == "" {
-					domain = parts[2]
-				}
-				if number <= 0 {
-					if n, err := strconv.Atoi(parts[3]); err == nil {
-						number = n
-					}
-				}
-			}
-		}
-		if number <= 0 || (domain != event.DomainIssue && domain != event.DomainPR) {
-			continue
-		}
-		finishedAt := parseHistoryTime(reply.Time)
-		processed := state.ProcessedDelivery{}
-		hasProcessedRec := false
-		if hasProcessed {
-			if rec, found, err := processedLookup.GetProcessedDelivery(project + ":" + delivery); err == nil && found {
-				processed = rec
-				hasProcessedRec = true
-			}
-		}
-		if finishedAt == nil && hasProcessedRec {
-			finishedAt = parseHistoryTime(processed.FinishedAt)
-		}
-		if finishedAt == nil {
-			now := s.now().UTC()
-			finishedAt = &now
-		}
-		startedAt := *finishedAt
-		workerID := strings.TrimSpace(reply.WorkerID)
-		if hasProcessedRec {
-			if pw := strings.TrimSpace(processed.WorkerID); pw != "" {
-				workerID = pw
-			}
-		}
-		replyCommentID := reply.CommentID
-		replyAction := "none"
-		if replyCommentID > 0 {
-			replyAction = "created"
-		}
-		triggerCommentID := reply.TriggerCommentID
-		if triggerCommentID <= 0 {
-			resourceKey := project + ":" + domain + ":" + strconv.Itoa(number)
-			for _, candidate := range resourceTriggers[resourceKey] {
-				if candidate.id <= 0 {
-					continue
-				}
-				if candidate.at.IsZero() || !finishedAt.Before(candidate.at) {
-					triggerCommentID = candidate.id
-				}
-			}
-		}
-		url := ""
-		if base := giteaURLByProject[project]; base != "" && repoByProject[project] != "" {
-			segment := "issues"
-			if domain == event.DomainPR {
-				segment = "pulls"
-			}
-			url = base + "/" + repoByProject[project] + "/" + segment + "/" + strconv.Itoa(number)
-			if triggerCommentID > 0 {
-				url += "#issuecomment-" + strconv.FormatInt(triggerCommentID, 10)
-			}
-		}
-		rootRecord := DeliveryHistoryRecord{
-			Project: project, Delivery: delivery, Repo: repoByProject[project],
-			Domain: domain, Number: number, Kind: "reconcile", Action: "swept",
-			Actor: "reconcile", URL: url, TriggerCommentID: triggerCommentID, ReceivedAt: startedAt,
-		}
-		attemptRecord := DeliveryAttemptRecord{
-			ProjectID: project, RootDelivery: delivery, AttemptDelivery: delivery,
-			Trigger: "reconcile", WorkerID: workerID, SessionID: strings.TrimSpace(reply.SessionID),
-			Status: "success", StartedAt: &startedAt, FinishedAt: finishedAt, DurationMS: 0,
-			Reason: strings.TrimSpace(processed.Reason), ReplyCommentID: replyCommentID,
-			ReplyAction: replyAction, UsageDelivery: delivery,
-			ImplementationStatus: strings.TrimSpace(processed.ImplementationStatus), ClaimCommentID: processed.ClaimCommentID,
-			ImplementationBranch: strings.TrimSpace(processed.ImplementationBranch), ImplementationOwner: strings.TrimSpace(processed.ImplementationOwner),
-			PRNumber: processed.PRNumber, PRURL: strings.TrimSpace(processed.PRURL), DesignRound: processed.DesignRound,
-			DesignCommentID: processed.DesignCommentID, LinkedIssues: marshalLinkedIssues(processed.LinkedIssues),
-		}
-		if err := history.UpsertDeliveryAttempt(rootRecord, attemptRecord); err != nil {
-			s.logf("control: sync reconcile delivery history project=%s delivery=%s failed: %v", project, delivery, err)
-			continue
-		}
-		s.syncIssuePRLinks(history, rootRecord, attemptRecord)
-		if replyCommentID > 0 {
-			rootReplyCache[project+":"+delivery] = replyCommentID
 		}
 	}
 	if receipts, ok := s.ignoredReceipts(); ok {
