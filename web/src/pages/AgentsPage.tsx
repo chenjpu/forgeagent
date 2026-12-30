@@ -123,6 +123,106 @@ function guardrailsFromValues(input: AgentFormValues) {
   };
 }
 
+interface McpToolOption {
+  name: string;
+  description: string;
+  readOnly: boolean;
+}
+
+interface McpToolPickerProps {
+  value?: string[];
+  onChange?: (value: string[]) => void;
+  tools: McpToolOption[];
+  readOnlyLabel: string;
+  notReadOnlyLabel: string;
+}
+
+function McpToolPicker({ value = [], onChange, tools, readOnlyLabel, notReadOnlyLabel }: McpToolPickerProps) {
+  const selected = new Set(value);
+  const toggle = (name: string) => {
+    if (selected.has(name)) {
+      onChange?.(value.filter((item) => item !== name));
+    } else {
+      onChange?.([...value, name]);
+    }
+  };
+  return (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
+        gap: 12,
+        width: "100%",
+      }}
+    >
+      {tools.map((tool) => {
+        const checked = selected.has(tool.name);
+        return (
+          <div
+            key={tool.name}
+            role="checkbox"
+            aria-checked={checked}
+            tabIndex={0}
+            onClick={() => toggle(tool.name)}
+            onKeyDown={(event) => {
+              if (event.key === " " || event.key === "Enter") {
+                event.preventDefault();
+                toggle(tool.name);
+              }
+            }}
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 10,
+              minHeight: 92,
+              padding: "10px 12px",
+              border: `1px solid ${checked ? "#1677ff" : "#e5e7eb"}`,
+              borderRadius: 8,
+              background: checked ? "#f0f7ff" : "#fff",
+              cursor: "pointer",
+              boxSizing: "border-box",
+              transition: "border-color .15s, background .15s",
+            }}
+          >
+            <Checkbox
+              checked={checked}
+              tabIndex={-1}
+              onClick={(event) => event.stopPropagation()}
+              onChange={() => toggle(tool.name)}
+              style={{ marginTop: 1 }}
+            />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 4 }}>
+                <Typography.Text strong style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 13 }}>
+                  {tool.name}
+                </Typography.Text>
+                <Tag color={tool.readOnly ? "green" : "orange"} style={{ marginInlineEnd: 0 }}>
+                  {tool.readOnly ? readOnlyLabel : notReadOnlyLabel}
+                </Tag>
+              </div>
+              <Typography.Paragraph
+                type="secondary"
+                title={tool.description || undefined}
+                style={{
+                  fontSize: 12,
+                  lineHeight: 1.45,
+                  margin: 0,
+                  display: "-webkit-box",
+                  WebkitLineClamp: 3,
+                  WebkitBoxOrient: "vertical",
+                  overflow: "hidden",
+                }}
+              >
+                {tool.description || "-"}
+              </Typography.Paragraph>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 interface TokenReveal {
   agent: Agent;
   token: string;
@@ -918,36 +1018,11 @@ export function AgentsPage() {
                       </Form.Item>
                     ) : null}
                     <Form.Item label={t("agents.mcpAllowedTools")} name="mcp_allowed_tools" extra={t("agents.mcpAllowedToolsHint")}>
-                      <Checkbox.Group
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
-                          gap: "8px 16px",
-                          width: "100%",
-                        }}
-                      >
-                        {mcpToolCatalog.map((tool) => (
-                          <Checkbox
-                            key={tool.name}
-                            value={tool.name}
-                            style={{ alignItems: "flex-start", marginInlineStart: 0 }}
-                          >
-                            <Space direction="vertical" size={0}>
-                              <Space size={6} wrap>
-                                <span className="mono">{tool.name}</span>
-                                <Tag color={tool.readOnly ? "green" : "orange"} style={{ marginInlineEnd: 0 }}>
-                                  {tool.readOnly ? t("agents.mcpToolReadOnly") : t("agents.mcpToolNotReadOnly")}
-                                </Tag>
-                              </Space>
-                              {tool.description ? (
-                                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                                  {tool.description}
-                                </Typography.Text>
-                              ) : null}
-                            </Space>
-                          </Checkbox>
-                        ))}
-                      </Checkbox.Group>
+                      <McpToolPicker
+                        tools={mcpToolCatalog}
+                        readOnlyLabel={t("agents.mcpToolReadOnly")}
+                        notReadOnlyLabel={t("agents.mcpToolNotReadOnly")}
+                      />
                     </Form.Item>
                   </>
                 ),
