@@ -44,6 +44,7 @@ type DLQRecord struct {
 	Consumer     string      `json:"consumer,omitempty"`
 	StreamSeq    uint64      `json:"stream_seq,omitempty"`
 	Subject      string      `json:"subject,omitempty"`
+	WorkerID     string      `json:"worker_id,omitempty"`
 	Event        event.Event `json:"event"`
 	FailedAt     string      `json:"failed_at"`
 }

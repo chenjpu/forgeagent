@@ -1070,7 +1070,29 @@ func (s *Server) attachEventWorkers(events []state.HookEvent) []state.HookEvent 
 			if w.Summary == nil {
 				continue
 			}
+			managed := map[string]bool{}
+			for _, project := range w.Projects {
+				if p := strings.ToLower(strings.TrimSpace(project)); p != "" {
+					managed[p] = true
+				}
+			}
+			// Pending outbox summaries come from the shared KV state and can
+			// contain events for projects this worker does not manage; filter by
+			// the worker's configured project list before using them as fallback.
+			pendingAllowed := func(key string) bool {
+				if len(managed) == 0 {
+					return true
+				}
+				parts := strings.Split(strings.TrimSpace(key), "/")
+				if len(parts) < 3 {
+					return true
+				}
+				return managed[strings.ToLower(strings.TrimSpace(parts[1]))]
+			}
 			for _, p := range w.Summary.Pending {
+				if !pendingAllowed(p.Key) {
+					continue
+				}
 				for _, delivery := range p.Deliveries {
 					if delivery != "" && byDelivery[delivery] == "" {
 						byDelivery[delivery] = w.WorkerID
@@ -1078,6 +1100,9 @@ func (s *Server) attachEventWorkers(events []state.HookEvent) []state.HookEvent 
 				}
 			}
 			for _, re := range w.Summary.RecentErrors {
+				if !pendingAllowed(re.Key) {
+					continue
+				}
 				if re.Delivery != "" && byDelivery[re.Delivery] == "" {
 					byDelivery[re.Delivery] = w.WorkerID
 				}

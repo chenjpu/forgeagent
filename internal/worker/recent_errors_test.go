@@ -45,3 +45,24 @@ func TestRecentWorkerErrorsAreBoundedNewestFirstAndCleared(t *testing.T) {
 		}
 	}
 }
+
+
+func TestRecentWorkerErrorClearedBySameResourceSuccess(t *testing.T) {
+	sup := newHeartbeatTestSupervisor(t, "", "http://relay.invalid", nil)
+	failed := event.Event{
+		Schema: event.SchemaV1, Delivery: "old-failed", Provider: event.ProviderGitea,
+		Project: "demo", Repo: "o/r", Domain: event.DomainIssue, Number: 34, Kind: "assign", Action: "assigned",
+	}
+	fixed := event.Event{
+		Schema: event.SchemaV1, Delivery: "new-replay", Provider: event.ProviderGitea,
+		Project: "demo", Repo: "o/r", Domain: event.DomainIssue, Number: 34, Kind: "assign", Action: "assigned",
+	}
+	sup.recordRecentError(failed, fmt.Errorf("circuit open"))
+	if len(sup.snapshotSummary().RecentErrors) != 1 {
+		t.Fatal("expected recent error")
+	}
+	sup.clearRecentError(fixed)
+	if got := sup.snapshotSummary().RecentErrors; len(got) != 0 {
+		t.Fatalf("same-resource success did not clear stale error: %+v", got)
+	}
+}

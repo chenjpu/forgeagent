@@ -1106,7 +1106,8 @@ func (s *Supervisor) deadLetter(b event.Event, msg *nats.Msg, md *nats.MsgMetada
 	rec := state.DLQRecord{
 		Project: b.Project, Delivery: b.Delivery, Key: b.Key(), Domain: b.Domain,
 		Number: b.Number, Kind: b.Kind, Action: b.Action,
-		Reason: "max_deliver_exceeded", Error: cause.Error(),
+		WorkerID: strings.TrimSpace(s.cfg.WorkerID),
+		Reason:   "max_deliver_exceeded", Error: cause.Error(),
 		Event: b, Subject: msg.Subject,
 	}
 	if md != nil {
@@ -1335,14 +1336,27 @@ func (s *Supervisor) clearRecentError(b event.Event) {
 	s.errMu.Lock()
 	defer s.errMu.Unlock()
 	if _, ok := s.recentErrors[id]; !ok {
-		return
+		// Even a different delivery for the same resource can clear a stale
+		// recent error after a newer successful retry/replay.
+		matched := false
+		for _, existing := range s.errorOrder {
+			if entry, ok := s.recentErrors[existing]; ok && entry.Key == b.Key() {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return
+		}
 	}
-	delete(s.recentErrors, id)
 	kept := s.errorOrder[:0]
 	for _, existing := range s.errorOrder {
-		if existing != id {
-			kept = append(kept, existing)
+		entry, ok := s.recentErrors[existing]
+		if existing == id || (ok && entry.Key == b.Key()) {
+			delete(s.recentErrors, existing)
+			continue
 		}
+		kept = append(kept, existing)
 	}
 	s.errorOrder = kept
 }

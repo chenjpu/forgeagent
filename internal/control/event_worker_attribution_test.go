@@ -12,16 +12,28 @@ func TestAttachEventWorkersFromProcessedPendingAndReplies(t *testing.T) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	mem.processed["demo:d-proc"] = state.ProcessedDelivery{Delivery: "demo:d-proc", WorkerID: "worker-proc"}
 	mem.replies = []state.ReplyRecord{{Project: "demo", Delivery: "d-reply", WorkerID: "worker-reply"}}
-	mem.workers = []state.WorkerStatus{{
-		WorkerHeartbeat: state.WorkerHeartbeat{
-			WorkerID: "worker-pending",
-			Summary: &state.WorkerSummary{
-				Pending: []state.PendingSummary{{Key: "gitea/demo/issue/1", Deliveries: []string{"d-pending"}}},
+	mem.workers = []state.WorkerStatus{
+		{
+			WorkerHeartbeat: state.WorkerHeartbeat{
+				WorkerID: "worker-other-project", Projects: []string{"other"},
+				Summary: &state.WorkerSummary{
+					Pending: []state.PendingSummary{{Key: "gitea/demo/issue/1", Deliveries: []string{"d-pending"}}},
+				},
 			},
+			Online:   true,
+			LastSeen: now,
 		},
-		Online:   true,
-		LastSeen: now,
-	}}
+		{
+			WorkerHeartbeat: state.WorkerHeartbeat{
+				WorkerID: "worker-pending",
+				Summary: &state.WorkerSummary{
+					Pending: []state.PendingSummary{{Key: "gitea/demo/issue/1", Deliveries: []string{"d-pending"}}},
+				},
+			},
+			Online:   true,
+			LastSeen: now,
+		},
+	}
 	cfg, err := ParseConfig([]byte(`{"admin_user":"admin","admin_password":"test-password","nats_url":"nats://nats.example:4222"}`))
 	if err != nil {
 		t.Fatal(err)

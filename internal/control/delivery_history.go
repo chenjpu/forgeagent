@@ -384,6 +384,9 @@ func (s *Server) SyncDeliveryHistory(ctx context.Context) error {
 			if errorCode == "" {
 				errorCode = "dead_lettered"
 			}
+			if rw := strings.TrimSpace(rec.WorkerID); rw != "" {
+				workerID = rw
+			}
 			finishedAt = parseHistoryTime(rec.FailedAt)
 			if finishedAt == nil {
 				finishedAt = startedAt
