@@ -10,6 +10,84 @@ import (
 	"github.com/chenjpu/forgeagent/internal/event"
 )
 
+// EventTypeStatus is the Gitea webhook event type for commit status updates.
+const EventTypeStatus = "status"
+
+// CommitStatus is the metadata extracted from a Gitea status webhook payload.
+type CommitStatus struct {
+	Repo    string
+	RepoID  int64
+	SHA     string
+	State   string
+	Context string
+	Actor   string
+}
+
+// ParseCommitStatus extracts commit status metadata from a Gitea status
+// webhook payload. Pending and unsupported states are intentionally ignored so
+// only terminal CI outcomes wake up workers. The bot-account ignore rule from
+// Normalize does not apply: CI may report statuses through the bot token.
+func ParseCommitStatus(payload []byte) (CommitStatus, string, error) {
+	var root map[string]any
+	if err := json.Unmarshal(payload, &root); err != nil {
+		return CommitStatus{}, "", fmt.Errorf("decode status webhook payload: %w", err)
+	}
+	repoObj := asMap(root["repository"])
+	repo := strings.TrimSpace(str(repoObj, "full_name"))
+	if repo == "" {
+		return CommitStatus{}, "", fmt.Errorf("status payload has no repository.full_name")
+	}
+	sha := strings.TrimSpace(str(root, "sha"))
+	if sha == "" {
+		return CommitStatus{}, "", fmt.Errorf("status payload has no sha")
+	}
+	state := strings.ToLower(strings.TrimSpace(str(root, "state")))
+	if state == "" {
+		return CommitStatus{}, "", fmt.Errorf("status payload has no state")
+	}
+	switch state {
+	case "pending":
+		return CommitStatus{}, "ignored: pending commit status", nil
+	case "success", "failure", "error":
+	default:
+		return CommitStatus{}, "ignored: unsupported commit status state " + state, nil
+	}
+	return CommitStatus{
+		Repo: repo, RepoID: asInt64(repoObj["id"]), SHA: sha, State: state,
+		Context: strings.TrimSpace(str(root, "context")),
+		Actor:   strings.TrimSpace(str(asMap(root["sender"]), "login")),
+	}, "", nil
+}
+
+// NormalizeCommitStatus builds a metadata-only PR event once the relay has
+// resolved the commit SHA to an open pull request number.
+func NormalizeCommitStatus(projectID, giteaBaseURL, delivery string, st CommitStatus, number int, now time.Time) (event.Event, error) {
+	if number <= 0 {
+		return event.Event{}, fmt.Errorf("status event requires a pull request number")
+	}
+	base := strings.TrimRight(strings.TrimSpace(giteaBaseURL), "/")
+	url := base + "/" + strings.Trim(st.Repo, "/") + "/pulls/" + strconv.Itoa(number)
+	b := event.Event{
+		Schema:   event.SchemaV1,
+		Delivery: delivery,
+		Provider: event.ProviderGitea,
+		Project:  projectID,
+		RepoID:   st.RepoID,
+		Repo:     st.Repo,
+		Domain:   event.DomainPR,
+		Number:   number,
+		Kind:     "status",
+		Action:   st.State,
+		Actor:    st.Actor,
+		URL:      url,
+		TS:       now.UTC().Format(time.RFC3339),
+	}
+	if err := b.Validate(); err != nil {
+		return event.Event{}, fmt.Errorf("normalized event invalid: %w", err)
+	}
+	return b, nil
+}
+
 // Normalize converts a Gitea webhook payload into a metadata-only event.
 //
 // It returns (zero, "", err) for malformed payloads, and (zero, reason, nil)

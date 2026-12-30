@@ -23,17 +23,32 @@ import (
 	"github.com/chenjpu/forgeagent/internal/version"
 )
 
+type statusPRCacheEntry struct {
+	number  int
+	expires time.Time
+}
+
+const (
+	statusPRResolveTimeout = 10 * time.Second
+	statusPRPositiveTTL    = 5 * time.Minute
+	statusPRNegativeTTL    = 30 * time.Second
+	statusEventDedupeTTL   = 15 * time.Second
+)
+
 // Server serves the webhook ingress, the worker heartbeat API and the recent
 // webhook audit feed.
 type Server struct {
-	cfg      *Config
-	mu       sync.RWMutex
-	projects map[string]*ProjectConfig
-	pub      Publisher
-	logger   *log.Logger
-	dedupe   *dedupeCache
-	coord    Coord
-	now      func() time.Time
+	cfg        *Config
+	mu         sync.RWMutex
+	projects   map[string]*ProjectConfig
+	pub        Publisher
+	logger     *log.Logger
+	dedupe     *dedupeCache
+	coord      Coord
+	now        func() time.Time
+	statusMu   sync.Mutex
+	statusPRs  map[string]statusPRCacheEntry
+	statusSeen map[string]time.Time
 }
 
 // NewServer creates a relay server backed by an in-memory coordinator. pub is
@@ -65,13 +80,15 @@ func NewServerWithCoord(cfg *Config, pub Publisher, coord Coord, logger *log.Log
 		coord = newMemoryCoord()
 	}
 	s := &Server{
-		cfg:      cfg,
-		projects: make(map[string]*ProjectConfig, len(cfg.Projects)),
-		pub:      pub,
-		logger:   logger,
-		dedupe:   newDedupeCache(cfg.dedupeTTL, 10000),
-		coord:    coord,
-		now:      func() time.Time { return time.Now().UTC() },
+		cfg:        cfg,
+		projects:   make(map[string]*ProjectConfig, len(cfg.Projects)),
+		pub:        pub,
+		logger:     logger,
+		dedupe:     newDedupeCache(cfg.dedupeTTL, 10000),
+		coord:      coord,
+		now:        func() time.Time { return time.Now().UTC() },
+		statusPRs:  make(map[string]statusPRCacheEntry),
+		statusSeen: make(map[string]time.Time),
 	}
 	if err := s.ApplyProjects(cfg.Projects); err != nil {
 		return nil, err
@@ -151,6 +168,90 @@ func validateProject(p *ProjectConfig) error {
 		return fmt.Errorf("project %q: webhook_secret is required", p.ID)
 	}
 	return nil
+}
+
+func statusEventKey(projectID string, st gitea.CommitStatus) string {
+	return projectID + ":" + strings.ToLower(strings.TrimSpace(st.SHA)) + ":" +
+		strings.ToLower(strings.TrimSpace(st.Context)) + ":" + strings.ToLower(strings.TrimSpace(st.State))
+}
+
+// statusEventDuplicate reports whether the same commit, context and state was
+// recently accepted. Different contexts still pass so the final context that
+// makes combined status successful is never dropped.
+func (s *Server) statusEventDuplicate(projectID string, st gitea.CommitStatus, now time.Time) bool {
+	key := statusEventKey(projectID, st)
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
+	expires, ok := s.statusSeen[key]
+	return ok && now.Before(expires)
+}
+
+func (s *Server) markStatusEventSeen(projectID string, st gitea.CommitStatus, now time.Time) {
+	key := statusEventKey(projectID, st)
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
+	if len(s.statusSeen) > 512 {
+		for k, expires := range s.statusSeen {
+			if !now.Before(expires) {
+				delete(s.statusSeen, k)
+			}
+		}
+	}
+	s.statusSeen[key] = now.Add(statusEventDedupeTTL)
+}
+
+// resolveStatusPR maps a commit status SHA to an open pull request number.
+// Results (including short negative results) are cached per project and SHA so
+// multiple commit contexts for the same head do not hammer the Gitea API.
+func (s *Server) resolveStatusPR(ctx context.Context, project *ProjectConfig, sha string) (int, error) {
+	sha = strings.TrimSpace(sha)
+	if project == nil || sha == "" {
+		return 0, nil
+	}
+	cacheKey := project.ID + ":" + strings.ToLower(sha)
+	now := s.now()
+	s.statusMu.Lock()
+	if entry, ok := s.statusPRs[cacheKey]; ok && now.Before(entry.expires) {
+		number := entry.number
+		s.statusMu.Unlock()
+		return number, nil
+	}
+	s.statusMu.Unlock()
+
+	token := strings.TrimSpace(project.BotToken)
+	if token == "" {
+		token = strings.TrimSpace(project.Token)
+	}
+	if token == "" {
+		return 0, errors.New("project Gitea token is empty")
+	}
+	gc, err := gitea.NewClient(project.GiteaURL, token, project.Repo)
+	if err != nil {
+		return 0, err
+	}
+	pr, err := gc.FindOpenPullRequestBySHA(ctx, sha)
+	if err != nil {
+		return 0, err
+	}
+	number := 0
+	if pr != nil && pr.Number > 0 {
+		number = pr.Number
+	}
+	ttl := statusPRNegativeTTL
+	if number > 0 {
+		ttl = statusPRPositiveTTL
+	}
+	s.statusMu.Lock()
+	if len(s.statusPRs) > 512 {
+		for key, entry := range s.statusPRs {
+			if !s.now().Before(entry.expires) {
+				delete(s.statusPRs, key)
+			}
+		}
+	}
+	s.statusPRs[cacheKey] = statusPRCacheEntry{number: number, expires: s.now().Add(ttl)}
+	s.statusMu.Unlock()
+	return number, nil
 }
 
 func (s *Server) logf(format string, args ...any) {
@@ -235,7 +336,63 @@ func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	b, reason, err := gitea.Normalize(project.ID, project.GiteaURL, project.BotUsername, eventType, delivery, body, now)
+	var b event.Event
+	var reason string
+	var statusForDedupe *gitea.CommitStatus
+	if strings.EqualFold(strings.TrimSpace(eventType), gitea.EventTypeStatus) {
+		st, ignoreReason, perr := gitea.ParseCommitStatus(body)
+		if perr != nil {
+			s.logf("relay: project=%s delivery=%s bad status payload: %v", project.ID, delivery, perr)
+			audit.Status, audit.Reason = "invalid", "invalid webhook payload"
+			s.record(audit)
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid webhook payload"})
+			return
+		}
+		if ignoreReason != "" {
+			s.logf("relay: project=%s delivery=%s event=%s %s", project.ID, delivery, eventType, ignoreReason)
+			audit.Status, audit.Reason = "ignored", ignoreReason
+			s.record(audit)
+			writeJSON(w, http.StatusOK, map[string]string{"status": "ignored", "reason": ignoreReason})
+			return
+		}
+		audit.Actor, audit.Kind, audit.Action, audit.Domain = st.Actor, "status", st.State, event.DomainPR
+		if !strings.EqualFold(st.Repo, project.Repo) {
+			s.logf("relay: project=%s delivery=%s repository mismatch: got=%s want=%s", project.ID, delivery, st.Repo, project.Repo)
+			audit.Status, audit.Reason = "rejected", "repository mismatch"
+			s.record(audit)
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "repository does not match project configuration"})
+			return
+		}
+		if s.statusEventDuplicate(project.ID, st, now) {
+			s.logf("relay: project=%s delivery=%s event=%s ignored: duplicate commit status", project.ID, delivery, eventType)
+			audit.Status, audit.Reason = "ignored", "duplicate commit status"
+			s.record(audit)
+			writeJSON(w, http.StatusOK, map[string]string{"status": "ignored", "reason": "duplicate commit status"})
+			return
+		}
+		stCopy := st
+		statusForDedupe = &stCopy
+		resolveCtx, cancel := context.WithTimeout(r.Context(), statusPRResolveTimeout)
+		number, rerr := s.resolveStatusPR(resolveCtx, project, st.SHA)
+		cancel()
+		if rerr != nil {
+			s.logf("relay: project=%s delivery=%s status commit %s PR lookup failed: %v", project.ID, delivery, st.SHA, rerr)
+			audit.Status, audit.Reason = "error", "failed to resolve commit status pull request"
+			s.record(audit)
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "failed to resolve status pull request"})
+			return
+		}
+		if number <= 0 {
+			s.logf("relay: project=%s delivery=%s status commit %s has no open pull request", project.ID, delivery, st.SHA)
+			audit.Status, audit.Reason = "ignored", "commit status has no open pull request"
+			s.record(audit)
+			writeJSON(w, http.StatusOK, map[string]string{"status": "ignored", "reason": "commit status has no open pull request"})
+			return
+		}
+		b, err = gitea.NormalizeCommitStatus(project.ID, project.GiteaURL, delivery, st, number, now)
+	} else {
+		b, reason, err = gitea.Normalize(project.ID, project.GiteaURL, project.BotUsername, eventType, delivery, body, now)
+	}
 	if err != nil {
 		s.logf("relay: project=%s delivery=%s bad payload: %v", project.ID, delivery, err)
 		audit.Status, audit.Reason = "invalid", "invalid webhook payload"
@@ -289,6 +446,9 @@ func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.dedupe.mark(delivery, now)
+	if statusForDedupe != nil {
+		s.markStatusEventSeen(project.ID, *statusForDedupe, now)
+	}
 	s.logf("relay: project=%s delivery=%s subject=%s accepted", project.ID, delivery, subject)
 	audit.Status, audit.Subject = "accepted", subject
 	s.record(audit)

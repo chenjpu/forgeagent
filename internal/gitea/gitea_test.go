@@ -214,6 +214,97 @@ func TestVerifySignature(t *testing.T) {
 	}
 }
 
+func TestParseAndNormalizeCommitStatus(t *testing.T) {
+	now := time.Date(2026, 12, 30, 8, 0, 0, 0, time.UTC)
+	payload := []byte(`{
+		"sha": "4f1b87bd0d7a9907f5fcc543e091cdc72057e510",
+		"state": "success",
+		"context": "CI / Baseline verification",
+		"repository": {"id": 175, "full_name": "chenjpu/demo"},
+		"sender": {"login": "gitea-actions"}
+	}`)
+	st, reason, err := ParseCommitStatus(payload)
+	if err != nil || reason != "" {
+		t.Fatalf("ParseCommitStatus = %+v reason=%q err=%v", st, reason, err)
+	}
+	if st.Repo != "chenjpu/demo" || st.RepoID != 175 || st.SHA != "4f1b87bd0d7a9907f5fcc543e091cdc72057e510" ||
+		st.State != "success" || st.Context != "CI / Baseline verification" || st.Actor != "gitea-actions" {
+		t.Fatalf("status = %+v", st)
+	}
+	b, err := NormalizeCommitStatus("demo", "https://git.example", "d-status", st, 36, now)
+	if err != nil {
+		t.Fatalf("NormalizeCommitStatus: %v", err)
+	}
+	if b.Domain != event.DomainPR || b.Number != 36 || b.Kind != "status" || b.Action != "success" ||
+		b.Actor != "gitea-actions" || b.RepoID != 175 ||
+		b.Key() != "gitea/demo/pr/36" || b.URL != "https://git.example/chenjpu/demo/pulls/36" ||
+		b.SubjectForPrefix("forgeagent") != "evt.forgeagent.gitea.demo.pr.36.status.success" {
+		t.Fatalf("normalized status event = %+v", b)
+	}
+	if _, err := NormalizeCommitStatus("demo", "https://git.example", "d-status", st, 0, now); err == nil {
+		t.Fatal("expected error without PR number")
+	}
+
+	// Pending and unsupported states are ignored without error.
+	for _, tc := range []struct {
+		state string
+		want  string
+	}{
+		{"pending", "ignored: pending commit status"},
+		{"cancelled", "ignored: unsupported commit status state cancelled"},
+	} {
+		p := []byte(`{"sha":"abc","state":"` + tc.state + `","repository":{"full_name":"o/r"},"sender":{"login":"ci"}}`)
+		if _, reason, err := ParseCommitStatus(p); err != nil || reason != tc.want {
+			t.Fatalf("state %s: reason=%q err=%v want %q", tc.state, reason, err, tc.want)
+		}
+	}
+	if _, _, err := ParseCommitStatus([]byte(`{"state":"success","repository":{"full_name":"o/r"}}`)); err == nil {
+		t.Fatal("expected error without sha")
+	}
+	if _, _, err := ParseCommitStatus([]byte(`{"sha":"abc","state":"success"}`)); err == nil {
+		t.Fatal("expected error without repository")
+	}
+}
+
+func TestClientFindOpenPullRequestBySHA(t *testing.T) {
+	pages := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/repos/o/r/pulls" {
+			http.NotFound(w, r)
+			return
+		}
+		pages++
+		w.Header().Set("Content-Type", "application/json")
+		if pages == 1 {
+			list := make([]map[string]any, 50)
+			for i := range list {
+				list[i] = map[string]any{"number": i + 1, "head": map[string]any{"sha": "other"}}
+			}
+			_ = json.NewEncoder(w).Encode(list)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]map[string]any{
+			{"number": 51, "head": map[string]any{"sha": "4F1B87BD"}},
+		})
+	}))
+	defer ts.Close()
+	c, err := NewClient(ts.URL, "tok", "o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, err := c.FindOpenPullRequestBySHA(context.Background(), "4f1b87bd")
+	if err != nil || pr == nil || pr.Number != 51 || pages != 2 {
+		t.Fatalf("FindOpenPullRequestBySHA = %+v pages=%d err=%v", pr, pages, err)
+	}
+	pages = 0
+	if none, err := c.FindOpenPullRequestBySHA(context.Background(), "missing"); err != nil || none != nil {
+		t.Fatalf("missing sha = %+v err=%v", none, err)
+	}
+	if _, err := c.FindOpenPullRequestBySHA(context.Background(), " "); err == nil {
+		t.Fatal("empty sha should fail")
+	}
+}
+
 func TestClientRepositoryAndPullRequests(t *testing.T) {
 	var created map[string]string
 	var gotAuth string

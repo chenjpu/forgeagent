@@ -632,6 +632,32 @@ func (c *Client) FindOpenPullRequest(ctx context.Context, head, base string) (*P
 	return nil, nil
 }
 
+// FindOpenPullRequestBySHA finds an open pull request whose current head
+// commit matches sha. It returns (nil, nil) when no open PR matches.
+func (c *Client) FindOpenPullRequestBySHA(ctx context.Context, sha string) (*PullRequest, error) {
+	sha = strings.TrimSpace(sha)
+	if sha == "" {
+		return nil, errors.New("find pull request by sha: commit sha is empty")
+	}
+	const pageSize = 50
+	const maxPages = 10
+	for page := 1; page <= maxPages; page++ {
+		batch, err := c.ListPulls(ctx, page, pageSize)
+		if err != nil {
+			return nil, err
+		}
+		for i := range batch {
+			if strings.EqualFold(strings.TrimSpace(batch[i].Head.SHA), sha) {
+				return &batch[i], nil
+			}
+		}
+		if len(batch) < pageSize {
+			break
+		}
+	}
+	return nil, nil
+}
+
 // CreatePullRequest opens a pull request from head to base.
 func (c *Client) CreatePullRequest(ctx context.Context, title, body, head, base string) (*PullRequest, error) {
 	return c.CreatePullRequestWithOptions(ctx, PullRequestOptions{Title: title, Body: body, Head: head, Base: base})

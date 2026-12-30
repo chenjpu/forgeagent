@@ -162,6 +162,105 @@ func TestHookAcceptedPublishesEventAndDedupes(t *testing.T) {
 	}
 }
 
+func TestHookCommitStatusResolvesPRAndCaches(t *testing.T) {
+	pub := &fakePublisher{}
+	s := newTestServer(t, pub)
+	var mu sync.Mutex
+	pullsCalls := 0
+	failLookup := false
+	var authSeen string
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/repos/chenjpu/demo/pulls" {
+			http.NotFound(w, r)
+			return
+		}
+		mu.Lock()
+		pullsCalls++
+		fail := failLookup
+		authSeen = r.Header.Get("Authorization")
+		mu.Unlock()
+		if fail {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		if authSeen != "token bot-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]map[string]any{
+			{"number": 36, "state": "open", "head": map[string]any{"sha": "4f1b87bd0d7a9907f5fcc543e091cdc72057e510"}},
+		})
+	}))
+	defer gh.Close()
+	if err := s.ApplyProjects([]ProjectConfig{{
+		ID: "demo", GiteaURL: gh.URL, Repo: "chenjpu/demo",
+		WebhookSecret: testSecret, BotUsername: "agent-bot",
+		BotToken: "bot-token", Token: "token",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	statusPayload := func(delivery, sha, state, sender string) string {
+		return `{"sha":"` + sha + `","state":"` + state + `","context":"CI / test",` +
+			`"repository":{"id":99,"full_name":"chenjpu/demo"},"sender":{"login":"` + sender + `"}}`
+	}
+	sha := "4f1b87bd0d7a9907f5fcc543e091cdc72057e510"
+
+	// The bot sender is intentional: CI may report statuses with the bot token
+	// and must not be dropped by the generic bot-account ignore rule.
+	rr := doHook(s, "demo", "st-1", "status", testSecret, statusPayload("st-1", sha, "success", "agent-bot"))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status hook = %d body=%s", rr.Code, rr.Body.String())
+	}
+	if pub.published != 1 || pub.subjects[0] != "evt.forgeagent.gitea.demo.pr.36.status.success" {
+		t.Fatalf("published=%d subjects=%v", pub.published, pub.subjects)
+	}
+	var b event.Event
+	if err := json.Unmarshal(pub.payloads[0], &b); err != nil {
+		t.Fatal(err)
+	}
+	if b.Domain != event.DomainPR || b.Number != 36 || b.Kind != "status" || b.Action != "success" ||
+		b.Actor != "agent-bot" || b.URL != gh.URL+"/chenjpu/demo/pulls/36" {
+		t.Fatalf("status event = %+v", b)
+	}
+	// A second context/status for the same head uses the cached PR lookup.
+	rr = doHook(s, "demo", "st-2", "status", testSecret, statusPayload("st-2", sha, "failure", "gitea-actions"))
+	if rr.Code != http.StatusOK || pub.published != 2 || pub.subjects[1] != "evt.forgeagent.gitea.demo.pr.36.status.failure" {
+		t.Fatalf("second status code=%d published=%d subjects=%v body=%s", rr.Code, pub.published, pub.subjects, rr.Body.String())
+	}
+	mu.Lock()
+	callsAfterCache := pullsCalls
+	mu.Unlock()
+	if callsAfterCache != 1 || authSeen != "token bot-token" {
+		t.Fatalf("pulls calls=%d auth=%q, want cached single call", callsAfterCache, authSeen)
+	}
+
+	// A repeated status for the same commit/context/state is suppressed.
+	rr = doHook(s, "demo", "st-dup", "status", testSecret, statusPayload("st-dup", sha, "success", "gitea-actions"))
+	if rr.Code != http.StatusOK || pub.published != 2 || !bytes.Contains(rr.Body.Bytes(), []byte("duplicate commit status")) {
+		t.Fatalf("duplicate status code=%d published=%d body=%s", rr.Code, pub.published, rr.Body.String())
+	}
+
+	// Pending statuses are ignored without hitting Gitea.
+	rr = doHook(s, "demo", "st-pending", "status", testSecret, statusPayload("st-pending", sha, "pending", "gitea-actions"))
+	if rr.Code != http.StatusOK || pub.published != 2 || !bytes.Contains(rr.Body.Bytes(), []byte("pending commit status")) {
+		t.Fatalf("pending status code=%d published=%d body=%s", rr.Code, pub.published, rr.Body.String())
+	}
+	// Unknown commit (no open PR) is ignored.
+	rr = doHook(s, "demo", "st-none", "status", testSecret, statusPayload("st-none", "deadbeef", "success", "gitea-actions"))
+	if rr.Code != http.StatusOK || pub.published != 2 || !bytes.Contains(rr.Body.Bytes(), []byte("no open pull request")) {
+		t.Fatalf("no-pr status code=%d published=%d body=%s", rr.Code, pub.published, rr.Body.String())
+	}
+	// Gitea lookup failure returns 502 so the webhook can be retried.
+	mu.Lock()
+	failLookup = true
+	mu.Unlock()
+	rr = doHook(s, "demo", "st-fail", "status", testSecret, statusPayload("st-fail", "cafebabe", "success", "gitea-actions"))
+	if rr.Code != http.StatusBadGateway || pub.published != 2 {
+		t.Fatalf("lookup failure code=%d published=%d body=%s", rr.Code, pub.published, rr.Body.String())
+	}
+}
+
 func TestHookRejectsBadRequests(t *testing.T) {
 	pub := &fakePublisher{}
 	s := newTestServer(t, pub)

@@ -98,3 +98,4 @@ tests: [path/to/test]
 | [50](050-design-confirmation-phrase-normalization.md) | 设计确认识别兼容 design-approved 与 已确定/已确认 等明确批准措辞 | active | architecture |
 | [51](051-configurable-exact-design-confirm-commands.md) | 设计确认改为项目自定义 confirm_commands 精确匹配（忽略大小写） | active | architecture |
 | [52](052-merge-blocked-pr-notice.md) | 合并命令被守卫拦截时在 PR 写回原因并保持单条通知（扩展决策 45） | active | architecture |
+| [53](053-status-webhook-ci-merge.md) | Gitea status webhook 触发 PR 确定性重评与 CI 完成后自动合并 | active | architecture |

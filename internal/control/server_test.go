@@ -724,6 +724,15 @@ func TestControlWebhookRegistrationAndReplay(t *testing.T) {
 	if len(reg.Hook.Events) != len(defaultHookEvents) {
 		t.Fatalf("registered events = %v", reg.Hook.Events)
 	}
+	hasStatusEvent := false
+	for _, ev := range reg.Hook.Events {
+		if ev == "status" {
+			hasStatusEvent = true
+		}
+	}
+	if !hasStatusEvent {
+		t.Fatalf("registered events missing status: %v", reg.Hook.Events)
+	}
 	gh.mu.Lock()
 	secretSeen, hookCount := gh.lastSecret, len(gh.hooks)
 	gh.mu.Unlock()

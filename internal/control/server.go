@@ -419,6 +419,7 @@ var defaultHookEvents = []string{
 	"issue_assign",
 	"pull_request_label",
 	"pull_request_assign",
+	"status",
 }
 
 type hookView struct {

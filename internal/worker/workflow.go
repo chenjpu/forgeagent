@@ -233,9 +233,16 @@ func (s *Supervisor) evaluateWorkflow(ctx context.Context, gc *gitea.Client, pro
 	if !workflowEnabled(project) {
 		return nil, nil
 	}
-	allowed, err := s.isWorkflowParticipant(ctx, gc, project, b.Actor, res.issue, res.pr)
-	if err != nil {
-		return nil, err
+	// Commit status webhooks are system-driven CI events; their sender is a CI
+	// bot rather than a repository participant. They only re-evaluate the
+	// deterministic PR workflow guards.
+	allowed := b.Domain == event.DomainPR && b.Kind == "status"
+	var err error
+	if !allowed {
+		allowed, err = s.isWorkflowParticipant(ctx, gc, project, b.Actor, res.issue, res.pr)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if !allowed {
 		s.logf("worker: workflow ignored non-participant key=%s actor=%s kind=%s action=%s", b.Key(), b.Actor, b.Kind, b.Action)
@@ -866,30 +873,38 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 	}
 
 	humanLabel := hasLabel(labels, cfg.ReviewLabel)
+	statusEvent := b.Kind == "status"
 	if humanLabel {
-		// New participant feedback drives a repair turn.
+		// New participant feedback drives a repair turn. Commit status events
+		// are deterministic wake-ups only: they must never consume comment or
+		// review cursors, start a model turn, or merge while unprocessed human
+		// feedback is pending for the normal comment/review event to handle.
 		newComments := make([]gitea.Comment, 0)
 		mergeCommandComment := false
+		var newReviews []gitea.Review
+		var newInline []gitea.ReviewComment
 		for _, c := range res.comments {
 			if c.ID > rec.LastCommentID && !isBotComment(c, project.BotUsername) {
 				if !mergeCommandOnly(c.Body, cfg.MergeCommands) {
 					newComments = append(newComments, c)
-				} else if hasMergeCommand(c.Body, cfg.MergeCommands) {
+				} else if !statusEvent && hasMergeCommand(c.Body, cfg.MergeCommands) {
 					mergeCommandComment = true
 				}
 			}
 		}
-		var newReviews []gitea.Review
 		for _, rv := range reviews {
 			if rv.ID > rec.LastReviewID && !isBotReview(rv, project.BotUsername) && reviewIsFeedback(rv) {
 				newReviews = append(newReviews, rv)
 			}
 		}
-		var newInline []gitea.ReviewComment
 		for _, rc := range reviewComments {
 			if rc.ID > rec.LastReviewCommentID && !isBotUser(rc.User, project.BotUsername) {
 				newInline = append(newInline, rc)
 			}
+		}
+		if statusEvent && (len(newComments) > 0 || len(newReviews) > 0 || len(newInline) > 0) {
+			dec.Reason = "new participant feedback pending"
+			return dec, nil
 		}
 		if len(newComments) > 0 || len(newReviews) > 0 || len(newInline) > 0 {
 			dec.Triggered = true
@@ -926,10 +941,12 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 				dec.Reply = mergeBlockedReply(reason, head)
 			}
 		}
-		rec.LastReviewID = maxIDOr(rec.LastReviewID, maxReviewID(reviews))
-		rec.LastReviewCommentID = maxIDOr(rec.LastReviewCommentID, maxReviewCommentID(reviewComments))
-		if maxID > rec.LastCommentID {
-			rec.LastCommentID = maxID
+		if !statusEvent {
+			rec.LastReviewID = maxIDOr(rec.LastReviewID, maxReviewID(reviews))
+			rec.LastReviewCommentID = maxIDOr(rec.LastReviewCommentID, maxReviewCommentID(reviewComments))
+			if maxID > rec.LastCommentID {
+				rec.LastCommentID = maxID
+			}
 		}
 		return dec, nil
 	}
@@ -969,11 +986,13 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 		s.logf("worker: workflow auto-merge not ready key=%s reason=%s", b.Key(), reason)
 		dec.Reason = reason
 	}
-	if maxID > rec.LastCommentID {
-		rec.LastCommentID = maxID
+	if !statusEvent {
+		if maxID > rec.LastCommentID {
+			rec.LastCommentID = maxID
+		}
+		rec.LastReviewID = maxIDOr(rec.LastReviewID, maxReviewID(reviews))
+		rec.LastReviewCommentID = maxIDOr(rec.LastReviewCommentID, maxReviewCommentID(reviewComments))
 	}
-	rec.LastReviewID = maxIDOr(rec.LastReviewID, maxReviewID(reviews))
-	rec.LastReviewCommentID = maxIDOr(rec.LastReviewCommentID, maxReviewCommentID(reviewComments))
 	return dec, nil
 }
 

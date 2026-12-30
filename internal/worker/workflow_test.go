@@ -1088,6 +1088,94 @@ func TestWorkflowMergeCommandSkipRepliesWithReason(t *testing.T) {
 	})
 }
 
+func TestWorkflowStatusEventAutoMergesAfterCIFix(t *testing.T) {
+	g, o, sup, _ := newWorkflowFixture(t)
+	ctx := context.Background()
+	pr := gitea.PullRequest{
+		Title: "PR ci status", State: "open", Mergeable: true,
+		User: gitea.User{Login: "alice"}, CreatedAt: time.Now().UTC().Add(-time.Minute),
+	}
+	pr.Head.Ref = "feat/ci-status"
+	pr.Head.SHA = "ci-head-sha"
+	pr.Base.Ref = "main"
+	pr.RequestedReviewers = []gitea.User{{Login: "alice"}}
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(28, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.status["ci-head-sha"] = "failure"
+	g.addComment(28, "alice", "@agent 可合并")
+
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "comment", "created", "ci-comment", 28, "alice")); err != nil {
+		t.Fatalf("handle comment: %v", err)
+	}
+	if len(g.merges) != 0 {
+		t.Fatalf("must not merge while checks fail: merges=%d", len(g.merges))
+	}
+
+	// A system-driven status failure event from a non-participant CI sender is
+	// re-evaluated deterministically and must still not merge.
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "failure", "ci-fail", 28, "gitea-actions")); err != nil {
+		t.Fatalf("handle status failure: %v", err)
+	}
+	if len(g.merges) != 0 {
+		t.Fatalf("merges after failure status = %d, want 0", len(g.merges))
+	}
+
+	// When CI turns green, the status success event triggers the guarded merge
+	// without another human command and without invoking the model.
+	g.status["ci-head-sha"] = "success"
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "ci-success", 28, "gitea-actions")); err != nil {
+		t.Fatalf("handle status success: %v", err)
+	}
+	if len(g.merges) != 1 || g.mergedBody["head_commit_id"] != "ci-head-sha" {
+		t.Fatalf("merges=%d body=%#v, want guarded merge on current head", len(g.merges), g.mergedBody)
+	}
+	if len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("status events must not call model: %v", o.prompts("ses_1"))
+	}
+	for _, c := range g.commentsFor(28) {
+		if strings.Contains(c.Body, "forgeagent:merge-block pr=28") {
+			t.Fatalf("merge-block notice not cleaned up after merge: %+v", c)
+		}
+	}
+}
+
+func TestWorkflowStatusEventWaitsForPendingFeedback(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	pr := gitea.PullRequest{Title: "PR pending feedback", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/pending"
+	pr.Head.SHA = "pending-sha"
+	pr.Base.Ref = "main"
+	pr.RequestedReviewers = []gitea.User{{Login: "alice"}}
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(29, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.status["pending-sha"] = "success"
+	g.addReview(29, gitea.Review{State: "APPROVED", User: gitea.User{Login: "alice"}, CommitID: "pending-sha"})
+	g.addComment(29, "alice", "@agent 请先修改这个边界")
+
+	delivery := "status-pending-feedback"
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", delivery, 29, "gitea-actions")); err != nil {
+		t.Fatalf("handle status: %v", err)
+	}
+	if len(g.merges) != 0 || len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("status event must wait for feedback: merges=%d prompts=%d", len(g.merges), len(o.prompts("ses_1")))
+	}
+	rec, ok, _ := store.Resource("gitea/demo/pr/29")
+	if !ok || rec.LastCommentID != 0 || rec.LastReviewID != 0 {
+		t.Fatalf("status event must not consume feedback cursors: %+v ok=%v", rec, ok)
+	}
+	lookup, ok := store.(interface {
+		GetProcessedDelivery(string) (state.ProcessedDelivery, bool, error)
+	})
+	if !ok {
+		t.Fatal("store lacks GetProcessedDelivery")
+	}
+	proc, found, err := lookup.GetProcessedDelivery("demo:" + delivery)
+	if err != nil || !found || proc.Reason != "workflow_handled: new participant feedback pending" {
+		t.Fatalf("processed = %+v found=%v err=%v", proc, found, err)
+	}
+}
+
 func TestWorkflowHumanReviewMergeCommandComment(t *testing.T) {
 	g, o, sup, _ := newWorkflowFixture(t)
 	ctx := context.Background()
