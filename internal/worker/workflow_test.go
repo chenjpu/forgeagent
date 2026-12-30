@@ -767,6 +767,13 @@ func TestDesignConfirmationIntentDetection(t *testing.T) {
 		{"request changes", false},
 		{"not approved", false},
 		{"同意", true},
+		{"design-approved @opencode", true},
+		{"@opencode design-approved", true},
+		{"design approved", true},
+		{"已确定，进入开发", true},
+		{"@opencode 已确定，进入开发", true},
+		{"已批准，请开始实现", true},
+		{"design-approved 但还需要修改", false},
 	}
 	for _, tc := range cases {
 		if got := isDesignConfirmation(tc.body); got != tc.want {

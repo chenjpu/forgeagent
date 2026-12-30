@@ -714,6 +714,20 @@ func isDesignConfirmation(body string) bool {
 	if len([]rune(s)) > 80 {
 		return false
 	}
+	// Normalize common explicit approval labels/phrases before rejection and
+	// token scanning so concise confirmations like "design-approved @bot" and
+	// "已确定，进入开发" are recognized deterministically, not sent to the LLM.
+	for old, new := range map[string]string{
+		"design-approved": "approved",
+		"design approved": "approved",
+		"design confirmed": "confirmed",
+		"已确定": "确定",
+		"已确认": "确认",
+		"已同意": "同意",
+		"已批准": "批准",
+	} {
+		s = strings.ReplaceAll(s, old, new)
+	}
 	// Normalize safe phrases before rejecting opinion/change substrings.
 	for _, phrase := range []string{"没有问题", "没问题", "无异议", "没有意见", "无意见"} {
 		s = strings.ReplaceAll(s, phrase, "确认")
