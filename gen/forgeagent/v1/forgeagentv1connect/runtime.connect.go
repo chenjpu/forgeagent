@@ -70,6 +70,8 @@ const (
 	AgentServiceSetAgentDisabledProcedure = "/forgeagent.v1.AgentService/SetAgentDisabled"
 	// AgentServiceDeleteAgentProcedure is the procedure name of the AgentService's DeleteAgent RPC.
 	AgentServiceDeleteAgentProcedure = "/forgeagent.v1.AgentService/DeleteAgent"
+	// AgentServiceProbeAgentMcpProcedure is the procedure name of the AgentService's ProbeAgentMcp RPC.
+	AgentServiceProbeAgentMcpProcedure = "/forgeagent.v1.AgentService/ProbeAgentMcp"
 	// StateServiceGetStateProcedure is the procedure name of the StateService's GetState RPC.
 	StateServiceGetStateProcedure = "/forgeagent.v1.StateService/GetState"
 	// StateServiceResetSessionProcedure is the procedure name of the StateService's ResetSession RPC.
@@ -515,6 +517,13 @@ var (
 			Procedure:  AgentServiceDeleteAgentProcedure,
 		}
 	})
+	agentServiceProbeAgentMcpSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_runtime_proto.Services().ByName("AgentService").Methods().ByName("ProbeAgentMcp"),
+			Procedure:  AgentServiceProbeAgentMcpProcedure,
+		}
+	})
 )
 
 // AgentServiceClient is a client for the forgeagent.v1.AgentService service.
@@ -525,6 +534,7 @@ type AgentServiceClient interface {
 	RotateAgentToken(context.Context, *v1.RotateAgentTokenRequest) (*v1.RotateAgentTokenResponse, error)
 	SetAgentDisabled(context.Context, *v1.SetAgentDisabledRequest) (*v1.SetAgentDisabledResponse, error)
 	DeleteAgent(context.Context, *v1.DeleteAgentRequest) (*v1.DeleteAgentResponse, error)
+	ProbeAgentMcp(context.Context, *v1.ProbeAgentMcpRequest) (*v1.ProbeAgentMcpResponse, error)
 }
 
 // NewAgentServiceClient constructs a client for the forgeagent.v1.AgentService service. Multiple
@@ -541,6 +551,7 @@ type AgentServiceHandler interface {
 	RotateAgentToken(context.Context, *v1.RotateAgentTokenRequest) (*v1.RotateAgentTokenResponse, error)
 	SetAgentDisabled(context.Context, *v1.SetAgentDisabledRequest) (*v1.SetAgentDisabledResponse, error)
 	DeleteAgent(context.Context, *v1.DeleteAgentRequest) (*v1.DeleteAgentResponse, error)
+	ProbeAgentMcp(context.Context, *v1.ProbeAgentMcpRequest) (*v1.ProbeAgentMcpResponse, error)
 }
 
 // RegisterAgentServiceHandler registers svc as the forgeagent.v1.AgentService implementation on
@@ -554,6 +565,7 @@ func RegisterAgentServiceHandler(server *connect.Server, svc AgentServiceHandler
 		connect.Method{Spec: agentServiceRotateAgentTokenSpec(), Handler: adapter.rotateAgentToken},
 		connect.Method{Spec: agentServiceSetAgentDisabledSpec(), Handler: adapter.setAgentDisabled},
 		connect.Method{Spec: agentServiceDeleteAgentSpec(), Handler: adapter.deleteAgent},
+		connect.Method{Spec: agentServiceProbeAgentMcpSpec(), Handler: adapter.probeAgentMcp},
 	)
 }
 
@@ -582,6 +594,10 @@ func (UnimplementedAgentServiceHandler) SetAgentDisabled(context.Context, *v1.Se
 
 func (UnimplementedAgentServiceHandler) DeleteAgent(context.Context, *v1.DeleteAgentRequest) (*v1.DeleteAgentResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.AgentService.DeleteAgent is not implemented")
+}
+
+func (UnimplementedAgentServiceHandler) ProbeAgentMcp(context.Context, *v1.ProbeAgentMcpRequest) (*v1.ProbeAgentMcpResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.AgentService.ProbeAgentMcp is not implemented")
 }
 
 type agentServiceClient struct {
@@ -631,6 +647,14 @@ func (c *agentServiceClient) SetAgentDisabled(ctx context.Context, req *v1.SetAg
 func (c *agentServiceClient) DeleteAgent(ctx context.Context, req *v1.DeleteAgentRequest) (*v1.DeleteAgentResponse, error) {
 	var res v1.DeleteAgentResponse
 	if err := c.client.CallUnary(ctx, agentServiceDeleteAgentSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *agentServiceClient) ProbeAgentMcp(ctx context.Context, req *v1.ProbeAgentMcpRequest) (*v1.ProbeAgentMcpResponse, error) {
+	var res v1.ProbeAgentMcpResponse
+	if err := c.client.CallUnary(ctx, agentServiceProbeAgentMcpSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -704,6 +728,18 @@ func (h agentServiceHandler) deleteAgent(ctx context.Context, _ connect.Spec, st
 		return err
 	}
 	res, err := h.svc.DeleteAgent(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h agentServiceHandler) probeAgentMcp(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ProbeAgentMcpRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ProbeAgentMcp(ctx, &req)
 	if err != nil {
 		return err
 	}

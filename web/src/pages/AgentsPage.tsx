@@ -34,7 +34,7 @@ import { useTranslation } from "react-i18next";
 
 import { AsyncView } from "../components/AsyncView";
 import { AutoRefresh } from "../components/AutoRefresh";
-import type { Agent } from "../gen/forgeagent/v1/runtime_pb";
+import type { Agent, McpTool } from "../gen/forgeagent/v1/runtime_pb";
 import { buildWorkerRegistrationConfig } from "../lib/agentConfig";
 import { agentPackageFileName, buildAgentPackageZip } from "../lib/agentPackage";
 import { agentClient, projectClient } from "../lib/clients";
@@ -133,6 +133,9 @@ export function AgentsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editAgent, setEditAgent] = useState<Agent | null>(null);
   const [tokenReveal, setTokenReveal] = useState<TokenReveal | null>(null);
+  const [mcpTools, setMcpTools] = useState<McpTool[]>([]);
+  const [mcpToolsSynced, setMcpToolsSynced] = useState(false);
+  const [mcpProbeError, setMcpProbeError] = useState("");
   const [formTab, setFormTab] = useState("basic");
   const [query, setQuery] = useState("");
   const screens = Grid.useBreakpoint();
@@ -276,6 +279,20 @@ export function AgentsPage() {
     onError: (err) => message.error(t(errorMessageKey(err))),
   });
 
+  const probeMcp = useMutation({
+    mutationFn: (workerId: string) => agentClient.probeAgentMcp({ workerId }),
+    onSuccess: (res) => {
+      setMcpTools(res.tools ?? []);
+      setMcpToolsSynced(true);
+      setMcpProbeError("");
+    },
+    onError: (err) => {
+      setMcpTools([]);
+      setMcpToolsSynced(false);
+      setMcpProbeError(t(errorMessageKey(err)));
+    },
+  });
+
   const rotateToken = useMutation({
     mutationFn: (workerId: string) => agentClient.rotateAgentToken({ workerId }),
     onSuccess: async (res, workerId) => {
@@ -326,6 +343,10 @@ export function AgentsPage() {
   const openCreate = () => {
     setEditAgent(null);
     setFormTab("basic");
+    setMcpTools([]);
+    setMcpToolsSynced(false);
+    setMcpProbeError("");
+    probeMcp.reset();
     form.resetFields();
     form.setFieldsValue({
       role: "viewer",
@@ -350,8 +371,16 @@ export function AgentsPage() {
   const openEdit = (agent: Agent) => {
     setEditAgent(agent);
     setFormTab("basic");
-    const g = agent.settings?.guardrails;
+    setMcpTools([]);
+    setMcpToolsSynced(false);
+    setMcpProbeError("");
     const mcp = agent.settings?.mcp;
+    if (mcp?.url?.trim()) {
+      probeMcp.mutate(agent.workerId);
+    } else {
+      probeMcp.reset();
+    }
+    const g = agent.settings?.guardrails;
     form.setFieldsValue({
       worker_id: agent.workerId,
       name: agent.name ?? "",
@@ -427,6 +456,9 @@ export function AgentsPage() {
     });
   };
 
+  const mcpToolOptions = mcpToolsSynced
+    ? mcpTools.map((tool) => ({ value: tool.name, label: tool.name, title: tool.description }))
+    : defaultMcpTools.map((name) => ({ value: name, label: name }));
   const revealAgent = tokenReveal?.agent;
   const configText = revealAgent
     ? buildWorkerRegistrationConfig({
@@ -819,6 +851,38 @@ export function AgentsPage() {
                     <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "0 0 12px" }}>
                       {t("agents.mcpHint")}
                     </Typography.Paragraph>
+                    <Space wrap style={{ marginBottom: 12 }}>
+                      <Button
+                        size="small"
+                        loading={probeMcp.isPending}
+                        disabled={!editAgent || !editAgent.settings?.mcp?.url}
+                        onClick={() => editAgent && probeMcp.mutate(editAgent.workerId)}
+                      >
+                        {t("agents.mcpSyncTools")}
+                      </Button>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        {mcpToolsSynced
+                          ? t("agents.mcpToolsSynced", { count: mcpTools.length })
+                          : t("agents.mcpToolsDefault", { count: defaultMcpTools.length })}
+                      </Typography.Text>
+                    </Space>
+                    {!editAgent ? (
+                      <Alert
+                        type="info"
+                        showIcon
+                        style={{ marginBottom: 12 }}
+                        message={t("agents.mcpSyncSaveFirst")}
+                      />
+                    ) : null}
+                    {mcpProbeError ? (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 12 }}
+                        message={t("agents.mcpSyncFailed")}
+                        description={mcpProbeError}
+                      />
+                    ) : null}
                     <Form.Item name="mcp_enabled" valuePropName="checked">
                       <Checkbox>{t("agents.mcpEnabled")}</Checkbox>
                     </Form.Item>
@@ -845,7 +909,7 @@ export function AgentsPage() {
                         allowClear
                         tokenSeparators={[",", " "]}
                         placeholder={t("agents.mcpAllowedToolsPlaceholder")}
-                        options={defaultMcpTools.map((tool) => ({ value: tool, label: tool }))}
+                        options={mcpToolOptions}
                       />
                     </Form.Item>
                   </>

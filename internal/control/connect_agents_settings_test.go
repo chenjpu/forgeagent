@@ -232,3 +232,81 @@ func TestAgentMCPSettingsMaskAndPreserveToken(t *testing.T) {
 		t.Fatalf("update mcp token not stored: %+v", got)
 	}
 }
+
+
+func TestProbeAgentMcpReturnsLiveTools(t *testing.T) {
+	var sawAuth string
+	mcpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/mcp" {
+			http.NotFound(w, r)
+			return
+		}
+		sawAuth = r.Header.Get("Authorization")
+		var req struct {
+			ID     any    `json:"id"`
+			Method string `json:"method"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0", "id": req.ID,
+				"result": map[string]any{"protocolVersion": "2025-11-25"},
+			})
+		case "tools/list":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0", "id": req.ID,
+				"result": map[string]any{"tools": []map[string]any{
+					{"name": "issue_read", "description": "read issue", "annotations": map[string]any{"readOnlyHint": true}},
+					{"name": "issue_write", "description": "write issue", "annotations": map[string]any{"readOnlyHint": false}},
+				}},
+			})
+		default:
+			http.Error(w, "unknown", http.StatusNotFound)
+		}
+	}))
+	defer mcpSrv.Close()
+
+	giteaServer := newAgentGiteaServer(t)
+	mem := newMemBackend()
+	mem.doc = settings.Document{Revision: 1, Projects: []settings.Project{{
+		ID: "demo", GiteaURL: giteaServer.URL, Repo: "o/r", BotToken: "push-token", BotUsername: "bot",
+	}}}
+	cfg, err := ParseConfig([]byte(`{"admin_user":"admin","admin_password":"test-password","webhook_base_url":"http://relay.local"}`))
+	if err != nil {
+		t.Fatalf("ParseConfig: %v", err)
+	}
+	srv, err := NewServer(cfg, mem, &fakePublisher{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	ownerAuth := "Bearer " + loginTestUser(t, ts.URL, "admin", "test-password")
+	resp, body := rpcCall(t, ts.URL, "/forgeagent.v1.AgentService/CreateAgent", ownerAuth, map[string]any{
+		"workerId": "mcp-probe", "name": "mcp-probe",
+		"settings": map[string]any{
+			"projects": []string{"demo"}, "role": "viewer",
+			"mcp": map[string]any{"enabled": true, "url": mcpSrv.URL + "/mcp", "token": "probe-secret"},
+		},
+	})
+	if resp.StatusCode != 200 {
+		t.Fatalf("create agent = %d %s", resp.StatusCode, body)
+	}
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.AgentService/ProbeAgentMcp", ownerAuth, map[string]any{"workerId": "mcp-probe"})
+	if resp.StatusCode != 200 {
+		t.Fatalf("probe agent mcp = %d %s", resp.StatusCode, body)
+	}
+	if sawAuth != "Bearer probe-secret" || strings.Contains(string(body), "probe-secret") {
+		t.Fatalf("probe auth/leak: auth=%q body=%s", sawAuth, body)
+	}
+	for _, want := range []string{`"name":"issue_read"`, `"readOnly":true`, `"name":"issue_write"`, `"serverName":"forgeagent-gitea"`} {
+		if !strings.Contains(string(body), want) {
+			t.Fatalf("probe response missing %q: %s", want, body)
+		}
+	}
+}

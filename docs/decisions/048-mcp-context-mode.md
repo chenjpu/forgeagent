@@ -23,6 +23,7 @@ tests: [internal/settings/settings_test.go, internal/opencode/client_test.go, in
 - **权限两层**：服务端保持只读模式；OpenCode session 权限按 `mcp__<server>__<tool>` 精确 allow `allowed_tools`，`mcp__*` deny 用于未启用/禁用 MCP；默认 `*` deny。MCP 返回内容视为不可信输入。
 - **Prompt 模式**：MCP 模式不内联完整 Issue body、完整评论线程、PR diff；只保留标题/状态/labels/assignees/设计状态/checkpoint、资源 URL、触发评论 URL、最多 3 条最近评论与触发评论（有界），并明确要求通过 MCP 获取完整上下文。worker 仍自行调用 Gitea 做标签、设计确认、assignee、认领守卫、幂等与 PR 流程等确定性判断。
 - **会话策略**：MCP server/url/token hash 纳入 session policy fingerprint；配置变化会轮换会话，避免旧会话继续无 MCP/旧配置上下文。
+- **工具列表探测**：`AgentService.ProbeAgentMcp` 由 control 使用已保存员工配置（url/token，token 留空则不带 Authorization 使用服务端 token）调用 MCP `initialize` + `tools/list`（支持分页、JSON/SSE、读取 `readOnlyHint`），前端「同步工具」按钮和编辑打开时展示实时工具，失败回退内置默认列表；不返回 token。
 
 ## 结果与影响
 

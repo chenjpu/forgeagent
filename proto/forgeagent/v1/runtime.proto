@@ -38,6 +38,7 @@ service AgentService {
   rpc RotateAgentToken(RotateAgentTokenRequest) returns (RotateAgentTokenResponse);
   rpc SetAgentDisabled(SetAgentDisabledRequest) returns (SetAgentDisabledResponse);
   rpc DeleteAgent(DeleteAgentRequest) returns (DeleteAgentResponse);
+  rpc ProbeAgentMcp(ProbeAgentMcpRequest) returns (ProbeAgentMcpResponse);
 }
 
 // StateService exposes per-resource sessions/pending events and resets a
@@ -363,6 +364,23 @@ message ListAgentsRequest {}
 
 message ListAgentsResponse {
   repeated Agent agents = 1;
+}
+
+message McpTool {
+  string name = 1;
+  string description = 2;
+  bool read_only = 3;
+}
+
+message ProbeAgentMcpRequest {
+  string worker_id = 1;
+}
+
+message ProbeAgentMcpResponse {
+  repeated McpTool tools = 1;
+  string server_name = 2;
+  string url = 3;
+  string refreshed_at = 4;
 }
 
 message CreateAgentRequest {
