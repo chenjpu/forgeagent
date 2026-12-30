@@ -2,15 +2,17 @@
 id: 49
 title: "实现中断恢复与已完成投递不再误标 coalesced"
 area: architecture
-status: active
+status: amended
 tags: [worker, implementation, recovery, processed, scheduler]
 related: [46, 48]
-changed_by: []
+changed_by: [54]
 code: [internal/worker/supervisor.go, internal/worker/workflow.go]
 tests: [internal/worker/workflow_test.go]
 ---
 
 # 49. 实现中断恢复与已完成投递不再误标 coalesced
+
+> 由决策 54 修订：长任务期间同 delivery 的 JetStream 重投在入口去重并延续 AckWait；`coalesced` 占位 marker 可被真实最终结果替换。
 
 **In short:** 修复两个导致自动实现卡死的 worker 问题：已完成并写入 processed marker 的投递不再被 `completeMessage` 覆盖标记为 `coalesced`；已进入 `claiming/implementing` 且带有本流程认领标签/认领评论、同一负责人的 Issue，允许后续事件恢复实现并复用现有认领评论与 worktree，最终发布 PR。
 

@@ -243,6 +243,75 @@ func TestWorkerJetStreamAckClearsInflight(t *testing.T) {
 	}
 }
 
+func TestWorkerJetStreamRedeliveryDuringLongHandlerNotCoalesced(t *testing.T) {
+	nc, prefix := startWorkerNATS(t)
+	js, err := nc.JetStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix = prefix + "long"
+	// Slow Gitea responses keep the handler running longer than AckWait so
+	// JetStream redelivers the same delivery message.
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(350 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/repos/o/r/issues/7":
+			_, _ = w.Write([]byte(`{"id":1,"number":7,"title":"No trigger","state":"open","user":{"login":"alice"}}`))
+		case "/api/v1/repos/o/r/issues/7/comments":
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	cfg := workerJSConfig(t, prefix, ts.URL)
+	cfg.AckWait = "150ms"
+	cfg.MaxDeliver = 5
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	kv, err := state.OpenKV(nc, state.KVOptions{Prefix: prefix, EventTTL: time.Hour, InflightTTL: 2 * time.Hour, DLQTTL: time.Hour})
+	if err != nil {
+		t.Fatalf("OpenKV: %v", err)
+	}
+	_, _, logs := startJSWorkerRun(t, cfg, kv, nc)
+	stream := eventstream.StreamName(prefix)
+	consumer := eventstream.ConsumerName(prefix, "demo", event.DomainIssue)
+	waitWorkerConsumer(t, js, stream, consumer)
+
+	delivery := "redeliver-long-1"
+	b := workerJSEvent(delivery, 7)
+	b.TriggerCommentID = 0
+	publishWorkerJSEvent(t, nc, cfg, kv, b)
+
+	waitWorker(t, 6*time.Second, "long delivery processed", func() bool {
+		ok, err := kv.IsProcessed("demo:" + delivery)
+		return err == nil && ok
+	})
+	rec, found, err := kv.GetProcessedDelivery("demo:" + delivery)
+	if err != nil || !found {
+		t.Fatalf("processed marker missing found=%v err=%v", found, err)
+	}
+	if rec.Reason != "not_triggered" {
+		t.Fatalf("processed reason = %q, want not_triggered (not coalesced)", rec.Reason)
+	}
+	if strings.Contains(logs.String(), "mark coalesced") || strings.Contains(logs.String(), "coalesced processed") {
+		t.Fatalf("unexpected coalesced marking in logs:\n%s", logs.String())
+	}
+	if !strings.Contains(logs.String(), "duplicate in-flight delivery="+delivery) {
+		t.Fatalf("expected duplicate in-flight delivery log:\n%s", logs.String())
+	}
+	waitWorker(t, 5*time.Second, "stream drained", func() bool {
+		info, err := js.StreamInfo(stream)
+		return err == nil && info.State.Msgs == 0
+	})
+	waitWorker(t, 5*time.Second, "consumer ack pending cleared", func() bool {
+		info, err := js.ConsumerInfo(stream, consumer)
+		return err == nil && info.NumAckPending == 0 && info.NumPending == 0
+	})
+}
+
 func TestWorkerJetStreamRedeliveryThenDeadLetter(t *testing.T) {
 	nc, prefix := startWorkerNATS(t)
 	js, err := nc.JetStream()

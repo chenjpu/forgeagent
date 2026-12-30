@@ -426,8 +426,10 @@ func (s *KVStore) MarkProcessedByReason(delivery, workerID, reason string) error
 }
 
 // MarkProcessedResult stores the full processed marker snapshot (worker
-// attribution, skip reason and implementation/PR linkage). Existing markers are
-// immutable; retries are idempotent no-ops.
+// attribution, skip reason and implementation/PR linkage). Existing real
+// markers are immutable and retries are idempotent no-ops; an earlier
+// placeholder coalesced marker may be replaced by the real final result for
+// the same delivery.
 func (s *KVStore) MarkProcessedResult(rec ProcessedDelivery) error {
 	rec.Delivery = strings.TrimSpace(rec.Delivery)
 	if rec.Delivery == "" {
@@ -440,11 +442,37 @@ func (s *KVStore) MarkProcessedResult(rec ProcessedDelivery) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.deliveries.Create(processedKVKey(rec.Delivery), data)
-	if err == nil || errors.Is(err, nats.ErrKeyExists) {
+	key := processedKVKey(rec.Delivery)
+	var lastErr error
+	for attempt := 0; attempt < 4; attempt++ {
+		entry, getErr := s.deliveries.Get(key)
+		if errors.Is(getErr, nats.ErrKeyNotFound) || errors.Is(getErr, nats.ErrKeyDeleted) {
+			if _, err := s.deliveries.Create(key, data); err == nil {
+				return nil
+			} else if errors.Is(err, nats.ErrKeyExists) {
+				lastErr = err
+				continue
+			} else {
+				return fmt.Errorf("kv mark processed result %s: %w", rec.Delivery, err)
+			}
+		}
+		if getErr != nil {
+			return fmt.Errorf("kv get processed %s: %w", rec.Delivery, getErr)
+		}
+		var existing ProcessedDelivery
+		if err := json.Unmarshal(entry.Value(), &existing); err != nil {
+			return fmt.Errorf("decode processed %s: %w", rec.Delivery, err)
+		}
+		if strings.TrimSpace(existing.Reason) != "coalesced" || strings.TrimSpace(rec.Reason) == "coalesced" {
+			return nil
+		}
+		if _, err := s.deliveries.Update(key, data, entry.Revision()); err != nil {
+			lastErr = err
+			continue
+		}
 		return nil
 	}
-	return fmt.Errorf("kv mark processed result %s: %w", rec.Delivery, err)
+	return fmt.Errorf("kv mark processed result %s: %w", rec.Delivery, lastErr)
 }
 
 // GetProcessedDelivery returns a processed marker including worker attribution

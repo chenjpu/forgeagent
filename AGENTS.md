@@ -53,6 +53,7 @@
 - **Gitea 是权威数据源**：Issue/PR、评论正文、标签、diff、会话历史以 Gitea 为准；ForgeAgent 只保存元数据、最小协调状态、会话指针与有限 TTL 的死信/观测缓存。
 - **事件只带元数据**：`forgeagent.v1` 事件不得包含评论正文、标题、diff、分支名、token/secret；正文由 worker 回查 Gitea。
 - **凭据隔离**：项目 Gitea 凭据只在线配置：`token` 供控制面管理 webhook；`bot_token` 供 worker 后端 Gitea 操作（缺省回退 `token`）；`webhook_secret` 与 Gitea webhook 配置一致。项目级 `*_env`（`token_env`/`bot_token_env`/`webhook_secret_env`）已移除，proto 仅保留 deprecated wire 占位且服务端忽略；响应中 secret 字段清空，仅返回 `*_set`；日志不得输出 token/secret/password。Agent 注册 token 只存 SHA-256 哈希，明文仅在创建/轮换响应返回一次；进程级凭据（`worker_token_env`、`nats_password_env`、`admin_password_env`、`opencode.password_env`）仍走环境变量引用；禁止把真实密钥写入仓库。
+- **长任务重投去重（决策 54）**：worker `onMessage` 按 `project:delivery` 记录处理中集合，同一 delivery 处理中收到 JetStream 重投只 `InProgress()` 延续 AckWait，不再进入 scheduler、不触发 pending 替换与 `coalesced` 标记；`recoverPending*` 跳过处理中的 delivery；`MarkProcessedResult` 允许真实最终结果替换 `coalesced` 占位 marker，真实 marker 仍不可变。
 - **至少一次 + 幂等**：JetStream WorkQueue 事件流 + durable consumer；worker 成功 Ack，失败 NakWithDelay，达到 max_deliver 或事件 TTL 过期进入 DLQ。回写 Gitea 使用稳定 message ID 与隐藏标记 `<!-- forgeagent:v1 delivery=... msg=... worker_id=... -->`，重复重试不得重复评论。
 - **Gitea 账号与虚拟员工标注**：一个项目共用一套 Gitea bot 账号/凭据（暂不支持 Agent 级账号双模式）；worker 回写评论顶部显示虚拟员工可见标注（`> 🤖 虚拟员工：\`<worker_id>\`` + 角色）、PR 标题追加 `[<worker_id>]`、PR 正文含 `Virtual employee`、提交信息含 `Virtual-Employee: <worker_id>` trailer；隐藏 marker 含 `worker_id` 用于审计但对 `delivery`/`msg` 保持兼容。
 - **多项目隔离**：webhook 按项目路由 `/hooks/{project}`，事件 subject/consumer/KV key 都带 project；payload repo 必须匹配项目配置；禁止跨项目误投。

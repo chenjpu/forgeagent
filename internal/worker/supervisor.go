@@ -64,6 +64,13 @@ type Supervisor struct {
 	guard      *guardrails
 	guardStore state.ProjectGuardStore
 
+	// inflightDeliveries deduplicates JetStream redeliveries of a delivery that
+	// is still running (for example a long model turn exceeding AckWait). A
+	// duplicate only extends AckWait; it must never enter the scheduler or be
+	// mistaken for a displaced coalesced event.
+	deliveryMu         sync.Mutex
+	inflightDeliveries map[string]struct{}
+
 	// Project-level active-worker ownership (sticky Phase 0). When
 	// leaseStore is nil (file fallback or minimal tests) the supervisor keeps
 	// the legacy behavior and treats every configured project as active.
@@ -154,6 +161,7 @@ func NewSupervisor(cfg *Config, store state.Store, oc *opencode.Client, logf fun
 		primaryFailoverGrace: 10 * time.Second,
 		sessionOwnerInstance: computeSessionOwnerInstance(cfg.WorkerID, cfg.OpenCode.URL),
 		mcpApplied:           make(map[string]string),
+		inflightDeliveries:   make(map[string]struct{}),
 	}
 	for i := range cfg.Projects {
 		p := &cfg.Projects[i]
@@ -503,6 +511,9 @@ func (s *Supervisor) recoverPendingForProject(projectID string) {
 		if pb.Event.Project != projectID {
 			continue
 		}
+		if s.deliveryInflight(pb.Event) {
+			continue
+		}
 		s.sched.Submit(pb.Event)
 		count++
 	}
@@ -523,6 +534,9 @@ func (s *Supervisor) recoverPendingOwned() {
 	count := 0
 	for _, pb := range pending {
 		if s.projectLeaseEnabled() && !s.projectOwned(pb.Event.Project) {
+			continue
+		}
+		if s.deliveryInflight(pb.Event) {
 			continue
 		}
 		s.sched.Submit(pb.Event)
@@ -1008,6 +1022,32 @@ func (s *Supervisor) pullLoop(ctx context.Context, sub *nats.Subscription, consu
 	}
 }
 
+func (s *Supervisor) beginInflightDelivery(b event.Event) bool {
+	key := s.processedID(b)
+	s.deliveryMu.Lock()
+	defer s.deliveryMu.Unlock()
+	if _, exists := s.inflightDeliveries[key]; exists {
+		return false
+	}
+	s.inflightDeliveries[key] = struct{}{}
+	return true
+}
+
+func (s *Supervisor) endInflightDelivery(b event.Event) {
+	key := s.processedID(b)
+	s.deliveryMu.Lock()
+	delete(s.inflightDeliveries, key)
+	s.deliveryMu.Unlock()
+}
+
+func (s *Supervisor) deliveryInflight(b event.Event) bool {
+	key := s.processedID(b)
+	s.deliveryMu.Lock()
+	_, exists := s.inflightDeliveries[key]
+	s.deliveryMu.Unlock()
+	return exists
+}
+
 func (s *Supervisor) onMessage(msg *nats.Msg) {
 	b, err := event.ParseEvent(msg.Data)
 	if err != nil {
@@ -1027,10 +1067,20 @@ func (s *Supervisor) onMessage(msg *nats.Msg) {
 		_ = msg.Term()
 		return
 	}
+	if !s.beginInflightDelivery(b) {
+		// JetStream redelivered a delivery that is still being handled. Extend
+		// AckWait on this message and do not schedule a duplicate wake-up.
+		s.logf("worker: duplicate in-flight delivery=%s key=%s ignored; extending ack wait", b.Delivery, b.Key())
+		if err := msg.InProgress(); err != nil {
+			s.logf("worker: extend ack wait failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
+		}
+		return
+	}
 	s.logf("worker: event received subject=%s key=%s delivery=%s kind=%s action=%s actor=%s",
 		msg.Subject, b.Key(), b.Delivery, b.Kind, b.Action, b.Actor)
 	s.sched.SubmitWithResult(b, func(done event.Event, resultErr error) {
-		s.completeMessage(msg, done, resultErr)
+		s.endInflightDelivery(b)
+		s.completeMessage(msg, b, resultErr)
 	})
 }
 

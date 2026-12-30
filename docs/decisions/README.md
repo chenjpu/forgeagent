@@ -94,8 +94,9 @@ tests: [path/to/test]
 | [46](046-ai-auto-claim-and-issue-implementation.md) | 设计批准后由 AI 自动认领并实现：项目配置 workflow.implementation + 固定守卫 | active | architecture |
 | [47](047-issue-pr-links-and-history-implementation.md) | 投递历史记录实现/PR 关联元数据，并建立 Issue↔PR 关系索引 | active | storage |
 | [48](048-mcp-context-mode.md) | 员工级只读 Gitea MCP 上下文模式：精简 prompt + OpenCode 运行时 MCP | active | architecture |
-| [49](049-implementation-resume-and-processed-marker.md) | 实现中断恢复与已完成投递不再误标 coalesced | active | architecture |
+| [49](049-implementation-resume-and-processed-marker.md) | 实现中断恢复与已完成投递不再误标 coalesced | amended | architecture |
 | [50](050-design-confirmation-phrase-normalization.md) | 设计确认识别兼容 design-approved 与 已确定/已确认 等明确批准措辞 | active | architecture |
 | [51](051-configurable-exact-design-confirm-commands.md) | 设计确认改为项目自定义 confirm_commands 精确匹配（忽略大小写） | active | architecture |
 | [52](052-merge-blocked-pr-notice.md) | 合并命令被守卫拦截时在 PR 写回原因并保持单条通知（扩展决策 45） | active | architecture |
 | [53](053-status-webhook-ci-merge.md) | Gitea status webhook 触发 PR 确定性重评与 CI 完成后自动合并 | active | architecture |
+| [54](054-inflight-redelivery-dedupe.md) | 长任务期间 JetStream 重投去重：不重复入队、不误标 coalesced（修订决策 49） | active | architecture |

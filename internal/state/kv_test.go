@@ -503,6 +503,32 @@ func TestKVDeleteProjectState(t *testing.T) {
 	}
 }
 
+func TestKVProcessedResultReplacesCoalescedPlaceholder(t *testing.T) {
+	nc, prefix := startTestNATS(t)
+	kv, err := OpenKV(nc, KVOptions{Prefix: prefix})
+	if err != nil {
+		t.Fatalf("OpenKV: %v", err)
+	}
+	if err := kv.MarkProcessedByReason("d-placeholder", "worker-1", "coalesced"); err != nil {
+		t.Fatal(err)
+	}
+	if err := kv.MarkProcessedResult(ProcessedDelivery{Delivery: "d-placeholder", WorkerID: "worker-1", Reason: "workflow_handled", PRNumber: 171}); err != nil {
+		t.Fatal(err)
+	}
+	rec, ok, err := kv.GetProcessedDelivery("d-placeholder")
+	if err != nil || !ok || rec.Reason != "workflow_handled" || rec.PRNumber != 171 {
+		t.Fatalf("placeholder not replaced: %+v ok=%v err=%v", rec, ok, err)
+	}
+	// A real marker remains immutable.
+	if err := kv.MarkProcessedResult(ProcessedDelivery{Delivery: "d-placeholder", Reason: "coalesced"}); err != nil {
+		t.Fatal(err)
+	}
+	rec, _, _ = kv.GetProcessedDelivery("d-placeholder")
+	if rec.Reason != "workflow_handled" || rec.PRNumber != 171 {
+		t.Fatalf("real marker overwritten: %+v", rec)
+	}
+}
+
 func TestKVHelpers(t *testing.T) {
 	b64 := base64.RawURLEncoding.EncodeToString
 	if got := processedKVKey("demo:d/1"); got != "demo."+b64([]byte("d/1")) {

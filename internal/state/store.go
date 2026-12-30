@@ -129,15 +129,15 @@ type ProcessedDelivery struct {
 	// without a model reply (for example not_triggered or project_paused).
 	Reason string `json:"reason,omitempty"`
 	// Implementation/PR linkage snapshot (metadata only).
-	ImplementationStatus string      `json:"implementation_status,omitempty"`
-	ClaimCommentID       int64       `json:"claim_comment_id,omitempty"`
-	ImplementationBranch string      `json:"implementation_branch,omitempty"`
-	ImplementationOwner  string      `json:"implementation_owner,omitempty"`
-	PRNumber             int         `json:"pr_number,omitempty"`
-	PRURL                string      `json:"pr_url,omitempty"`
-	DesignRound          int         `json:"design_round,omitempty"`
-	DesignCommentID      int64       `json:"design_comment_id,omitempty"`
-	LinkedIssues         []int       `json:"linked_issues,omitempty"`
+	ImplementationStatus string `json:"implementation_status,omitempty"`
+	ClaimCommentID       int64  `json:"claim_comment_id,omitempty"`
+	ImplementationBranch string `json:"implementation_branch,omitempty"`
+	ImplementationOwner  string `json:"implementation_owner,omitempty"`
+	PRNumber             int    `json:"pr_number,omitempty"`
+	PRURL                string `json:"pr_url,omitempty"`
+	DesignRound          int    `json:"design_round,omitempty"`
+	DesignCommentID      int64  `json:"design_comment_id,omitempty"`
+	LinkedIssues         []int  `json:"linked_issues,omitempty"`
 }
 
 type diskState struct {
@@ -398,6 +398,12 @@ func (s *FileStore) MarkProcessedResult(rec ProcessedDelivery) error {
 	defer s.mu.Unlock()
 	for i := range s.state.Processed {
 		if s.state.Processed[i].Delivery == rec.Delivery {
+			// A real result may replace an earlier placeholder coalesced marker
+			// written for the same delivery; all other markers stay immutable.
+			if strings.TrimSpace(s.state.Processed[i].Reason) == "coalesced" && strings.TrimSpace(rec.Reason) != "coalesced" {
+				s.state.Processed[i] = rec
+				return s.saveLocked()
+			}
 			return nil
 		}
 	}

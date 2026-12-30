@@ -82,6 +82,31 @@ func TestStorePersistenceAndPending(t *testing.T) {
 	}
 }
 
+func TestStoreProcessedResultReplacesCoalescedPlaceholder(t *testing.T) {
+	st, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MarkProcessedByReason("d-placeholder", "worker-1", "coalesced"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MarkProcessedResult(ProcessedDelivery{Delivery: "d-placeholder", WorkerID: "worker-1", Reason: "workflow_handled", PRNumber: 171}); err != nil {
+		t.Fatal(err)
+	}
+	rec, ok := st.GetProcessedDelivery("d-placeholder")
+	if !ok || rec.Reason != "workflow_handled" || rec.PRNumber != 171 {
+		t.Fatalf("placeholder not replaced: %+v ok=%v", rec, ok)
+	}
+	// A real marker remains immutable on later retries/coalesced placeholders.
+	if err := st.MarkProcessedResult(ProcessedDelivery{Delivery: "d-placeholder", Reason: "coalesced"}); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ = st.GetProcessedDelivery("d-placeholder")
+	if rec.Reason != "workflow_handled" || rec.PRNumber != 171 {
+		t.Fatalf("real marker overwritten: %+v", rec)
+	}
+}
+
 func TestStoreInMemoryNoPath(t *testing.T) {
 	st, err := Load("")
 	if err != nil {
