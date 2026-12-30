@@ -421,6 +421,27 @@ func (c *Client) ListRepoLabels(ctx context.Context) ([]Label, error) {
 	return all, nil
 }
 
+// CreateLabel creates one repository label.
+func (c *Client) CreateLabel(ctx context.Context, name, color, description string) (*Label, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, errors.New("create label: name is required")
+	}
+	color = strings.TrimPrefix(strings.TrimSpace(color), "#")
+	if color == "" {
+		color = "ededed"
+	}
+	body := map[string]string{"name": name, "color": color}
+	if desc := strings.TrimSpace(description); desc != "" {
+		body["description"] = desc
+	}
+	var out Label
+	if err := c.do(ctx, http.MethodPost, c.apiURL("/labels", nil), body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AddLabel adds a label by name to an issue or pull request. It is idempotent
 // when the resource already has the label.
 func (c *Client) AddLabel(ctx context.Context, number int, name string) error {

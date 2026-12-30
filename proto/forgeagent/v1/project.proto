@@ -18,6 +18,10 @@ service ProjectService {
   // GetWorkflowKit exports project-specific workflow templates (AGENTS.md/SKILL.md)
   // and the default label manifest without modifying the target repository.
   rpc GetWorkflowKit(GetWorkflowKitRequest) returns (GetWorkflowKitResponse);
+  // GetProjectOnboarding checks project onboarding readiness (config + repo labels).
+  rpc GetProjectOnboarding(GetProjectOnboardingRequest) returns (GetProjectOnboardingResponse);
+  // CreateMissingProjectLabels creates missing workflow labels in the target repo.
+  rpc CreateMissingProjectLabels(CreateMissingProjectLabelsRequest) returns (CreateMissingProjectLabelsResponse);
 }
 
 // WebhookService checks and registers the per-project Gitea webhook.
@@ -187,6 +191,43 @@ message GetWorkflowKitResponse {
   string generated_at = 3;
   repeated WorkflowKitLabel labels = 4;
   repeated WorkflowKitFile files = 5;
+}
+
+message OnboardingLabel {
+  string name = 1;
+  string color = 2;
+  string description = 3;
+  bool present = 4;
+}
+
+message OnboardingCheck {
+  string key = 1;
+  bool ok = 2;
+  string message = 3;
+}
+
+message GetProjectOnboardingRequest {
+  string project_id = 1;
+}
+
+message GetProjectOnboardingResponse {
+  string project_id = 1;
+  string checked_at = 2;
+  repeated OnboardingLabel labels = 3;
+  repeated OnboardingCheck checks = 4;
+  bool gitea_available = 5;
+}
+
+message CreateMissingProjectLabelsRequest {
+  string project_id = 1;
+}
+
+message CreateMissingProjectLabelsResponse {
+  string project_id = 1;
+  repeated string created = 2;
+  repeated string existing = 3;
+  repeated string failed = 4;
+  string checked_at = 5;
 }
 
 message GetProjectRequest {

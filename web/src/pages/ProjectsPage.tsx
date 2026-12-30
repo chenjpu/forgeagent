@@ -191,7 +191,7 @@ export function ProjectsPage() {
   const [formTab, setFormTab] = useState("basic");
   const [query, setQuery] = useState("");
   const [kitProjectId, setKitProjectId] = useState<string | null>(null);
-  const [kitTab, setKitTab] = useState("labels");
+  const [kitTab, setKitTab] = useState("onboarding");
   const formSteps = ["basic", "credentials", "tools", "guardrails", "triggers", "workflow"];
   const formStepIndex = Math.max(0, formSteps.indexOf(formTab));
   const workflowEnabled = Form.useWatch("workflow_enabled", form);
@@ -223,6 +223,30 @@ export function ProjectsPage() {
     staleTime: 0,
     retry: false,
   });
+  const onboarding = useQuery({
+    queryKey: ["project-onboarding", kitProjectId],
+    queryFn: () => projectClient.getProjectOnboarding({ projectId: kitProjectId ?? "" }),
+    enabled: Boolean(kitProjectId),
+    staleTime: 0,
+    retry: false,
+  });
+  const createMissingLabels = useMutation({
+    mutationFn: (projectId: string) => projectClient.createMissingProjectLabels({ projectId }),
+    onSuccess: async (res) => {
+      message.success(
+        t("projects.onboardingLabelsCreated", {
+          created: res.created?.length ?? 0,
+          existing: res.existing?.length ?? 0,
+          failed: res.failed?.length ?? 0,
+        }),
+      );
+      await queryClient.invalidateQueries({ queryKey: ["project-onboarding", kitProjectId] });
+      await queryClient.invalidateQueries({ queryKey: ["workflow-kit", kitProjectId] });
+    },
+    onError: (err) => message.error(t(errorMessageKey(err))),
+  });
+  const onboardingLabels = onboarding.data?.labels ?? [];
+  const onboardingMissing = onboardingLabels.filter((label) => !label.present);
   const workerData = workersQuery.data;
   const workerRows = useMemo(() => workerData?.workers ?? [], [workerData]);
   const workerOptions = useMemo(
@@ -603,6 +627,7 @@ export function ProjectsPage() {
 
   const openWorkflowKit = (id: string) => {
     setKitProjectId(id);
+    setKitTab("onboarding");
     setKitTab("labels");
   };
   const copyKitContent = async (content: string) => {
@@ -1381,6 +1406,124 @@ export function ProjectsPage() {
               activeKey={kitTab}
               onChange={setKitTab}
               items={[
+                {
+                  key: "onboarding",
+                  label: t("projects.onboardingTab"),
+                  children: onboarding.isLoading ? (
+                    <Typography.Text type="secondary">{t("common.loading")}</Typography.Text>
+                  ) : onboarding.isError ? (
+                    <Alert type="error" message={t(errorMessageKey(onboarding.error))} />
+                  ) : onboarding.data ? (
+                    <>
+                      {(() => {
+                        const failedChecks = (onboarding.data.checks ?? []).filter((c) => !c.ok);
+                        const ok = onboarding.data.giteaAvailable && onboardingMissing.length === 0 && failedChecks.length === 0;
+                        return (
+                          <Alert
+                            type={ok ? "success" : "warning"}
+                            showIcon
+                            style={{ marginBottom: 12 }}
+                            message={
+                              ok
+                                ? t("projects.onboardingReady")
+                                : t("projects.onboardingNotReady", {
+                                    missing: onboardingMissing.length,
+                                    failed: failedChecks.length,
+                                  })
+                            }
+                          />
+                        );
+                      })()}
+                      {!onboarding.data.giteaAvailable ? (
+                        <Alert
+                          type="warning"
+                          showIcon
+                          style={{ marginBottom: 12 }}
+                          message={t("projects.onboardingGiteaUnavailable")}
+                        />
+                      ) : null}
+                      <Table
+                        size="small"
+                        rowKey="key"
+                        pagination={false}
+                        style={{ marginBottom: 16 }}
+                        dataSource={onboarding.data.checks ?? []}
+                        columns={[
+                          {
+                            title: t("projects.onboardingCheckItem"),
+                            dataIndex: "key",
+                            width: 180,
+                            render: (v: string) => <span className="mono">{v}</span>,
+                          },
+                          {
+                            title: t("projects.onboardingCheckStatus"),
+                            dataIndex: "ok",
+                            width: 100,
+                            render: (v: boolean) => (
+                              <Tag color={v ? "success" : "error"}>
+                                {v ? t("projects.onboardingCheckPass") : t("projects.onboardingCheckFail")}
+                              </Tag>
+                            ),
+                          },
+                          {
+                            title: t("projects.onboardingCheckMessage"),
+                            dataIndex: "message",
+                            render: (v: string) => v || "-",
+                          },
+                        ]}
+                      />
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                        <Typography.Text strong>
+                          {t("projects.onboardingLabelCheck", { count: onboardingLabels.length })}
+                        </Typography.Text>
+                        <Button
+                          size="small"
+                          disabled={!canAdmin || onboardingMissing.length === 0}
+                          loading={createMissingLabels.isPending}
+                          onClick={() => kitProjectId && createMissingLabels.mutate(kitProjectId)}
+                        >
+                          {t("projects.onboardingCreateLabels", { count: onboardingMissing.length })}
+                        </Button>
+                      </div>
+                      <Table
+                        size="small"
+                        rowKey="name"
+                        pagination={false}
+                        style={{ marginBottom: 12 }}
+                        dataSource={onboardingLabels}
+                        scroll={{ y: 360 }}
+                        columns={[
+                          {
+                            title: t("projects.workflowKitLabelName"),
+                            dataIndex: "name",
+                            width: 240,
+                            render: (v: string, row) => (
+                              <Tag style={{ borderColor: row.color, color: row.color }}>{v}</Tag>
+                            ),
+                          },
+                          {
+                            title: t("projects.onboardingLabelState"),
+                            dataIndex: "present",
+                            width: 100,
+                            render: (v: boolean) => (
+                              <Tag color={v ? "success" : "error"}>
+                                {v ? t("projects.onboardingLabelPresent") : t("projects.onboardingLabelMissing")}
+                              </Tag>
+                            ),
+                          },
+                          {
+                            title: t("projects.workflowKitLabelDesc"),
+                            dataIndex: "description",
+                            render: (v: string) => v || "-",
+                          },
+                        ]}
+                      />
+                      <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
+                        {t("projects.onboardingStepsHint")}
+                      </Typography.Paragraph>
+                    </>
+                  ) : null,
+                },
                 {
                   key: "labels",
                   label: t("projects.workflowKitLabels", { count: workflowKit.data.labels.length }),
