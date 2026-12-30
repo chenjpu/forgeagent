@@ -95,3 +95,4 @@ tests: [path/to/test]
 | [47](047-issue-pr-links-and-history-implementation.md) | 投递历史记录实现/PR 关联元数据，并建立 Issue↔PR 关系索引 | active | storage |
 | [48](048-mcp-context-mode.md) | 员工级只读 Gitea MCP 上下文模式：精简 prompt + OpenCode 运行时 MCP | active | architecture |
 | [49](049-implementation-resume-and-processed-marker.md) | 实现中断恢复与已完成投递不再误标 coalesced | active | architecture |
+| [50](050-design-confirmation-phrase-normalization.md) | 设计确认识别兼容 design-approved 与 已确定/已确认 等明确批准措辞 | active | architecture |
