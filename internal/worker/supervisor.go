@@ -1512,6 +1512,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	}
 	if project.Paused {
 		s.logf("worker: project paused key=%s delivery=%s; dropping without model call", b.Key(), b.Delivery)
+		s.replyPausedMention(ctx, gc, project, b)
 		return s.finishWithReason(b, recID, "project_paused")
 	}
 
@@ -1546,6 +1547,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}
 	}
 
+	mentionReply := explicitMentionTriggerComment(project, b, res.comments)
 	rec, hasRec, err := s.store.Resource(b.Key())
 	if err != nil {
 		return fmt.Errorf("read resource state: %w", err)
@@ -1601,14 +1603,6 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 						return err
 					}
 				}
-				nowStr := s.now().UTC().Format(time.RFC3339)
-				rec.UpdatedAt = nowStr
-				updateCheckpoint(&rec, resourceDisplayTitle(res), currentContextStage(project, b, wf, &rec), 0, "", b.Delivery, "workflow", nowStr)
-				if err := s.store.PutResource(b.Key(), rec); err != nil {
-					return fmt.Errorf("persist workflow resource state: %w", err)
-				}
-				s.logf("worker: workflow handled without model turn key=%s delivery=%s kind=%s action=%s actor=%s reason=%s",
-					b.Key(), b.Delivery, b.Kind, b.Action, b.Actor, skipReasonDetail(wf.Reason))
 				reason := "workflow_handled"
 				if detail := strings.TrimSpace(wf.Reason); detail != "" {
 					reason += ": " + detail
@@ -1617,7 +1611,21 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 					// A deterministic notice comment was posted, so this is a
 					// replied delivery rather than a no-reply skip (decision 45/52).
 					reason = ""
+				} else if mentionReply && !wf.ActionTaken {
+					// Explicit @bot events that end up ignored must also get a
+					// deterministic Gitea reply explaining the reason and next steps.
+					if err := s.postIgnoredMentionReply(ctx, gc, project, b, res, reason); err != nil {
+						return err
+					}
 				}
+				nowStr := s.now().UTC().Format(time.RFC3339)
+				rec.UpdatedAt = nowStr
+				updateCheckpoint(&rec, resourceDisplayTitle(res), currentContextStage(project, b, wf, &rec), 0, "", b.Delivery, "workflow", nowStr)
+				if err := s.store.PutResource(b.Key(), rec); err != nil {
+					return fmt.Errorf("persist workflow resource state: %w", err)
+				}
+				s.logf("worker: workflow handled without model turn key=%s delivery=%s kind=%s action=%s actor=%s reason=%s",
+					b.Key(), b.Delivery, b.Kind, b.Action, b.Actor, skipReasonDetail(wf.Reason))
 				return s.finishWithReason(b, recID, reason)
 			}
 		}
@@ -1634,6 +1642,11 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	if !decision.Triggered {
 		s.logf("worker: not triggered key=%s delivery=%s kind=%s action=%s actor=%s",
 			b.Key(), b.Delivery, b.Kind, b.Action, b.Actor)
+		if mentionReply {
+			if err := s.postIgnoredMentionReply(ctx, gc, project, b, res, "not_triggered"); err != nil {
+				return err
+			}
+		}
 		return s.finishWithReason(b, recID, "not_triggered")
 	}
 	s.logf("worker: triggered key=%s delivery=%s reasons=%v new_human_comments=%d",

@@ -13,6 +13,20 @@ import (
 // EventTypeStatus is the Gitea webhook event type for commit status updates.
 const EventTypeStatus = "status"
 
+// PayloadCommentBody extracts the comment/review body from a Gitea webhook
+// payload for mention detection. It is used only inside the relay request and
+// is never persisted in event metadata.
+func PayloadCommentBody(payload []byte) string {
+	var root map[string]any
+	if err := json.Unmarshal(payload, &root); err != nil {
+		return ""
+	}
+	if body := strings.TrimSpace(str(asMap(root["comment"]), "body")); body != "" {
+		return body
+	}
+	return strings.TrimSpace(str(asMap(root["review"]), "body"))
+}
+
 // CommitStatus is the metadata extracted from a Gitea status webhook payload.
 type CommitStatus struct {
 	Repo    string

@@ -254,6 +254,52 @@ func (s *Server) resolveStatusPR(ctx context.Context, project *ProjectConfig, sh
 	return number, nil
 }
 
+// replyPausedMention best-effort replies in Gitea when a human explicitly
+// @mentions the bot while the project is paused (webhooks are otherwise
+// ignored at ingress and never reach a worker).
+func (s *Server) replyPausedMention(ctx context.Context, project *ProjectConfig, b event.Event, eventType string, payload []byte) {
+	if b.Kind != "comment" || b.TriggerCommentID <= 0 {
+		return
+	}
+	switch strings.ToLower(strings.TrimSpace(eventType)) {
+	case "issue_comment", "pull_request_comment":
+	default:
+		return
+	}
+	body := gitea.PayloadCommentBody(payload)
+	if strings.TrimSpace(body) == "" || !gitea.MentionsBot(body, project.BotUsername, project.Triggers.MentionNames) {
+		return
+	}
+	token := strings.TrimSpace(project.BotToken)
+	if token == "" {
+		token = strings.TrimSpace(project.Token)
+	}
+	if token == "" {
+		return
+	}
+	gc, err := gitea.NewClient(project.GiteaURL, token, project.Repo)
+	if err != nil {
+		s.logf("relay: paused mention reply client project=%s delivery=%s failed: %v", project.ID, b.Delivery, err)
+		return
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	marker := fmt.Sprintf("<!-- forgeagent:v1 delivery=%s msg=paused-%s worker_id=relay -->", b.Delivery, b.Delivery)
+	if comments, err := gc.ListComments(callCtx, b.Number); err == nil {
+		for _, c := range comments {
+			if strings.Contains(c.Body, "<!-- forgeagent:v1 delivery="+b.Delivery+" ") {
+				return
+			}
+		}
+	}
+	reply := fmt.Sprintf("这条 @ 指令未被处理：项目当前处于暂停状态。\n\n建议：请联系管理员在控制台解除项目暂停后重试。\n\n%s", marker)
+	if _, err := gc.CreateComment(callCtx, b.Number, reply); err != nil {
+		s.logf("relay: paused mention reply project=%s delivery=%s failed: %v", project.ID, b.Delivery, err)
+		return
+	}
+	s.logf("relay: paused mention reply posted project=%s delivery=%s number=%d", project.ID, b.Delivery, b.Number)
+}
+
 func (s *Server) logf(format string, args ...any) {
 	s.logger.Printf(format, args...)
 }
@@ -417,6 +463,7 @@ func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
 	audit.URL = gitea.MessageURL(eventType, b.URL, body)
 	audit.Actor, audit.Kind, audit.Action, audit.Domain, audit.Number = b.Actor, b.Kind, b.Action, b.Domain, b.Number
 	if project.Paused {
+		s.replyPausedMention(r.Context(), project, b, eventType, body)
 		s.logf("relay: project=%s delivery=%s ignored: project paused", project.ID, delivery)
 		audit.Status, audit.Reason = "ignored", "project paused"
 		s.record(audit)

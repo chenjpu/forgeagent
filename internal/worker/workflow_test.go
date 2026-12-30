@@ -1088,6 +1088,75 @@ func TestWorkflowMergeCommandSkipRepliesWithReason(t *testing.T) {
 	})
 }
 
+func TestWorkflowIgnoredMentionRepliesWithReasonAndSuggestion(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+
+	t.Run("closed issue", func(t *testing.T) {
+		g.seedIssue(31, gitea.Issue{Title: "Closed issue", State: "closed", User: gitea.User{Login: "alice"}})
+		c := g.addComment(31, "alice", "@agent 请继续处理")
+		ev := workflowEvent(event.DomainIssue, "comment", "created", "ignored-closed", 31, "alice")
+		ev.TriggerCommentID = c.ID
+		if err := sup.handle(ctx, ev); err != nil {
+			t.Fatalf("handle closed: %v", err)
+		}
+		comments := g.commentsFor(31)
+		if len(comments) != 2 {
+			t.Fatalf("closed issue comments = %d, want 2 (human + bot reply)", len(comments))
+		}
+		reply := comments[len(comments)-1]
+		if reply.User.Login != "botuser" || !strings.Contains(reply.Body, "Issue 已关闭") ||
+			!strings.Contains(reply.Body, "建议：") || !strings.Contains(reply.Body, "delivery=ignored-closed ") {
+			t.Fatalf("closed issue ignored reply = %+v", reply)
+		}
+		if len(o.prompts("ses_1")) != 0 {
+			t.Fatalf("ignored mention must not call model: %v", o.prompts("ses_1"))
+		}
+	})
+
+	t.Run("non participant", func(t *testing.T) {
+		g.seedIssue(32, gitea.Issue{Title: "Open issue", State: "open", User: gitea.User{Login: "alice"}})
+		c := g.addComment(32, "bob", "@agent 请处理")
+		ev := workflowEvent(event.DomainIssue, "comment", "created", "ignored-nonparticipant", 32, "bob")
+		ev.TriggerCommentID = c.ID
+		if err := sup.handle(ctx, ev); err != nil {
+			t.Fatalf("handle nonparticipant: %v", err)
+		}
+		comments := g.commentsFor(32)
+		if len(comments) != 2 {
+			t.Fatalf("nonparticipant comments = %d, want 2", len(comments))
+		}
+		reply := comments[len(comments)-1]
+		if reply.User.Login != "botuser" || !strings.Contains(reply.Body, "不是项目") ||
+			!strings.Contains(reply.Body, "建议：") {
+			t.Fatalf("nonparticipant ignored reply = %+v", reply)
+		}
+		lookup, ok := store.(interface {
+			GetProcessedDelivery(string) (state.ProcessedDelivery, bool, error)
+		})
+		if !ok {
+			t.Fatal("store lacks GetProcessedDelivery")
+		}
+		rec, found, err := lookup.GetProcessedDelivery("demo:ignored-nonparticipant")
+		if err != nil || !found || rec.Reason != "workflow_handled: actor is not a project participant" {
+			t.Fatalf("processed reason = %+v found=%v err=%v", rec, found, err)
+		}
+	})
+
+	t.Run("no mention stays silent", func(t *testing.T) {
+		g.seedIssue(33, gitea.Issue{Title: "Closed no mention", State: "closed", User: gitea.User{Login: "alice"}})
+		c := g.addComment(33, "alice", "请处理（没有提及机器人）")
+		ev := workflowEvent(event.DomainIssue, "comment", "created", "ignored-no-mention", 33, "alice")
+		ev.TriggerCommentID = c.ID
+		if err := sup.handle(ctx, ev); err != nil {
+			t.Fatalf("handle no mention: %v", err)
+		}
+		if got := len(g.commentsFor(33)); got != 1 {
+			t.Fatalf("no-mention comments = %d, want 1 (no bot reply)", got)
+		}
+	})
+}
+
 func TestWorkflowStatusEventAutoMergesAfterCIFix(t *testing.T) {
 	g, o, sup, _ := newWorkflowFixture(t)
 	ctx := context.Background()

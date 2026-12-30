@@ -60,6 +60,10 @@ type workflowDecision struct {
 	// (for example when a merge command cannot be honored). It is posted only
 	// when the workflow handled the event without triggering a model turn.
 	Reply string
+	// ActionTaken marks deterministic workflow events that actually performed
+	// an action (for example a guarded merge or high-risk escalation) without
+	// invoking the model. Such events are not ignored/skipped outcomes.
+	ActionTaken bool
 }
 
 func workflowEnabled(p *ProjectConfig) bool {
@@ -925,6 +929,7 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 			if err := s.performWorkflowMerge(ctx, gc, project, b, res, rec, cfg); err != nil {
 				return nil, err
 			}
+			dec.ActionTaken = true
 			s.deleteMergeBlockedComment(ctx, gc, project, res, b.Number)
 			if rec.PostMergePending && !rec.PostMergeDone && !rec.Closeout && strings.TrimSpace(cfg.PostMergePrompt) != "" {
 				dec.Triggered = true
@@ -962,6 +967,7 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 		}
 		rec.Reviewers = append([]string(nil), reviewers...)
 		s.logf("worker: workflow escalated high-risk PR key=%s label=%s", b.Key(), cfg.ReviewLabel)
+		dec.ActionTaken = true
 		dec.Reason = "high-risk PR escalated for human review"
 		return dec, nil
 	}
@@ -973,6 +979,7 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 		if err := s.performWorkflowMerge(ctx, gc, project, b, res, rec, cfg); err != nil {
 			return nil, err
 		}
+		dec.ActionTaken = true
 		s.deleteMergeBlockedComment(ctx, gc, project, res, b.Number)
 		if rec.PostMergePending && !rec.PostMergeDone && !rec.Closeout && strings.TrimSpace(cfg.PostMergePrompt) != "" {
 			dec.Triggered = true

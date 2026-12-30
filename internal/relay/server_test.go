@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/chenjpu/forgeagent/internal/auth"
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
+	"github.com/chenjpu/forgeagent/internal/settings"
 	"github.com/chenjpu/forgeagent/internal/state"
 	"github.com/chenjpu/forgeagent/internal/version"
 )
@@ -159,6 +161,74 @@ func TestHookAcceptedPublishesEventAndDedupes(t *testing.T) {
 	rr = doHook(s, "demo", "d-1", "issue_comment", testSecret, commentPayload)
 	if rr.Code != http.StatusOK || pub.published != 1 {
 		t.Fatalf("duplicate status=%d published=%d", rr.Code, pub.published)
+	}
+}
+
+func TestHookPausedMentionRepliesInGitea(t *testing.T) {
+	pub := &fakePublisher{}
+	s := newTestServer(t, pub)
+	var mu sync.Mutex
+	var comments []gitea.Comment
+	posts := 0
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/chenjpu/demo/issues/12/comments":
+			mu.Lock()
+			out := append([]gitea.Comment(nil), comments...)
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(out)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/repos/chenjpu/demo/issues/12/comments":
+			var in struct {
+				Body string `json:"body"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			mu.Lock()
+			posts++
+			c := gitea.Comment{ID: int64(500 + posts), Body: in.Body, User: gitea.User{Login: "agent-bot"}}
+			comments = append(comments, c)
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(c)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gh.Close()
+	if err := s.ApplyProjects([]ProjectConfig{{
+		ID: "paused", GiteaURL: gh.URL, Repo: "chenjpu/demo",
+		WebhookSecret: testSecret, BotUsername: "agent-bot", BotToken: "bot-token",
+		Triggers: settings.Triggers{MentionNames: []string{"@agent-bot"}},
+		Paused:   true,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"action":"created","number":12,"repository":{"id":99,"full_name":"chenjpu/demo"},"sender":{"login":"alice"},"issue":{"number":12,"title":"Bug"},"comment":{"id":5,"body":"@agent-bot 请处理"}}`
+	rr := doHook(s, "paused", "paused-mention-1", "issue_comment", testSecret, payload)
+	if rr.Code != http.StatusOK || pub.published != 0 {
+		t.Fatalf("paused mention status=%d published=%d body=%s", rr.Code, pub.published, rr.Body.String())
+	}
+	mu.Lock()
+	gotPosts, firstComment := posts, gitea.Comment{}
+	if len(comments) > 0 {
+		firstComment = comments[0]
+	}
+	mu.Unlock()
+	if gotPosts != 1 || !strings.Contains(firstComment.Body, "项目当前处于暂停状态") ||
+		!strings.Contains(firstComment.Body, "建议：") || !strings.Contains(firstComment.Body, "delivery=paused-mention-1 ") {
+		t.Fatalf("paused mention reply posts=%d comment=%+v", gotPosts, firstComment)
+	}
+	// Duplicate delivery/retry does not post a second reply.
+	rr = doHook(s, "paused", "paused-mention-1", "issue_comment", testSecret, payload)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("paused mention duplicate status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	mu.Lock()
+	gotPosts = posts
+	mu.Unlock()
+	if gotPosts != 1 {
+		t.Fatalf("paused mention duplicate posts = %d, want 1", gotPosts)
 	}
 }
 
