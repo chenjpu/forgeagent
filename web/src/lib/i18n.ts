@@ -898,8 +898,8 @@ const resources = {
       platformSettings: {
         title: "平台设置",
         subtitle: "维护平台级 workflow 接入模板；留空或恢复默认时使用随版本发布的内置模板。",
-        templatesTitle: "接入模板",
-        templatesHint: "模板使用 Go template 占位符（如 .project_id、.repo、.start_command_text）；系统自动注入模板 marker 与内容版本号，不允许在模板中写 forgeagent:workflow-template 或 forgeagent:onboarding marker。",
+        templatesTitle: "系统模板",
+        templatesHint: "模板使用 Go template 占位符（如 .project_id、.repo、.start_command_text）；系统自动注入模板 marker 与内容版本号，不允许在模板中写 forgeagent:workflow-template、forgeagent:onboarding 或 forgeagent:workflow-guide marker。",
         revision: "配置修订",
         effectiveVersion: "有效模板版本",
         source: "模板来源",
@@ -908,6 +908,7 @@ const resources = {
         agentsMd: "AGENTS.md 模板",
         skillMd: "SKILL.md 模板",
         onboardingIssueMd: "项目接入 Issue 模板",
+        workflowGuideMd: "研发流程指南模板",
         placeholderHint: "修改后先预览渲染结果再保存；恢复默认会立即清除该模板的平台覆盖。",
         previewProject: "预览项目",
         previewProjectPlaceholder: "选择项目",
@@ -923,6 +924,7 @@ const resources = {
         agentsReset: "恢复 AGENTS.md 默认",
         skillReset: "恢复 SKILL.md 默认",
         onboardingReset: "恢复 Issue 模板默认",
+        workflowGuideReset: "恢复流程指南默认",
         noPreview: "点击“预览渲染”查看当前模板对所选项目的实际输出。",
       },
       errors: {

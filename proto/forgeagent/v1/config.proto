@@ -58,11 +58,12 @@ message ListConfigRevisionsResponse {
   repeated ConfigRevision revisions = 2;
 }
 
-// WorkflowKitTemplateSet holds the three configurable workflow-kit templates.
+// WorkflowKitTemplateSet holds the configurable system templates.
 message WorkflowKitTemplateSet {
   string agents_md = 1;
   string skill_md = 2;
   string onboarding_issue_md = 3;
+  string workflow_guide_md = 4;
 }
 
 message GetWorkflowKitTemplatesRequest {}
@@ -76,6 +77,7 @@ message GetWorkflowKitTemplatesResponse {
   bool agents_overridden = 5;
   bool skill_overridden = 6;
   bool onboarding_overridden = 7;
+  bool workflow_guide_overridden = 8;
 }
 
 message UpdateWorkflowKitTemplatesRequest {
@@ -83,6 +85,7 @@ message UpdateWorkflowKitTemplatesRequest {
   string agents_md = 2;
   string skill_md = 3;
   string onboarding_issue_md = 4;
+  string workflow_guide_md = 5;
 }
 
 message UpdateWorkflowKitTemplatesResponse {
@@ -93,7 +96,8 @@ message UpdateWorkflowKitTemplatesResponse {
 
 message ResetWorkflowKitTemplateRequest {
   int64 expected_revision = 1;
-  // template is agents_md, skill_md, onboarding_issue_md, or empty for all.
+  // template is agents_md, skill_md, onboarding_issue_md, workflow_guide_md,
+  // or empty for all.
   string template = 2;
 }
 
@@ -114,6 +118,7 @@ message PreviewWorkflowKitTemplateRequest {
   string agents_md = 2;
   string skill_md = 3;
   string onboarding_issue_md = 4;
+  string workflow_guide_md = 5;
 }
 
 message PreviewWorkflowKitTemplateResponse {

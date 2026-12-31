@@ -356,11 +356,22 @@ func previewWorkflowKitProject(p settings.Project, templates *settings.WorkflowK
 	if err != nil {
 		return "", nil, err
 	}
+	_, guideBody, err := buildWorkflowGuideIssueBody(p, templates)
+	if err != nil {
+		return "", nil, err
+	}
 	files := append([]workflowKitFile(nil), kit.Files...)
-	files = append(files, workflowKitFile{
-		Path:        "onboarding-issue.md",
-		Content:     onboardingBody,
-		Description: "项目接入任务 Issue 正文预览（fresh 模式）",
-	})
-	return kit.TemplateVersion, files, nil
+	files = append(files,
+		workflowKitFile{
+			Path:        "onboarding-issue.md",
+			Content:     onboardingBody,
+			Description: "项目接入任务 Issue 正文预览（fresh 模式）",
+		},
+		workflowKitFile{
+			Path:        "workflow-guide.md",
+			Content:     guideBody,
+			Description: "研发流程指南 Issue 正文预览",
+		},
+	)
+	return effectiveWorkflowKitTemplateVersionForConfig(templates), files, nil
 }

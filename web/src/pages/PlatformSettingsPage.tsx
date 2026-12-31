@@ -10,14 +10,15 @@ import { errorMessageKey } from "../lib/errors";
 
 const TEMPLATES_QUERY_KEY = ["config", "workflow-kit-templates"];
 
-type TemplateKey = "agentsMd" | "skillMd" | "onboardingIssueMd";
+type TemplateKey = "agentsMd" | "skillMd" | "onboardingIssueMd" | "workflowGuideMd";
 type TemplateDraft = Record<TemplateKey, string>;
 
-const TEMPLATE_KEYS: TemplateKey[] = ["agentsMd", "skillMd", "onboardingIssueMd"];
+const TEMPLATE_KEYS: TemplateKey[] = ["agentsMd", "skillMd", "onboardingIssueMd", "workflowGuideMd"];
 const RESET_KEYS: Record<TemplateKey, string> = {
   agentsMd: "agents_md",
   skillMd: "skill_md",
   onboardingIssueMd: "onboarding_issue_md",
+  workflowGuideMd: "workflow_guide_md",
 };
 
 function serverValues(set?: WorkflowKitTemplateSet): TemplateDraft {
@@ -25,6 +26,7 @@ function serverValues(set?: WorkflowKitTemplateSet): TemplateDraft {
     agentsMd: set?.agentsMd ?? "",
     skillMd: set?.skillMd ?? "",
     onboardingIssueMd: set?.onboardingIssueMd ?? "",
+    workflowGuideMd: set?.workflowGuideMd ?? "",
   };
 }
 
@@ -32,7 +34,7 @@ export function PlatformSettingsPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<TemplateDraft>({ agentsMd: "", skillMd: "", onboardingIssueMd: "" });
+  const [draft, setDraft] = useState<TemplateDraft>({ agentsMd: "", skillMd: "", onboardingIssueMd: "", workflowGuideMd: "" });
   const [activeTemplate, setActiveTemplate] = useState<TemplateKey>("agentsMd");
   const [selectedProject, setSelectedProject] = useState("");
   const [previewProjectId, setPreviewProjectId] = useState("");
@@ -53,6 +55,7 @@ export function PlatformSettingsPage() {
     agentsMd: templates.data?.agentsOverridden ?? false,
     skillMd: templates.data?.skillOverridden ?? false,
     onboardingIssueMd: templates.data?.onboardingOverridden ?? false,
+    workflowGuideMd: templates.data?.workflowGuideOverridden ?? false,
   };
 
   useEffect(() => {
@@ -63,6 +66,7 @@ export function PlatformSettingsPage() {
       agentsMd: next.agentsMd || fallback.agentsMd,
       skillMd: next.skillMd || fallback.skillMd,
       onboardingIssueMd: next.onboardingIssueMd || fallback.onboardingIssueMd,
+      workflowGuideMd: next.workflowGuideMd || fallback.workflowGuideMd,
     };
     setDraft(merged);
   }, [templates.data]);
@@ -79,6 +83,7 @@ export function PlatformSettingsPage() {
       agentsMd: next.agentsMd || defaults.agentsMd,
       skillMd: next.skillMd || defaults.skillMd,
       onboardingIssueMd: next.onboardingIssueMd || defaults.onboardingIssueMd,
+      workflowGuideMd: next.workflowGuideMd || defaults.workflowGuideMd,
     });
     void queryClient.invalidateQueries({ queryKey: TEMPLATES_QUERY_KEY });
     setPreview(null);
@@ -91,6 +96,7 @@ export function PlatformSettingsPage() {
         agentsMd: draft.agentsMd,
         skillMd: draft.skillMd,
         onboardingIssueMd: draft.onboardingIssueMd,
+        workflowGuideMd: draft.workflowGuideMd,
       }),
     onSuccess: (result) => {
       message.success(t("platformSettings.saved"));
@@ -120,6 +126,7 @@ export function PlatformSettingsPage() {
         agentsMd: draft.agentsMd,
         skillMd: draft.skillMd,
         onboardingIssueMd: draft.onboardingIssueMd,
+        workflowGuideMd: draft.workflowGuideMd,
       });
     },
     onSuccess: (result) => {
@@ -134,6 +141,7 @@ export function PlatformSettingsPage() {
     agentsMd: { label: t("platformSettings.agentsMd"), resetLabel: t("platformSettings.agentsReset") },
     skillMd: { label: t("platformSettings.skillMd"), resetLabel: t("platformSettings.skillReset") },
     onboardingIssueMd: { label: t("platformSettings.onboardingIssueMd"), resetLabel: t("platformSettings.onboardingReset") },
+    workflowGuideMd: { label: t("platformSettings.workflowGuideMd"), resetLabel: t("platformSettings.workflowGuideReset") },
   };
 
   const onPreview = () => {

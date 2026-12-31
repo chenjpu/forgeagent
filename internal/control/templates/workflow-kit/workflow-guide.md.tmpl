@@ -1,0 +1,100 @@
+# 研发流程速查（{{.project_name}} / {{.project_id}}）
+
+> ForgeAgent 自动生成 · 置顶锁定 · 修改项目配置后重新同步
+> 机器人：`{{.bot_at}}` · 触发：{{.trigger_summary}}
+> 自动认领：{{.implementation_state}} · 自动合并：{{.auto_merge_state}}
+> 默认评审人：{{.default_reviewer_text}}
+
+**图例：👤 需要人参与 · 🤖 ForgeAgent 自动完成**
+
+```mermaid
+flowchart TB
+  subgraph S1["阶段 1 · Issue 设计"]
+    direction TB
+    A["👤 ① 启动设计"]
+    B["🤖 ② 设计轮次 r1/r2...<br/>{{.design_review}}"]
+    C["👤 ③ 设计审核"]
+    D["👤 ④ 指定负责人"]
+    K{"🤖 两个条件均满足"}
+    A --> B
+    B --> C
+    B -.-> D
+    C -- 修改 --> B
+    C -- 批准 --> K
+    D --> K
+  end
+
+  subgraph S2["阶段 2 · 实现与 PR"]
+    direction TB
+    E["🤖 实现 + 创建 PR<br/>risk/S|M|L"]
+  end
+
+  subgraph S3["阶段 3 · 评审、合并与收尾"]
+    direction TB
+    F{"🤖 需要人工评审？"}
+    P["🤖 PR 修复轮次<br/>更新当前 head · 旧确认失效"]
+    R1["👤 ⑤ 明确指定审核人"]
+    R2["👤 ⑥ 代码审核"]
+    CI["🤖 CI 检测通过"]
+    M{"🤖 合并条件均满足"}
+    H["🤖 {{.auto_merge_node}}"]
+    I["🤖 合并"]
+    J["🤖 {{.cleanup_node}}"]
+    F -- "是 / 高风险 / 有评审标签" --> R2
+    F -.-> R1
+    R2 -- 修改 --> P
+    P --> R2
+    R2 -- 通过 --> M
+    R1 --> M
+    CI --> M
+    M --> I
+    F -- "否：CI通过且无评审标签" --> H
+    H --> I
+    I --> J
+  end
+
+  K --> E
+  E --> F
+
+  classDef human fill:#fff7e6,stroke:#d46b08,stroke-width:2px,color:#333;
+  classDef bot fill:#e6f4ff,stroke:#1677ff,stroke-width:2px,color:#333;
+  class A,C,D,R1,R2 human;
+  class B,E,F,H,I,J,K,M,P,CI bot;
+  style S1 fill:#fafafa,stroke:#8c8c8c,stroke-dasharray:3 3
+  style S2 fill:#fafafa,stroke:#8c8c8c,stroke-dasharray:3 3
+  style S3 fill:#fafafa,stroke:#8c8c8c,stroke-dasharray:3 3
+```
+
+## 三阶段人机分工速查
+
+> 评论指令需 `{{.bot_at}}` 或匹配已配置 slash 命令{{.slash_note}}；精确匹配忽略大小写和首尾空白。
+
+| 阶段 | 图中步骤 | 👤 需要人参与 | 🤖 ForgeAgent 自动完成 |
+|---|---|---|---|
+| 阶段 1 · Issue 设计 | ① 启动设计 | {{.start_commands}} | 创建设计轮次 r1/r2，维护 `{{.design_in_progress}}` → `{{.design_review}}` 与修订摘要 |
+| 阶段 1 · Issue 设计 | ③ 设计审核 | {{.confirm_commands}}；或手动加 `{{.design_approved}}` | 同步批准状态、移除评审/进行中标签、记录批准人/轮次；若已有唯一负责人则立即触发自动认领 |
+| 阶段 1 · Issue 设计 | ④ 指定负责人 | 在 Issue 设置唯一 assignee（与设计批准是两个独立条件，顺序不限） | 等待设计批准 + 唯一负责人两项条件都满足后，进入自动认领与实现；缺一项不启动 |
+| 阶段 2 · 实现与 PR | 实现 + 创建 PR | — | {{.implementation_machine_text}} |
+| 阶段 3 · 评审、合并与收尾 | ⑤ 明确指定审核人 | 在 PR 上 Request Review 指定审核人；或由管理员配置 `workflow.pr.default_reviewers` | 首次进入流程快照 `requested_reviewers`（否则用默认评审人）；无指定评审人时禁止合并并报 `no designated reviewers` |
+| 阶段 3 · 评审、合并与收尾 | ⑥ 代码审核 | 每个指定评审人 Review **Approve**，或在当前 head 后发 `{{.bot_at}}` + {{.merge_commands}}；不通过（修改）时评论 `{{.bot_at}} <修改意见>` 进入修复 | 校验当前 head/CI/高风险；push 后旧确认失效；未指定评审人、未确认或满足合并条件前不合并 |
+| 阶段 3 · 评审、合并与收尾 | CI 检测通过 | —（由仓库 CI 自动执行） | 当前 head 的 CI 检查必须通过；push 后重新检测，旧结果失效 |
+| 阶段 3 · 评审、合并与收尾 | 自动合并（无需人工） | — | {{if .auto_merge}}无评审标签、非高风险、CI 通过且冷静期 `{{.auto_merge_delay}}` 到期后 {{.merge_method}} merge{{if .cleanup}}、清理分支并关闭 Issue{{end}}{{else}}自动合并未启用；需人工完成合并{{end}} |
+| 阶段 3 · 评审、合并与收尾 | PR 修复轮次 | 指定审核人/项目参与人评论 `{{.bot_at}} <修改意见>` | 自动修复、push 更新当前 head、旧确认失效、回复本轮评审处理摘要，然后回到代码审核 |
+| 阶段 1/3 通用 | 标签触发（可选） | 添加 {{.trigger_labels}} | 按项目配置触发分析/设计/评审 |
+
+## 状态链路
+
+- Issue 设计：`{{.design_in_progress}}` → `{{.design_review}}` → `{{.design_approved}}`
+- 实现认领：`{{.design_approved}}` + 唯一 assignee → `{{.claim_label}}`；分支前缀 `{{.branch_prefix}}`
+- PR 评审：`risk/S|M|L`；需要人工评审时 `{{.pr_review}}` + 指定评审人；合并方式 `{{.merge_method}}`
+
+## 边界
+
+- `{{.design_approved}}` 仅人类可添加/移除，AI 不推断批准。
+- **需要人工评审的 PR 必须明确指定评审人**；未指定时即使 `{{.bot_at}} 合并` 也不会合并。{{.default_reviewer_note}}
+- 合并条件：明确指定审核人 + 审核确认/明确合并指令 + 当前 head CI 检测通过（自动合并路径还需无评审标签且非高风险）；任一项不满足不合并，push 后旧确认与 CI 结果失效。
+- 高风险路径：{{.high_risk_paths}}。
+- 本 Issue 为只读指南，不接收评论/回复；请在业务 Issue/PR 中执行流程。
+
+---
+详细规范见仓库 `AGENTS.md`、`.opencode/skills/forgeagent-workflow/SKILL.md` 与 `docs/process/workflow.md`。
