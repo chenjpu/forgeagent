@@ -1709,6 +1709,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	}()
 
 	workflowTurn := wf != nil && wf.Handled && wf.Triggered
+	designAgentTurn := workflowTurn && wf.Action == "design_agent"
 	workflowDesign := workflowTurn && wf.EditPlaceholder
 	if workflowTurn && wf.Action == "issue_implement" {
 		nowStr := s.now().UTC().Format(time.RFC3339)
@@ -1905,6 +1906,36 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	reply = strings.TrimSpace(reply)
 	if reply == "" {
 		return errors.New("opencode returned an empty reply")
+	}
+	if designAgentTurn {
+		action, content, correctionUsage, err := s.resolveDesignAgentOutput(ctx, sessionID, msgID, reply)
+		if err != nil {
+			return err
+		}
+		turnUsage.InputTokens += correctionUsage.InputTokens
+		turnUsage.OutputTokens += correctionUsage.OutputTokens
+		reply = strings.TrimSpace(content)
+		if reply == "" {
+			return errors.New("design agent action content is empty")
+		}
+		if action == designAgentActionModify {
+			wf.Action = "design_modify"
+			wf.Round = rec.DesignRound + 1
+			if wf.Round <= 0 {
+				wf.Round = 1
+			}
+			wf.Placeholder = false
+			wf.EditPlaceholder = true
+			wf.PreLabelsAdd = nil
+			wf.PreLabelsRemove = nil
+			wf.PostLabelsAdd = nil
+			wf.PostLabelsRemove = nil
+			workflowDesign = true
+		} else {
+			wf.Action = "design_reply_only"
+			wf.EditPlaceholder = false
+			workflowDesign = false
+		}
 	}
 	if r := []rune(reply); len(r) > maxReplyRunes {
 		reply = string(r[:maxReplyRunes]) + "\n… (truncated)"

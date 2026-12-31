@@ -161,11 +161,16 @@ func validateGitBranchName(name string) error {
 // design rounds, PR review repair, guarded merge and post-merge cleanup. When
 // nil the worker keeps the legacy mention/label trigger behavior unchanged.
 type WorkflowConfig struct {
-	Enabled          bool                          `json:"enabled,omitempty"`
-	ParticipantsOnly bool                          `json:"participants_only,omitempty"`
-	Design           *DesignWorkflowConfig         `json:"design,omitempty"`
-	Implementation   *ImplementationWorkflowConfig `json:"implementation,omitempty"`
-	PR               *PRWorkflowConfig             `json:"pr,omitempty"`
+	Enabled          bool `json:"enabled,omitempty"`
+	ParticipantsOnly bool `json:"participants_only,omitempty"`
+	// SemanticIntentEnabled lets non-exact @bot comments be analyzed by the
+	// OpenCode agent (intent/modify/reply-only) instead of only following the
+	// legacy deterministic workflow path. Exact commands still execute
+	// deterministically.
+	SemanticIntentEnabled bool                          `json:"semantic_intent_enabled,omitempty"`
+	Design                *DesignWorkflowConfig         `json:"design,omitempty"`
+	Implementation        *ImplementationWorkflowConfig `json:"implementation,omitempty"`
+	PR                    *PRWorkflowConfig             `json:"pr,omitempty"`
 }
 
 // ImplementationWorkflowConfig controls deterministic AI claim and Issue

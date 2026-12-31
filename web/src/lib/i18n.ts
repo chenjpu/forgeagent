@@ -342,6 +342,9 @@ const resources = {
         workflowHint: "开启后由 worker 确定性执行 Issue 设计多轮、PR 评审修复、守卫合并与合并后清理；默认关闭时保持旧触发行为。",
         workflowEnabled: "启用确定性评审闭环 workflow",
         workflowParticipantsOnly: "仅项目参与人（作者/assignee/指定评审人/协作者 write+）可触发，机器人自身 marker 忽略",
+        workflowSemanticIntentEnabled: "启用语义意图识别（精确命令仍走确定性执行）",
+        workflowSemanticIntentHint:
+          "开启后，明确 @机器人 但未精确匹配确认/合并命令的评论会交给 agent 自主处理：语义接近确认仅提示精确命令；修改设计/PR 修复正常处理；否定/暂缓/条件/不明确会回复说明或请求澄清，不自动批准或合并 PR。",
         workflowDesignTab: "Issue 设计",
         workflowImplementationTab: "AI 认领与实现",
         workflowImplementationHint: "设计批准且已有负责人时，由 AI 自动认领并进入实现：加认领标签、发认领评论、创建分支/worktree、实现并创建 PR。",

@@ -25,6 +25,7 @@ description: Work in the ForgeAgent repository (Gitea/Forgejo AI agent gateway w
 - 设计批准与 AI 自动认领（决策 46）：项目配置 `workflow.implementation`（控制面项目配置，默认关；需 publish.enabled）启用后，`status/design-approved` + 恰好一个 assignee 时 worker 确定性自动加 claim 标签/发 AI 认领评论/建分支实现/创建 assignee=负责人的 PR；无 assignee 等待、多 assignee fail closed；人类不需手写认领评论或 in-progress。
 - 设计批准（决策 36）：review 阶段参与人人类明确评论确认设计时，worker 确定性同步 `status/design-approved` 并记录批准元数据/确认回复（无模型调用、不认领）；否定/疑问/修改请求仍走 design_review；手动标签仍有效。
 - 项目接入套件 Phase 1（决策 37）：`ProjectService.GetWorkflowKit` 导出 AGENTS.md/SKILL.md/labels.json（按项目自定义标签、无密钥泄漏），控制台项目页「接入模板」可复制/下载；一键初始化缺失标签留待 Phase 2。
+- Issue 设计语义 Agent（决策 58）：`workflow.semantic_intent_enabled` 开启后精确确认命令优先；非精确 @bot 评论走 `design_agent` 统一上下文 + 严格 `FORGEAGENT_ACTION=modify_design|reply_only` 协议，MCP 模式按需只读读取；非精确永不确定批准。
 - 被忽略的 @机器人 回复（决策 57）：明确 @bot 的评论被忽略时，worker/relay 用确定性中文说明回复原因+建议（标准 delivery marker 幂等，不调模型）；coalesced 不回复、已执行动作不回复、合并拦截通知不重复。
 - CI 状态 Webhook（决策 53）：Webhook 默认订阅 `status`；relay 忽略 pending、缓存 SHA→open PR、按 sha+context+state 15 秒去重，发布 `pr/status/<state>` 元数据事件；worker 以系统事件绕过参与人校验，只做确定性合并守卫（不调模型/不推进游标/无未处理反馈时合并），reconcile 仍兜底。
 - 长任务重投去重（决策 54）：同 delivery 处理中重投只 `InProgress()` 不重复入 scheduler/不标 `coalesced`；pending 恢复跳过处理中；`coalesced` 占位 marker 可被真实结果替换。

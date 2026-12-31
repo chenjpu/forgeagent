@@ -65,6 +65,7 @@ interface ProjectFormValues {
   reply_without_mention?: boolean;
   workflow_enabled?: boolean;
   workflow_participants_only?: boolean;
+  workflow_semantic_intent_enabled?: boolean;
   workflow_design_in_progress_label?: string;
   workflow_design_review_label?: string;
   workflow_design_approved_label?: string;
@@ -453,6 +454,7 @@ export function ProjectsPage() {
       reply_without_mention: p?.triggers?.replyWithoutMention ?? false,
       workflow_enabled: p?.workflow?.enabled ?? false,
       workflow_participants_only: p?.workflow?.participantsOnly ?? false,
+      workflow_semantic_intent_enabled: p?.workflow?.semanticIntentEnabled ?? false,
       workflow_design_in_progress_label:
         p?.workflow?.design?.inProgressLabel || defaultWorkflow.designInProgressLabel,
       workflow_design_review_label: p?.workflow?.design?.reviewLabel || defaultWorkflow.designReviewLabel,
@@ -584,6 +586,7 @@ export function ProjectsPage() {
         ? create(WorkflowConfigSchema, {
             enabled: true,
             participantsOnly: Boolean(values.workflow_participants_only),
+            semanticIntentEnabled: Boolean(values.workflow_semantic_intent_enabled),
             design: create(DesignWorkflowConfigSchema, {
               inProgressLabel: (values.workflow_design_in_progress_label ?? "").trim(),
               reviewLabel: (values.workflow_design_review_label ?? "").trim(),
@@ -1168,6 +1171,13 @@ export function ProjectsPage() {
                       <>
                         <Form.Item name="workflow_participants_only" valuePropName="checked">
                           <Checkbox>{t("projects.workflowParticipantsOnly")}</Checkbox>
+                        </Form.Item>
+                        <Form.Item
+                          name="workflow_semantic_intent_enabled"
+                          valuePropName="checked"
+                          extra={t("projects.workflowSemanticIntentHint")}
+                        >
+                          <Checkbox>{t("projects.workflowSemanticIntentEnabled")}</Checkbox>
                         </Form.Item>
                         <Tabs
                           size="small"

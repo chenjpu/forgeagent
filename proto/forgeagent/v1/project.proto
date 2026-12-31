@@ -110,6 +110,9 @@ message WorkflowConfig {
   PRWorkflowConfig pr = 4;
   ImplementationWorkflowConfig implementation = 5;
   DesignConfirmationRules confirmation_rules = 6;
+  // semantic_intent_enabled lets non-exact @bot comments go through unified
+  // agent intent handling instead of direct deterministic-only rejection.
+  bool semantic_intent_enabled = 7;
 }
 
 message Project {
