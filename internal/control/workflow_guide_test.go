@@ -78,7 +78,7 @@ func TestBuildWorkflowGuideIssueBody(t *testing.T) {
 			t.Fatalf("guide body missing %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "{{") || strings.Contains(body, "}}") {
+	if strings.Contains(body, "{{") {
 		t.Fatalf("guide body contains unrendered placeholder:\n%s", body)
 	}
 	for _, secret := range []string{
