@@ -1,0 +1,27 @@
+# ForgeAgent 项目接入任务：{{.project_display}}（{{.project_id}}）
+
+本工单由 ForgeAgent「项目接入」创建，用于根据当前项目配置与模板完成仓库接入。请先检查仓库现有文件，再按仓库实际情况合并/新增模板内容，最后提交 PR 供人工评审。
+
+## 项目状态
+
+- 项目：`{{.project_id}}`（{{.project_display}}）
+- 仓库：`{{.repo}}`
+- 模板版本：`{{.template_version}}`
+- 接入模式：`{{.mode}}`（fresh=全新，partial=半途，existing=已有接入文件）
+- 已有文件：
+{{.existing_text}}
+
+## 接入要求
+
+1. 先读取当前仓库现有 `AGENTS.md`、`CLAUDE.md`、`.opencode/skills/`、`README.md`、docs/decisions 等文件，确认项目已有规范和约定。
+2. `AGENTS.md`：保留项目原有规则；如果已有 ForgeAgent template marker，只更新 marker 区块，不要重复追加或删除自定义内容；如果没有 marker，将 ForgeAgent 接入规范合并/追加到合适位置。
+3. `.opencode/skills/forgeagent-workflow/SKILL.md`：如果已存在 ForgeAgent 生成版本（有 marker），更新对应内容；如果是项目自定义 skill，保留自定义部分，只合并缺失的 ForgeAgent workflow 规则。
+4. 全新项目可直接新增标准模板文件；半途接入只补齐缺失部分。
+5. Issue/PR 模板：若仓库已有 `.gitea` 或 `.github` 的 Issue/PR 模板，在模板顶部预留空 marker：Issue 用 `<!-- forgeagent:design-summary:start -->` / `<!-- forgeagent:design-summary:end -->`，PR 用 `<!-- forgeagent:pr-review-summary:start -->` / `<!-- forgeagent:pr-review-summary:end -->`；不要删除原有模板内容。
+6. 接入完成后由项目管理员在控制台同步一次「研发流程指南 Issue」（`forgeagent:workflow-guide`，自动置顶并锁定）；该 Issue 仅作只读参考，不手工编辑、不评论、不触发流程。
+7. 不要修改模板范围之外的业务代码；不要修改 Gitea 标签（标签已由 ForgeAgent 接入面板创建）；不要提交凭据。
+8. 本工单的交付物是一个可评审 PR：PR 说明接入模式、已有文件处理方式、改动摘要和验证结果；由人工按仓库规范评审合并。
+
+## 模板文件参考
+
+{{.files_reference}}

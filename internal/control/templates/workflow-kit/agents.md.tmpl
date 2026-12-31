@@ -1,0 +1,40 @@
+# AI 协作与 ForgeAgent Workflow 接入规范（{{.project_name}}）
+
+> 本片段由 ForgeAgent 根据项目 `{{.project_id}}` 当前配置生成，可合并到仓库 `AGENTS.md`；请以 Gitea Issue/PR/评论/标签/diff 为权威事实源。
+
+## 项目上下文
+
+- 项目：`{{.project_id}}`（{{.project_name}}）
+- 仓库：`{{.repo}}`
+{{if .bot_at}}- 机器人账号：`{{.bot_at}}`
+{{end}}- Workflow 状态：{{.workflow_state}}
+- 触发方式：mention {{.mention_text}}；slash commands {{.command_text}}；触发标签 {{.trigger_label_text}}
+- 设计启动精确指令：{{.start_command_text}}（需同时 @机器人 或匹配已配置 slash command）
+- 设计确认精确指令：{{.confirm_command_text}}（需同时 @机器人 或匹配已配置 slash command）
+- 流程指南 Issue：`forgeagent:workflow-guide`（由控制面按当前配置生成、置顶并锁定，只读参考，不接收评论/不触发流程）
+- PR 分支前缀：`{{.branch_prefix}}`
+
+## 核心规则
+
+1. **权威源**：Issue/PR 正文、评论、标签、diff、CI 状态以 Gitea 为准；ForgeAgent session/checkpoint 只是推理缓存；置顶锁定的 `forgeagent:workflow-guide` Issue 是当前配置的只读流程指南，不接收评论或触发流程。
+2. **设计先于实现**：M 级（有 Issue）与 L 级改动必须先完成设计评审并被人类确认；设计阶段不设置 `status/in-progress`；提前设置的 assignee 仅视为预指定负责人，待设计批准后才由确定性守卫决定是否自动认领。
+3. **设计标签**：`{{.design_in_progress}}`（设计进行中）→ `{{.design_review}}`（待人工评审）→ `{{.design_approved}}`（人类确认批准）。设计启动与确认仅匹配上述精确指令（同时 @机器人 或匹配已配置 slash command）；AI/worker 不得自行推断批准；人类可在评审阶段明确评论确认（由 ForgeAgent worker 确定性同步批准标签并记录确认人/评论/轮次），或由人类手动添加 `{{.design_approved}}`。
+4. **人类确认语义**：只有项目参与人（非机器人）的明确确认评论（如“确认，进入研发”/LGTM/approved），且不包含否定、疑问或修改意见时才视为确认；评审意见/修改请求仍走设计修订。
+{{if .impl_enabled}}5. **AI 自动认领与实现**：设计获批且 Issue 恰好有一个 assignee（负责人）时，ForgeAgent worker 自动添加 `{{.claim_label}}`、发布 AI 认领评论、创建分支/worktree 并进入实现/创建 PR；人类只需确认设计并指定负责人。固定守卫不可关闭：必须 `{{.design_approved}}`、单一 assignee、无冲突认领、幂等、单写者。
+{{else}}5. **认领与单写者**：设计获得 `{{.design_approved}}` 后，认领人设置 assignee + `status/in-progress` + 认领评论；同一 Issue/PR 同一时刻只有一个写者。ForgeAgent worker 处理期间，本地 Agent/人类不得同时编辑同一 Issue 设计评论、标签或向同一 PR 分支 push。
+{{end}}6. **实现与验证**：认领后建分支 `{{.branch_prefix}}<domain>-<number>`，遵循仓库质量门禁，提交/PR 描述说明验证结果、风险与设计偏差；禁止 force push 或绕过门禁。
+7. **PR 评审与合并**：声明风险等级标签 `risk/S|M|L`；需要人工评审的 PR 使用 `{{.pr_review}}`，所有指定评审人针对当前 head 确认后才可按 `{{.merge_method}}` 合并；无可评审风险且未命中高风险路径的 M/S PR 按项目配置处理（auto_merge={{.auto_merge}}，冷静期 `{{.auto_merge_delay}}`）。合并指令：{{.merge_command_text}}。高风险路径：{{.high_risk_text}}。
+8. **记录同步与摘要**：设计实质变化需保留旧轮次并重新确认；r2+ 设计评论顶部必须包含 `## 本版修订摘要（rN）` 与 `上一版设计：rN-1（评论 #<id>）`，PR 修复回复顶部必须包含 `## 本轮评审处理摘要`；完整摘要以 canonical 评论为准，合并不清除审计记录（标签、评论、确认轮次保留可追溯）。
+9. **正文状态卡**：worker 在 Issue 正文顶部维护 `forgeagent:design-summary`、在 PR 描述顶部维护 `forgeagent:pr-review-summary` 状态卡（当前轮次/状态/最新快捷链接与有界历史）；人工不得手工编辑 marker 区块，仓库 Issue/PR 模板可在顶部预留空 marker。
+
+## 默认标签清单
+
+{{.labels_table}}
+
+## 禁止事项
+
+- 禁止 AI/模型自行添加/替换/移除 `{{.design_approved}}`；自动认领只能由 ForgeAgent worker 在确定性守卫（design-approved + 单一 assignee + 幂等 + 单写者）下执行。
+- 禁止跳过设计审批直接开始 M/L 实现。
+- 禁止在同一 Issue/PR 与 ForgeAgent worker 双写者并行操作。
+- 禁止手工编辑 `forgeagent:design-summary`、`forgeagent:pr-review-summary`、`forgeagent:workflow-guide` marker 区块；流程指南 Issue 只读，不评论、不触发流程。
+- 禁止把 token、密码、webhook secret 等凭据写入评论、代码或模板。

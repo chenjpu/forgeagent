@@ -150,6 +150,111 @@ func TestProjectOnboardingLabelCheckAndCreate(t *testing.T) {
 	}
 }
 
+func TestOnboardingIssueMarkerPrefixMatchesPriorTemplateVersions(t *testing.T) {
+	prefix := onboardingIssueMarkerPrefix("demo")
+	for _, body := range []string{
+		"<!-- forgeagent:onboarding project=demo template=v1 -->\n",
+		"<!-- forgeagent:onboarding project=demo template=v2 -->\n",
+	} {
+		if !strings.Contains(body, prefix) {
+			t.Fatalf("prefix %q should match %q", prefix, body)
+		}
+	}
+	for _, body := range []string{
+		"<!-- forgeagent:onboarding project=demo2 template=v1 -->\n",
+		"<!-- forgeagent:onboarding project=other template=v1 -->\n",
+	} {
+		if strings.Contains(body, prefix) {
+			t.Fatalf("prefix %q must not match %q", prefix, body)
+		}
+	}
+}
+
+func TestStartProjectOnboardingReusesV1IssueAndRefreshesBody(t *testing.T) {
+	p := settings.Project{
+		ID: "demo", Name: "Demo", GiteaURL: "http://placeholder", Repo: "o/r",
+		Token: "read-token", BotToken: "bot-token", BotUsername: "bot",
+		Publish:  settings.PublishConfig{Enabled: true},
+		Triggers: settings.Triggers{MentionNames: []string{"@bot"}},
+		Workflow: &settings.WorkflowConfig{Enabled: true, Design: &settings.DesignWorkflowConfig{}},
+	}
+	kitLabels := workflowKitLabelsForProject(p)
+	createCalls, editCalls := 0, 0
+	var updatedBody string
+	giteaSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/o/r":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 1, "full_name": "o/r", "default_branch": "main"})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/o/r/labels":
+			out := make([]map[string]any, 0, len(kitLabels))
+			for i, l := range kitLabels {
+				color := l.color
+				if len(color) > 0 && color[0] == '#' {
+					color = color[1:]
+				}
+				out = append(out, map[string]any{"id": i + 1, "name": l.name, "color": color})
+			}
+			_ = json.NewEncoder(w).Encode(out)
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/contents/"):
+			http.NotFound(w, r)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/o/r/issues":
+			_ = json.NewEncoder(w).Encode([]map[string]any{{
+				"number": 55, "title": "[ForgeAgent] 项目接入：Demo", "state": "open",
+				"body":     "<!-- forgeagent:onboarding project=demo template=v1 -->\nold template v1 body",
+				"html_url": "https://git.example/o/r/issues/55",
+			}})
+		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/repos/o/r/issues/55":
+			editCalls++
+			var in struct {
+				Body string `json:"body"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			updatedBody = in.Body
+			_ = json.NewEncoder(w).Encode(map[string]any{"number": 55, "title": "[ForgeAgent] 项目接入：Demo", "state": "open", "body": in.Body})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/repos/o/r/issues":
+			createCalls++
+			http.Error(w, "should reuse existing onboarding issue", http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer giteaSrv.Close()
+	p.GiteaURL = giteaSrv.URL
+
+	mem := newMemBackend()
+	mem.doc = settings.Document{Revision: 1, Projects: []settings.Project{p}}
+	cfg, err := ParseConfig([]byte(`{"admin_user":"admin","admin_password":"test-password","nats_url":"nats://nats.example:4222"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := &fakePublisher{}
+	srv, err := NewServer(cfg, mem, pub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	adminAuth := "Bearer " + loginTestUser(t, ts.URL, "admin", "test-password")
+
+	resp, body := rpcCall(t, ts.URL, "/forgeagent.v1.ProjectService/StartProjectOnboarding", adminAuth, map[string]any{"projectId": "demo"})
+	if resp.StatusCode != 200 {
+		t.Fatalf("StartProjectOnboarding = %d %s", resp.StatusCode, body)
+	}
+	if createCalls != 0 || editCalls != 1 || !strings.Contains(string(body), `"issueNumber":55`) {
+		t.Fatalf("reuse should refresh existing v1 issue: create=%d edit=%d body=%s", createCalls, editCalls, body)
+	}
+	for _, want := range []string{
+		"forgeagent:onboarding project=demo template=v2",
+		"forgeagent:workflow-template v2",
+		"project=demo",
+		"forgeagent:workflow-guide",
+	} {
+		if !strings.Contains(updatedBody, want) {
+			t.Fatalf("refreshed onboarding body missing %q:\n%s", want, updatedBody)
+		}
+	}
+}
+
 func TestStartProjectOnboardingCreatesIssueAndPublishesEvent(t *testing.T) {
 	p := settings.Project{
 		ID: "demo", Name: "Demo", GiteaURL: "http://placeholder", Repo: "o/r",
@@ -228,9 +333,25 @@ func TestStartProjectOnboardingCreatesIssueAndPublishesEvent(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("StartProjectOnboarding = %d %s", resp.StatusCode, body)
 	}
-	if issueCreated != 1 || !strings.Contains(createdBody, "forgeagent:onboarding project=demo") ||
-		!strings.Contains(createdBody, "AGENTS.md") || !strings.Contains(createdBody, "接入模式：`partial`") {
+	for _, want := range []string{
+		"forgeagent:onboarding project=demo template=v2",
+		"forgeagent:workflow-template v2",
+		"project=demo",
+		"forgeagent:design-summary:start",
+		"forgeagent:pr-review-summary:start",
+		"forgeagent:workflow-guide",
+		"预留空 marker",
+		"AGENTS.md", "接入模式：`partial`",
+	} {
+		if !strings.Contains(createdBody, want) {
+			t.Fatalf("created issue body missing %q: count=%d body=%s", want, issueCreated, createdBody)
+		}
+	}
+	if issueCreated != 1 {
 		t.Fatalf("created issue count=%d body=%s", issueCreated, createdBody)
+	}
+	if strings.Contains(createdBody, "{{") || strings.Contains(createdBody, "}}") {
+		t.Fatalf("created issue body contains unrendered template placeholder:\n%s", createdBody)
 	}
 	if !strings.Contains(string(body), `"issueNumber":77`) || !strings.Contains(string(body), `"mode":"partial"`) ||
 		!strings.Contains(string(body), `"delivery":"onboarding-`) {

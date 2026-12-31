@@ -374,6 +374,617 @@ func (x *ListConfigRevisionsResponse) GetRevisions() []*ConfigRevision {
 	return nil
 }
 
+// WorkflowKitTemplateSet holds the three configurable workflow-kit templates.
+type WorkflowKitTemplateSet struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	AgentsMd          string                 `protobuf:"bytes,1,opt,name=agents_md,json=agentsMd,proto3" json:"agents_md,omitempty"`
+	SkillMd           string                 `protobuf:"bytes,2,opt,name=skill_md,json=skillMd,proto3" json:"skill_md,omitempty"`
+	OnboardingIssueMd string                 `protobuf:"bytes,3,opt,name=onboarding_issue_md,json=onboardingIssueMd,proto3" json:"onboarding_issue_md,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *WorkflowKitTemplateSet) Reset() {
+	*x = WorkflowKitTemplateSet{}
+	mi := &file_forgeagent_v1_config_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkflowKitTemplateSet) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkflowKitTemplateSet) ProtoMessage() {}
+
+func (x *WorkflowKitTemplateSet) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_config_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkflowKitTemplateSet.ProtoReflect.Descriptor instead.
+func (*WorkflowKitTemplateSet) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_config_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *WorkflowKitTemplateSet) GetAgentsMd() string {
+	if x != nil {
+		return x.AgentsMd
+	}
+	return ""
+}
+
+func (x *WorkflowKitTemplateSet) GetSkillMd() string {
+	if x != nil {
+		return x.SkillMd
+	}
+	return ""
+}
+
+func (x *WorkflowKitTemplateSet) GetOnboardingIssueMd() string {
+	if x != nil {
+		return x.OnboardingIssueMd
+	}
+	return ""
+}
+
+type GetWorkflowKitTemplatesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetWorkflowKitTemplatesRequest) Reset() {
+	*x = GetWorkflowKitTemplatesRequest{}
+	mi := &file_forgeagent_v1_config_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetWorkflowKitTemplatesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetWorkflowKitTemplatesRequest) ProtoMessage() {}
+
+func (x *GetWorkflowKitTemplatesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_config_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetWorkflowKitTemplatesRequest.ProtoReflect.Descriptor instead.
+func (*GetWorkflowKitTemplatesRequest) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_config_proto_rawDescGZIP(), []int{6}
+}
+
+type GetWorkflowKitTemplatesResponse struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Revision int64                  `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	// override contains only platform-level overrides; empty fields use defaults.
+	Override             *WorkflowKitTemplateSet `protobuf:"bytes,2,opt,name=override,proto3" json:"override,omitempty"`
+	Defaults             *WorkflowKitTemplateSet `protobuf:"bytes,3,opt,name=defaults,proto3" json:"defaults,omitempty"`
+	EffectiveVersion     string                  `protobuf:"bytes,4,opt,name=effective_version,json=effectiveVersion,proto3" json:"effective_version,omitempty"`
+	AgentsOverridden     bool                    `protobuf:"varint,5,opt,name=agents_overridden,json=agentsOverridden,proto3" json:"agents_overridden,omitempty"`
+	SkillOverridden      bool                    `protobuf:"varint,6,opt,name=skill_overridden,json=skillOverridden,proto3" json:"skill_overridden,omitempty"`
+	OnboardingOverridden bool                    `protobuf:"varint,7,opt,name=onboarding_overridden,json=onboardingOverridden,proto3" json:"onboarding_overridden,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *GetWorkflowKitTemplatesResponse) Reset() {
+	*x = GetWorkflowKitTemplatesResponse{}
+	mi := &file_forgeagent_v1_config_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetWorkflowKitTemplatesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetWorkflowKitTemplatesResponse) ProtoMessage() {}
+
+func (x *GetWorkflowKitTemplatesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_config_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetWorkflowKitTemplatesResponse.ProtoReflect.Descriptor instead.
+func (*GetWorkflowKitTemplatesResponse) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_config_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *GetWorkflowKitTemplatesResponse) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *GetWorkflowKitTemplatesResponse) GetOverride() *WorkflowKitTemplateSet {
+	if x != nil {
+		return x.Override
+	}
+	return nil
+}
+
+func (x *GetWorkflowKitTemplatesResponse) GetDefaults() *WorkflowKitTemplateSet {
+	if x != nil {
+		return x.Defaults
+	}
+	return nil
+}
+
+func (x *GetWorkflowKitTemplatesResponse) GetEffectiveVersion() string {
+	if x != nil {
+		return x.EffectiveVersion
+	}
+	return ""
+}
+
+func (x *GetWorkflowKitTemplatesResponse) GetAgentsOverridden() bool {
+	if x != nil {
+		return x.AgentsOverridden
+	}
+	return false
+}
+
+func (x *GetWorkflowKitTemplatesResponse) GetSkillOverridden() bool {
+	if x != nil {
+		return x.SkillOverridden
+	}
+	return false
+}
+
+func (x *GetWorkflowKitTemplatesResponse) GetOnboardingOverridden() bool {
+	if x != nil {
+		return x.OnboardingOverridden
+	}
+	return false
+}
+
+type UpdateWorkflowKitTemplatesRequest struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	ExpectedRevision  int64                  `protobuf:"varint,1,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+	AgentsMd          string                 `protobuf:"bytes,2,opt,name=agents_md,json=agentsMd,proto3" json:"agents_md,omitempty"`
+	SkillMd           string                 `protobuf:"bytes,3,opt,name=skill_md,json=skillMd,proto3" json:"skill_md,omitempty"`
+	OnboardingIssueMd string                 `protobuf:"bytes,4,opt,name=onboarding_issue_md,json=onboardingIssueMd,proto3" json:"onboarding_issue_md,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *UpdateWorkflowKitTemplatesRequest) Reset() {
+	*x = UpdateWorkflowKitTemplatesRequest{}
+	mi := &file_forgeagent_v1_config_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateWorkflowKitTemplatesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateWorkflowKitTemplatesRequest) ProtoMessage() {}
+
+func (x *UpdateWorkflowKitTemplatesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_config_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateWorkflowKitTemplatesRequest.ProtoReflect.Descriptor instead.
+func (*UpdateWorkflowKitTemplatesRequest) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_config_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *UpdateWorkflowKitTemplatesRequest) GetExpectedRevision() int64 {
+	if x != nil {
+		return x.ExpectedRevision
+	}
+	return 0
+}
+
+func (x *UpdateWorkflowKitTemplatesRequest) GetAgentsMd() string {
+	if x != nil {
+		return x.AgentsMd
+	}
+	return ""
+}
+
+func (x *UpdateWorkflowKitTemplatesRequest) GetSkillMd() string {
+	if x != nil {
+		return x.SkillMd
+	}
+	return ""
+}
+
+func (x *UpdateWorkflowKitTemplatesRequest) GetOnboardingIssueMd() string {
+	if x != nil {
+		return x.OnboardingIssueMd
+	}
+	return ""
+}
+
+type UpdateWorkflowKitTemplatesResponse struct {
+	state            protoimpl.MessageState  `protogen:"open.v1"`
+	Revision         int64                   `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	Override         *WorkflowKitTemplateSet `protobuf:"bytes,2,opt,name=override,proto3" json:"override,omitempty"`
+	EffectiveVersion string                  `protobuf:"bytes,3,opt,name=effective_version,json=effectiveVersion,proto3" json:"effective_version,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *UpdateWorkflowKitTemplatesResponse) Reset() {
+	*x = UpdateWorkflowKitTemplatesResponse{}
+	mi := &file_forgeagent_v1_config_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateWorkflowKitTemplatesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateWorkflowKitTemplatesResponse) ProtoMessage() {}
+
+func (x *UpdateWorkflowKitTemplatesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_config_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateWorkflowKitTemplatesResponse.ProtoReflect.Descriptor instead.
+func (*UpdateWorkflowKitTemplatesResponse) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_config_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *UpdateWorkflowKitTemplatesResponse) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *UpdateWorkflowKitTemplatesResponse) GetOverride() *WorkflowKitTemplateSet {
+	if x != nil {
+		return x.Override
+	}
+	return nil
+}
+
+func (x *UpdateWorkflowKitTemplatesResponse) GetEffectiveVersion() string {
+	if x != nil {
+		return x.EffectiveVersion
+	}
+	return ""
+}
+
+type ResetWorkflowKitTemplateRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	ExpectedRevision int64                  `protobuf:"varint,1,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+	// template is agents_md, skill_md, onboarding_issue_md, or empty for all.
+	Template      string `protobuf:"bytes,2,opt,name=template,proto3" json:"template,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResetWorkflowKitTemplateRequest) Reset() {
+	*x = ResetWorkflowKitTemplateRequest{}
+	mi := &file_forgeagent_v1_config_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResetWorkflowKitTemplateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResetWorkflowKitTemplateRequest) ProtoMessage() {}
+
+func (x *ResetWorkflowKitTemplateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_config_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResetWorkflowKitTemplateRequest.ProtoReflect.Descriptor instead.
+func (*ResetWorkflowKitTemplateRequest) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_config_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ResetWorkflowKitTemplateRequest) GetExpectedRevision() int64 {
+	if x != nil {
+		return x.ExpectedRevision
+	}
+	return 0
+}
+
+func (x *ResetWorkflowKitTemplateRequest) GetTemplate() string {
+	if x != nil {
+		return x.Template
+	}
+	return ""
+}
+
+type ResetWorkflowKitTemplateResponse struct {
+	state            protoimpl.MessageState  `protogen:"open.v1"`
+	Revision         int64                   `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	Override         *WorkflowKitTemplateSet `protobuf:"bytes,2,opt,name=override,proto3" json:"override,omitempty"`
+	EffectiveVersion string                  `protobuf:"bytes,3,opt,name=effective_version,json=effectiveVersion,proto3" json:"effective_version,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *ResetWorkflowKitTemplateResponse) Reset() {
+	*x = ResetWorkflowKitTemplateResponse{}
+	mi := &file_forgeagent_v1_config_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResetWorkflowKitTemplateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResetWorkflowKitTemplateResponse) ProtoMessage() {}
+
+func (x *ResetWorkflowKitTemplateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_config_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResetWorkflowKitTemplateResponse.ProtoReflect.Descriptor instead.
+func (*ResetWorkflowKitTemplateResponse) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_config_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ResetWorkflowKitTemplateResponse) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *ResetWorkflowKitTemplateResponse) GetOverride() *WorkflowKitTemplateSet {
+	if x != nil {
+		return x.Override
+	}
+	return nil
+}
+
+func (x *ResetWorkflowKitTemplateResponse) GetEffectiveVersion() string {
+	if x != nil {
+		return x.EffectiveVersion
+	}
+	return ""
+}
+
+type WorkflowKitPreviewFile struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Content       string                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	Description   string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkflowKitPreviewFile) Reset() {
+	*x = WorkflowKitPreviewFile{}
+	mi := &file_forgeagent_v1_config_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkflowKitPreviewFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkflowKitPreviewFile) ProtoMessage() {}
+
+func (x *WorkflowKitPreviewFile) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_config_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkflowKitPreviewFile.ProtoReflect.Descriptor instead.
+func (*WorkflowKitPreviewFile) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_config_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *WorkflowKitPreviewFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *WorkflowKitPreviewFile) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *WorkflowKitPreviewFile) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+type PreviewWorkflowKitTemplateRequest struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId         string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	AgentsMd          string                 `protobuf:"bytes,2,opt,name=agents_md,json=agentsMd,proto3" json:"agents_md,omitempty"`
+	SkillMd           string                 `protobuf:"bytes,3,opt,name=skill_md,json=skillMd,proto3" json:"skill_md,omitempty"`
+	OnboardingIssueMd string                 `protobuf:"bytes,4,opt,name=onboarding_issue_md,json=onboardingIssueMd,proto3" json:"onboarding_issue_md,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *PreviewWorkflowKitTemplateRequest) Reset() {
+	*x = PreviewWorkflowKitTemplateRequest{}
+	mi := &file_forgeagent_v1_config_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewWorkflowKitTemplateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewWorkflowKitTemplateRequest) ProtoMessage() {}
+
+func (x *PreviewWorkflowKitTemplateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_config_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewWorkflowKitTemplateRequest.ProtoReflect.Descriptor instead.
+func (*PreviewWorkflowKitTemplateRequest) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_config_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *PreviewWorkflowKitTemplateRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *PreviewWorkflowKitTemplateRequest) GetAgentsMd() string {
+	if x != nil {
+		return x.AgentsMd
+	}
+	return ""
+}
+
+func (x *PreviewWorkflowKitTemplateRequest) GetSkillMd() string {
+	if x != nil {
+		return x.SkillMd
+	}
+	return ""
+}
+
+func (x *PreviewWorkflowKitTemplateRequest) GetOnboardingIssueMd() string {
+	if x != nil {
+		return x.OnboardingIssueMd
+	}
+	return ""
+}
+
+type PreviewWorkflowKitTemplateResponse struct {
+	state            protoimpl.MessageState    `protogen:"open.v1"`
+	EffectiveVersion string                    `protobuf:"bytes,1,opt,name=effective_version,json=effectiveVersion,proto3" json:"effective_version,omitempty"`
+	Files            []*WorkflowKitPreviewFile `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *PreviewWorkflowKitTemplateResponse) Reset() {
+	*x = PreviewWorkflowKitTemplateResponse{}
+	mi := &file_forgeagent_v1_config_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewWorkflowKitTemplateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewWorkflowKitTemplateResponse) ProtoMessage() {}
+
+func (x *PreviewWorkflowKitTemplateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_forgeagent_v1_config_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewWorkflowKitTemplateResponse.ProtoReflect.Descriptor instead.
+func (*PreviewWorkflowKitTemplateResponse) Descriptor() ([]byte, []int) {
+	return file_forgeagent_v1_config_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *PreviewWorkflowKitTemplateResponse) GetEffectiveVersion() string {
+	if x != nil {
+		return x.EffectiveVersion
+	}
+	return ""
+}
+
+func (x *PreviewWorkflowKitTemplateResponse) GetFiles() []*WorkflowKitPreviewFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
 var File_forgeagent_v1_config_proto protoreflect.FileDescriptor
 
 const file_forgeagent_v1_config_proto_rawDesc = "" +
@@ -406,9 +1017,55 @@ const file_forgeagent_v1_config_proto_rawDesc = "" +
 	"\x05limit\x18\x01 \x01(\x05R\x05limit\"x\n" +
 	"\x1bListConfigRevisionsResponse\x12\x1c\n" +
 	"\tavailable\x18\x01 \x01(\bR\tavailable\x12;\n" +
-	"\trevisions\x18\x02 \x03(\v2\x1d.forgeagent.v1.ConfigRevisionR\trevisions2}\n" +
+	"\trevisions\x18\x02 \x03(\v2\x1d.forgeagent.v1.ConfigRevisionR\trevisions\"\x80\x01\n" +
+	"\x16WorkflowKitTemplateSet\x12\x1b\n" +
+	"\tagents_md\x18\x01 \x01(\tR\bagentsMd\x12\x19\n" +
+	"\bskill_md\x18\x02 \x01(\tR\askillMd\x12.\n" +
+	"\x13onboarding_issue_md\x18\x03 \x01(\tR\x11onboardingIssueMd\" \n" +
+	"\x1eGetWorkflowKitTemplatesRequest\"\xfd\x02\n" +
+	"\x1fGetWorkflowKitTemplatesResponse\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\x03R\brevision\x12A\n" +
+	"\boverride\x18\x02 \x01(\v2%.forgeagent.v1.WorkflowKitTemplateSetR\boverride\x12A\n" +
+	"\bdefaults\x18\x03 \x01(\v2%.forgeagent.v1.WorkflowKitTemplateSetR\bdefaults\x12+\n" +
+	"\x11effective_version\x18\x04 \x01(\tR\x10effectiveVersion\x12+\n" +
+	"\x11agents_overridden\x18\x05 \x01(\bR\x10agentsOverridden\x12)\n" +
+	"\x10skill_overridden\x18\x06 \x01(\bR\x0fskillOverridden\x123\n" +
+	"\x15onboarding_overridden\x18\a \x01(\bR\x14onboardingOverridden\"\xb8\x01\n" +
+	"!UpdateWorkflowKitTemplatesRequest\x12+\n" +
+	"\x11expected_revision\x18\x01 \x01(\x03R\x10expectedRevision\x12\x1b\n" +
+	"\tagents_md\x18\x02 \x01(\tR\bagentsMd\x12\x19\n" +
+	"\bskill_md\x18\x03 \x01(\tR\askillMd\x12.\n" +
+	"\x13onboarding_issue_md\x18\x04 \x01(\tR\x11onboardingIssueMd\"\xb0\x01\n" +
+	"\"UpdateWorkflowKitTemplatesResponse\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\x03R\brevision\x12A\n" +
+	"\boverride\x18\x02 \x01(\v2%.forgeagent.v1.WorkflowKitTemplateSetR\boverride\x12+\n" +
+	"\x11effective_version\x18\x03 \x01(\tR\x10effectiveVersion\"j\n" +
+	"\x1fResetWorkflowKitTemplateRequest\x12+\n" +
+	"\x11expected_revision\x18\x01 \x01(\x03R\x10expectedRevision\x12\x1a\n" +
+	"\btemplate\x18\x02 \x01(\tR\btemplate\"\xae\x01\n" +
+	" ResetWorkflowKitTemplateResponse\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\x03R\brevision\x12A\n" +
+	"\boverride\x18\x02 \x01(\v2%.forgeagent.v1.WorkflowKitTemplateSetR\boverride\x12+\n" +
+	"\x11effective_version\x18\x03 \x01(\tR\x10effectiveVersion\"h\n" +
+	"\x16WorkflowKitPreviewFile\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\tR\acontent\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xaa\x01\n" +
+	"!PreviewWorkflowKitTemplateRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1b\n" +
+	"\tagents_md\x18\x02 \x01(\tR\bagentsMd\x12\x19\n" +
+	"\bskill_md\x18\x03 \x01(\tR\askillMd\x12.\n" +
+	"\x13onboarding_issue_md\x18\x04 \x01(\tR\x11onboardingIssueMd\"\x8e\x01\n" +
+	"\"PreviewWorkflowKitTemplateResponse\x12+\n" +
+	"\x11effective_version\x18\x01 \x01(\tR\x10effectiveVersion\x12;\n" +
+	"\x05files\x18\x02 \x03(\v2%.forgeagent.v1.WorkflowKitPreviewFileR\x05files2\xfc\x04\n" +
 	"\rConfigService\x12l\n" +
-	"\x13ListConfigRevisions\x12).forgeagent.v1.ListConfigRevisionsRequest\x1a*.forgeagent.v1.ListConfigRevisionsResponseB>Z<github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv1b\x06proto3"
+	"\x13ListConfigRevisions\x12).forgeagent.v1.ListConfigRevisionsRequest\x1a*.forgeagent.v1.ListConfigRevisionsResponse\x12x\n" +
+	"\x17GetWorkflowKitTemplates\x12-.forgeagent.v1.GetWorkflowKitTemplatesRequest\x1a..forgeagent.v1.GetWorkflowKitTemplatesResponse\x12\x81\x01\n" +
+	"\x1aUpdateWorkflowKitTemplates\x120.forgeagent.v1.UpdateWorkflowKitTemplatesRequest\x1a1.forgeagent.v1.UpdateWorkflowKitTemplatesResponse\x12\x81\x01\n" +
+	"\x1aPreviewWorkflowKitTemplate\x120.forgeagent.v1.PreviewWorkflowKitTemplateRequest\x1a1.forgeagent.v1.PreviewWorkflowKitTemplateResponse\x12{\n" +
+	"\x18ResetWorkflowKitTemplate\x12..forgeagent.v1.ResetWorkflowKitTemplateRequest\x1a/.forgeagent.v1.ResetWorkflowKitTemplateResponseB>Z<github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv1b\x06proto3"
 
 var (
 	file_forgeagent_v1_config_proto_rawDescOnce sync.Once
@@ -422,25 +1079,48 @@ func file_forgeagent_v1_config_proto_rawDescGZIP() []byte {
 	return file_forgeagent_v1_config_proto_rawDescData
 }
 
-var file_forgeagent_v1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_forgeagent_v1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_forgeagent_v1_config_proto_goTypes = []any{
-	(*ConfigRevisionProject)(nil),       // 0: forgeagent.v1.ConfigRevisionProject
-	(*ConfigRevisionWorker)(nil),        // 1: forgeagent.v1.ConfigRevisionWorker
-	(*ConfigRevision)(nil),              // 2: forgeagent.v1.ConfigRevision
-	(*ListConfigRevisionsRequest)(nil),  // 3: forgeagent.v1.ListConfigRevisionsRequest
-	(*ListConfigRevisionsResponse)(nil), // 4: forgeagent.v1.ListConfigRevisionsResponse
+	(*ConfigRevisionProject)(nil),              // 0: forgeagent.v1.ConfigRevisionProject
+	(*ConfigRevisionWorker)(nil),               // 1: forgeagent.v1.ConfigRevisionWorker
+	(*ConfigRevision)(nil),                     // 2: forgeagent.v1.ConfigRevision
+	(*ListConfigRevisionsRequest)(nil),         // 3: forgeagent.v1.ListConfigRevisionsRequest
+	(*ListConfigRevisionsResponse)(nil),        // 4: forgeagent.v1.ListConfigRevisionsResponse
+	(*WorkflowKitTemplateSet)(nil),             // 5: forgeagent.v1.WorkflowKitTemplateSet
+	(*GetWorkflowKitTemplatesRequest)(nil),     // 6: forgeagent.v1.GetWorkflowKitTemplatesRequest
+	(*GetWorkflowKitTemplatesResponse)(nil),    // 7: forgeagent.v1.GetWorkflowKitTemplatesResponse
+	(*UpdateWorkflowKitTemplatesRequest)(nil),  // 8: forgeagent.v1.UpdateWorkflowKitTemplatesRequest
+	(*UpdateWorkflowKitTemplatesResponse)(nil), // 9: forgeagent.v1.UpdateWorkflowKitTemplatesResponse
+	(*ResetWorkflowKitTemplateRequest)(nil),    // 10: forgeagent.v1.ResetWorkflowKitTemplateRequest
+	(*ResetWorkflowKitTemplateResponse)(nil),   // 11: forgeagent.v1.ResetWorkflowKitTemplateResponse
+	(*WorkflowKitPreviewFile)(nil),             // 12: forgeagent.v1.WorkflowKitPreviewFile
+	(*PreviewWorkflowKitTemplateRequest)(nil),  // 13: forgeagent.v1.PreviewWorkflowKitTemplateRequest
+	(*PreviewWorkflowKitTemplateResponse)(nil), // 14: forgeagent.v1.PreviewWorkflowKitTemplateResponse
 }
 var file_forgeagent_v1_config_proto_depIdxs = []int32{
-	0, // 0: forgeagent.v1.ConfigRevision.projects:type_name -> forgeagent.v1.ConfigRevisionProject
-	1, // 1: forgeagent.v1.ConfigRevision.workers:type_name -> forgeagent.v1.ConfigRevisionWorker
-	2, // 2: forgeagent.v1.ListConfigRevisionsResponse.revisions:type_name -> forgeagent.v1.ConfigRevision
-	3, // 3: forgeagent.v1.ConfigService.ListConfigRevisions:input_type -> forgeagent.v1.ListConfigRevisionsRequest
-	4, // 4: forgeagent.v1.ConfigService.ListConfigRevisions:output_type -> forgeagent.v1.ListConfigRevisionsResponse
-	4, // [4:5] is the sub-list for method output_type
-	3, // [3:4] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	0,  // 0: forgeagent.v1.ConfigRevision.projects:type_name -> forgeagent.v1.ConfigRevisionProject
+	1,  // 1: forgeagent.v1.ConfigRevision.workers:type_name -> forgeagent.v1.ConfigRevisionWorker
+	2,  // 2: forgeagent.v1.ListConfigRevisionsResponse.revisions:type_name -> forgeagent.v1.ConfigRevision
+	5,  // 3: forgeagent.v1.GetWorkflowKitTemplatesResponse.override:type_name -> forgeagent.v1.WorkflowKitTemplateSet
+	5,  // 4: forgeagent.v1.GetWorkflowKitTemplatesResponse.defaults:type_name -> forgeagent.v1.WorkflowKitTemplateSet
+	5,  // 5: forgeagent.v1.UpdateWorkflowKitTemplatesResponse.override:type_name -> forgeagent.v1.WorkflowKitTemplateSet
+	5,  // 6: forgeagent.v1.ResetWorkflowKitTemplateResponse.override:type_name -> forgeagent.v1.WorkflowKitTemplateSet
+	12, // 7: forgeagent.v1.PreviewWorkflowKitTemplateResponse.files:type_name -> forgeagent.v1.WorkflowKitPreviewFile
+	3,  // 8: forgeagent.v1.ConfigService.ListConfigRevisions:input_type -> forgeagent.v1.ListConfigRevisionsRequest
+	6,  // 9: forgeagent.v1.ConfigService.GetWorkflowKitTemplates:input_type -> forgeagent.v1.GetWorkflowKitTemplatesRequest
+	8,  // 10: forgeagent.v1.ConfigService.UpdateWorkflowKitTemplates:input_type -> forgeagent.v1.UpdateWorkflowKitTemplatesRequest
+	13, // 11: forgeagent.v1.ConfigService.PreviewWorkflowKitTemplate:input_type -> forgeagent.v1.PreviewWorkflowKitTemplateRequest
+	10, // 12: forgeagent.v1.ConfigService.ResetWorkflowKitTemplate:input_type -> forgeagent.v1.ResetWorkflowKitTemplateRequest
+	4,  // 13: forgeagent.v1.ConfigService.ListConfigRevisions:output_type -> forgeagent.v1.ListConfigRevisionsResponse
+	7,  // 14: forgeagent.v1.ConfigService.GetWorkflowKitTemplates:output_type -> forgeagent.v1.GetWorkflowKitTemplatesResponse
+	9,  // 15: forgeagent.v1.ConfigService.UpdateWorkflowKitTemplates:output_type -> forgeagent.v1.UpdateWorkflowKitTemplatesResponse
+	14, // 16: forgeagent.v1.ConfigService.PreviewWorkflowKitTemplate:output_type -> forgeagent.v1.PreviewWorkflowKitTemplateResponse
+	11, // 17: forgeagent.v1.ConfigService.ResetWorkflowKitTemplate:output_type -> forgeagent.v1.ResetWorkflowKitTemplateResponse
+	13, // [13:18] is the sub-list for method output_type
+	8,  // [8:13] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_forgeagent_v1_config_proto_init() }
@@ -454,7 +1134,7 @@ func file_forgeagent_v1_config_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_forgeagent_v1_config_proto_rawDesc), len(file_forgeagent_v1_config_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -27,6 +27,18 @@ const (
 	// ConfigServiceListConfigRevisionsProcedure is the procedure name of the ConfigService's
 	// ListConfigRevisions RPC.
 	ConfigServiceListConfigRevisionsProcedure = "/forgeagent.v1.ConfigService/ListConfigRevisions"
+	// ConfigServiceGetWorkflowKitTemplatesProcedure is the procedure name of the ConfigService's
+	// GetWorkflowKitTemplates RPC.
+	ConfigServiceGetWorkflowKitTemplatesProcedure = "/forgeagent.v1.ConfigService/GetWorkflowKitTemplates"
+	// ConfigServiceUpdateWorkflowKitTemplatesProcedure is the procedure name of the ConfigService's
+	// UpdateWorkflowKitTemplates RPC.
+	ConfigServiceUpdateWorkflowKitTemplatesProcedure = "/forgeagent.v1.ConfigService/UpdateWorkflowKitTemplates"
+	// ConfigServicePreviewWorkflowKitTemplateProcedure is the procedure name of the ConfigService's
+	// PreviewWorkflowKitTemplate RPC.
+	ConfigServicePreviewWorkflowKitTemplateProcedure = "/forgeagent.v1.ConfigService/PreviewWorkflowKitTemplate"
+	// ConfigServiceResetWorkflowKitTemplateProcedure is the procedure name of the ConfigService's
+	// ResetWorkflowKitTemplate RPC.
+	ConfigServiceResetWorkflowKitTemplateProcedure = "/forgeagent.v1.ConfigService/ResetWorkflowKitTemplate"
 )
 
 var (
@@ -37,11 +49,43 @@ var (
 			Procedure:  ConfigServiceListConfigRevisionsProcedure,
 		}
 	})
+	configServiceGetWorkflowKitTemplatesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_config_proto.Services().ByName("ConfigService").Methods().ByName("GetWorkflowKitTemplates"),
+			Procedure:  ConfigServiceGetWorkflowKitTemplatesProcedure,
+		}
+	})
+	configServiceUpdateWorkflowKitTemplatesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_config_proto.Services().ByName("ConfigService").Methods().ByName("UpdateWorkflowKitTemplates"),
+			Procedure:  ConfigServiceUpdateWorkflowKitTemplatesProcedure,
+		}
+	})
+	configServicePreviewWorkflowKitTemplateSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_config_proto.Services().ByName("ConfigService").Methods().ByName("PreviewWorkflowKitTemplate"),
+			Procedure:  ConfigServicePreviewWorkflowKitTemplateProcedure,
+		}
+	})
+	configServiceResetWorkflowKitTemplateSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_config_proto.Services().ByName("ConfigService").Methods().ByName("ResetWorkflowKitTemplate"),
+			Procedure:  ConfigServiceResetWorkflowKitTemplateProcedure,
+		}
+	})
 )
 
 // ConfigServiceClient is a client for the forgeagent.v1.ConfigService service.
 type ConfigServiceClient interface {
 	ListConfigRevisions(context.Context, *v1.ListConfigRevisionsRequest) (*v1.ListConfigRevisionsResponse, error)
+	GetWorkflowKitTemplates(context.Context, *v1.GetWorkflowKitTemplatesRequest) (*v1.GetWorkflowKitTemplatesResponse, error)
+	UpdateWorkflowKitTemplates(context.Context, *v1.UpdateWorkflowKitTemplatesRequest) (*v1.UpdateWorkflowKitTemplatesResponse, error)
+	PreviewWorkflowKitTemplate(context.Context, *v1.PreviewWorkflowKitTemplateRequest) (*v1.PreviewWorkflowKitTemplateResponse, error)
+	ResetWorkflowKitTemplate(context.Context, *v1.ResetWorkflowKitTemplateRequest) (*v1.ResetWorkflowKitTemplateResponse, error)
 }
 
 // NewConfigServiceClient constructs a client for the forgeagent.v1.ConfigService service. Multiple
@@ -53,6 +97,10 @@ func NewConfigServiceClient(client *connect.Client) ConfigServiceClient {
 // ConfigServiceHandler is an implementation of the forgeagent.v1.ConfigService service.
 type ConfigServiceHandler interface {
 	ListConfigRevisions(context.Context, *v1.ListConfigRevisionsRequest) (*v1.ListConfigRevisionsResponse, error)
+	GetWorkflowKitTemplates(context.Context, *v1.GetWorkflowKitTemplatesRequest) (*v1.GetWorkflowKitTemplatesResponse, error)
+	UpdateWorkflowKitTemplates(context.Context, *v1.UpdateWorkflowKitTemplatesRequest) (*v1.UpdateWorkflowKitTemplatesResponse, error)
+	PreviewWorkflowKitTemplate(context.Context, *v1.PreviewWorkflowKitTemplateRequest) (*v1.PreviewWorkflowKitTemplateResponse, error)
+	ResetWorkflowKitTemplate(context.Context, *v1.ResetWorkflowKitTemplateRequest) (*v1.ResetWorkflowKitTemplateResponse, error)
 }
 
 // RegisterConfigServiceHandler registers svc as the forgeagent.v1.ConfigService implementation on
@@ -61,6 +109,10 @@ func RegisterConfigServiceHandler(server *connect.Server, svc ConfigServiceHandl
 	adapter := configServiceHandler{svc: svc}
 	server.Register(
 		connect.Method{Spec: configServiceListConfigRevisionsSpec(), Handler: adapter.listConfigRevisions},
+		connect.Method{Spec: configServiceGetWorkflowKitTemplatesSpec(), Handler: adapter.getWorkflowKitTemplates},
+		connect.Method{Spec: configServiceUpdateWorkflowKitTemplatesSpec(), Handler: adapter.updateWorkflowKitTemplates},
+		connect.Method{Spec: configServicePreviewWorkflowKitTemplateSpec(), Handler: adapter.previewWorkflowKitTemplate},
+		connect.Method{Spec: configServiceResetWorkflowKitTemplateSpec(), Handler: adapter.resetWorkflowKitTemplate},
 	)
 }
 
@@ -69,6 +121,22 @@ type UnimplementedConfigServiceHandler struct{}
 
 func (UnimplementedConfigServiceHandler) ListConfigRevisions(context.Context, *v1.ListConfigRevisionsRequest) (*v1.ListConfigRevisionsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.ConfigService.ListConfigRevisions is not implemented")
+}
+
+func (UnimplementedConfigServiceHandler) GetWorkflowKitTemplates(context.Context, *v1.GetWorkflowKitTemplatesRequest) (*v1.GetWorkflowKitTemplatesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.ConfigService.GetWorkflowKitTemplates is not implemented")
+}
+
+func (UnimplementedConfigServiceHandler) UpdateWorkflowKitTemplates(context.Context, *v1.UpdateWorkflowKitTemplatesRequest) (*v1.UpdateWorkflowKitTemplatesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.ConfigService.UpdateWorkflowKitTemplates is not implemented")
+}
+
+func (UnimplementedConfigServiceHandler) PreviewWorkflowKitTemplate(context.Context, *v1.PreviewWorkflowKitTemplateRequest) (*v1.PreviewWorkflowKitTemplateResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.ConfigService.PreviewWorkflowKitTemplate is not implemented")
+}
+
+func (UnimplementedConfigServiceHandler) ResetWorkflowKitTemplate(context.Context, *v1.ResetWorkflowKitTemplateRequest) (*v1.ResetWorkflowKitTemplateResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.ConfigService.ResetWorkflowKitTemplate is not implemented")
 }
 
 type configServiceClient struct {
@@ -83,6 +151,38 @@ func (c *configServiceClient) ListConfigRevisions(ctx context.Context, req *v1.L
 	return &res, nil
 }
 
+func (c *configServiceClient) GetWorkflowKitTemplates(ctx context.Context, req *v1.GetWorkflowKitTemplatesRequest) (*v1.GetWorkflowKitTemplatesResponse, error) {
+	var res v1.GetWorkflowKitTemplatesResponse
+	if err := c.client.CallUnary(ctx, configServiceGetWorkflowKitTemplatesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *configServiceClient) UpdateWorkflowKitTemplates(ctx context.Context, req *v1.UpdateWorkflowKitTemplatesRequest) (*v1.UpdateWorkflowKitTemplatesResponse, error) {
+	var res v1.UpdateWorkflowKitTemplatesResponse
+	if err := c.client.CallUnary(ctx, configServiceUpdateWorkflowKitTemplatesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *configServiceClient) PreviewWorkflowKitTemplate(ctx context.Context, req *v1.PreviewWorkflowKitTemplateRequest) (*v1.PreviewWorkflowKitTemplateResponse, error) {
+	var res v1.PreviewWorkflowKitTemplateResponse
+	if err := c.client.CallUnary(ctx, configServicePreviewWorkflowKitTemplateSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *configServiceClient) ResetWorkflowKitTemplate(ctx context.Context, req *v1.ResetWorkflowKitTemplateRequest) (*v1.ResetWorkflowKitTemplateResponse, error) {
+	var res v1.ResetWorkflowKitTemplateResponse
+	if err := c.client.CallUnary(ctx, configServiceResetWorkflowKitTemplateSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 type configServiceHandler struct{ svc ConfigServiceHandler }
 
 func (h configServiceHandler) listConfigRevisions(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
@@ -91,6 +191,54 @@ func (h configServiceHandler) listConfigRevisions(ctx context.Context, _ connect
 		return err
 	}
 	res, err := h.svc.ListConfigRevisions(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h configServiceHandler) getWorkflowKitTemplates(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetWorkflowKitTemplatesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetWorkflowKitTemplates(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h configServiceHandler) updateWorkflowKitTemplates(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateWorkflowKitTemplatesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateWorkflowKitTemplates(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h configServiceHandler) previewWorkflowKitTemplate(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PreviewWorkflowKitTemplateRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PreviewWorkflowKitTemplate(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h configServiceHandler) resetWorkflowKitTemplate(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ResetWorkflowKitTemplateRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ResetWorkflowKitTemplate(ctx, &req)
 	if err != nil {
 		return err
 	}

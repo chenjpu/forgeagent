@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file forgeagent/v1/config.proto.
  */
 export const file_forgeagent_v1_config: GenFile = /*@__PURE__*/
-  fileDesc("Chpmb3JnZWFnZW50L3YxL2NvbmZpZy5wcm90bxINZm9yZ2VhZ2VudC52MSLJAQoVQ29uZmlnUmV2aXNpb25Qcm9qZWN0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDAoEcmVwbxgDIAEoCRIUCgxib3RfdXNlcm5hbWUYBCABKAkSDQoFYWdlbnQYBSABKAkSDQoFbW9kZWwYBiABKAkSDgoGcGF1c2VkGAcgASgIEhEKCXRva2VuX3NldBgIIAEoCBIVCg1ib3RfdG9rZW5fc2V0GAkgASgIEhoKEndlYmhvb2tfc2VjcmV0X3NldBgKIAEoCCJYChRDb25maWdSZXZpc2lvbldvcmtlchIRCgl3b3JrZXJfaWQYASABKAkSDQoFbW9kZWwYAiABKAkSDAoEcm9sZRgDIAEoCRIQCghwcm9qZWN0cxgEIAMoCSKkAQoOQ29uZmlnUmV2aXNpb24SEAoIcmV2aXNpb24YASABKAMSEgoKdXBkYXRlZF9hdBgCIAEoCRI2Cghwcm9qZWN0cxgDIAMoCzIkLmZvcmdlYWdlbnQudjEuQ29uZmlnUmV2aXNpb25Qcm9qZWN0EjQKB3dvcmtlcnMYBCADKAsyIy5mb3JnZWFnZW50LnYxLkNvbmZpZ1JldmlzaW9uV29ya2VyIisKGkxpc3RDb25maWdSZXZpc2lvbnNSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFImIKG0xpc3RDb25maWdSZXZpc2lvbnNSZXNwb25zZRIRCglhdmFpbGFibGUYASABKAgSMAoJcmV2aXNpb25zGAIgAygLMh0uZm9yZ2VhZ2VudC52MS5Db25maWdSZXZpc2lvbjJ9Cg1Db25maWdTZXJ2aWNlEmwKE0xpc3RDb25maWdSZXZpc2lvbnMSKS5mb3JnZWFnZW50LnYxLkxpc3RDb25maWdSZXZpc2lvbnNSZXF1ZXN0GiouZm9yZ2VhZ2VudC52MS5MaXN0Q29uZmlnUmV2aXNpb25zUmVzcG9uc2VCPlo8Z2l0aHViLmNvbS9jaGVuanB1L2ZvcmdlYWdlbnQvZ2VuL2ZvcmdlYWdlbnQvdjE7Zm9yZ2VhZ2VudHYxYgZwcm90bzM");
+  fileDesc("Chpmb3JnZWFnZW50L3YxL2NvbmZpZy5wcm90bxINZm9yZ2VhZ2VudC52MSLJAQoVQ29uZmlnUmV2aXNpb25Qcm9qZWN0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDAoEcmVwbxgDIAEoCRIUCgxib3RfdXNlcm5hbWUYBCABKAkSDQoFYWdlbnQYBSABKAkSDQoFbW9kZWwYBiABKAkSDgoGcGF1c2VkGAcgASgIEhEKCXRva2VuX3NldBgIIAEoCBIVCg1ib3RfdG9rZW5fc2V0GAkgASgIEhoKEndlYmhvb2tfc2VjcmV0X3NldBgKIAEoCCJYChRDb25maWdSZXZpc2lvbldvcmtlchIRCgl3b3JrZXJfaWQYASABKAkSDQoFbW9kZWwYAiABKAkSDAoEcm9sZRgDIAEoCRIQCghwcm9qZWN0cxgEIAMoCSKkAQoOQ29uZmlnUmV2aXNpb24SEAoIcmV2aXNpb24YASABKAMSEgoKdXBkYXRlZF9hdBgCIAEoCRI2Cghwcm9qZWN0cxgDIAMoCzIkLmZvcmdlYWdlbnQudjEuQ29uZmlnUmV2aXNpb25Qcm9qZWN0EjQKB3dvcmtlcnMYBCADKAsyIy5mb3JnZWFnZW50LnYxLkNvbmZpZ1JldmlzaW9uV29ya2VyIisKGkxpc3RDb25maWdSZXZpc2lvbnNSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFImIKG0xpc3RDb25maWdSZXZpc2lvbnNSZXNwb25zZRIRCglhdmFpbGFibGUYASABKAgSMAoJcmV2aXNpb25zGAIgAygLMh0uZm9yZ2VhZ2VudC52MS5Db25maWdSZXZpc2lvbiJaChZXb3JrZmxvd0tpdFRlbXBsYXRlU2V0EhEKCWFnZW50c19tZBgBIAEoCRIQCghza2lsbF9tZBgCIAEoCRIbChNvbmJvYXJkaW5nX2lzc3VlX21kGAMgASgJIiAKHkdldFdvcmtmbG93S2l0VGVtcGxhdGVzUmVxdWVzdCKUAgofR2V0V29ya2Zsb3dLaXRUZW1wbGF0ZXNSZXNwb25zZRIQCghyZXZpc2lvbhgBIAEoAxI3CghvdmVycmlkZRgCIAEoCzIlLmZvcmdlYWdlbnQudjEuV29ya2Zsb3dLaXRUZW1wbGF0ZVNldBI3CghkZWZhdWx0cxgDIAEoCzIlLmZvcmdlYWdlbnQudjEuV29ya2Zsb3dLaXRUZW1wbGF0ZVNldBIZChFlZmZlY3RpdmVfdmVyc2lvbhgEIAEoCRIZChFhZ2VudHNfb3ZlcnJpZGRlbhgFIAEoCBIYChBza2lsbF9vdmVycmlkZGVuGAYgASgIEh0KFW9uYm9hcmRpbmdfb3ZlcnJpZGRlbhgHIAEoCCKAAQohVXBkYXRlV29ya2Zsb3dLaXRUZW1wbGF0ZXNSZXF1ZXN0EhkKEWV4cGVjdGVkX3JldmlzaW9uGAEgASgDEhEKCWFnZW50c19tZBgCIAEoCRIQCghza2lsbF9tZBgDIAEoCRIbChNvbmJvYXJkaW5nX2lzc3VlX21kGAQgASgJIooBCiJVcGRhdGVXb3JrZmxvd0tpdFRlbXBsYXRlc1Jlc3BvbnNlEhAKCHJldmlzaW9uGAEgASgDEjcKCG92ZXJyaWRlGAIgASgLMiUuZm9yZ2VhZ2VudC52MS5Xb3JrZmxvd0tpdFRlbXBsYXRlU2V0EhkKEWVmZmVjdGl2ZV92ZXJzaW9uGAMgASgJIk4KH1Jlc2V0V29ya2Zsb3dLaXRUZW1wbGF0ZVJlcXVlc3QSGQoRZXhwZWN0ZWRfcmV2aXNpb24YASABKAMSEAoIdGVtcGxhdGUYAiABKAkiiAEKIFJlc2V0V29ya2Zsb3dLaXRUZW1wbGF0ZVJlc3BvbnNlEhAKCHJldmlzaW9uGAEgASgDEjcKCG92ZXJyaWRlGAIgASgLMiUuZm9yZ2VhZ2VudC52MS5Xb3JrZmxvd0tpdFRlbXBsYXRlU2V0EhkKEWVmZmVjdGl2ZV92ZXJzaW9uGAMgASgJIkwKFldvcmtmbG93S2l0UHJldmlld0ZpbGUSDAoEcGF0aBgBIAEoCRIPCgdjb250ZW50GAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJInkKIVByZXZpZXdXb3JrZmxvd0tpdFRlbXBsYXRlUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEhEKCWFnZW50c19tZBgCIAEoCRIQCghza2lsbF9tZBgDIAEoCRIbChNvbmJvYXJkaW5nX2lzc3VlX21kGAQgASgJInUKIlByZXZpZXdXb3JrZmxvd0tpdFRlbXBsYXRlUmVzcG9uc2USGQoRZWZmZWN0aXZlX3ZlcnNpb24YASABKAkSNAoFZmlsZXMYAiADKAsyJS5mb3JnZWFnZW50LnYxLldvcmtmbG93S2l0UHJldmlld0ZpbGUy/AQKDUNvbmZpZ1NlcnZpY2USbAoTTGlzdENvbmZpZ1JldmlzaW9ucxIpLmZvcmdlYWdlbnQudjEuTGlzdENvbmZpZ1JldmlzaW9uc1JlcXVlc3QaKi5mb3JnZWFnZW50LnYxLkxpc3RDb25maWdSZXZpc2lvbnNSZXNwb25zZRJ4ChdHZXRXb3JrZmxvd0tpdFRlbXBsYXRlcxItLmZvcmdlYWdlbnQudjEuR2V0V29ya2Zsb3dLaXRUZW1wbGF0ZXNSZXF1ZXN0Gi4uZm9yZ2VhZ2VudC52MS5HZXRXb3JrZmxvd0tpdFRlbXBsYXRlc1Jlc3BvbnNlEoEBChpVcGRhdGVXb3JrZmxvd0tpdFRlbXBsYXRlcxIwLmZvcmdlYWdlbnQudjEuVXBkYXRlV29ya2Zsb3dLaXRUZW1wbGF0ZXNSZXF1ZXN0GjEuZm9yZ2VhZ2VudC52MS5VcGRhdGVXb3JrZmxvd0tpdFRlbXBsYXRlc1Jlc3BvbnNlEoEBChpQcmV2aWV3V29ya2Zsb3dLaXRUZW1wbGF0ZRIwLmZvcmdlYWdlbnQudjEuUHJldmlld1dvcmtmbG93S2l0VGVtcGxhdGVSZXF1ZXN0GjEuZm9yZ2VhZ2VudC52MS5QcmV2aWV3V29ya2Zsb3dLaXRUZW1wbGF0ZVJlc3BvbnNlEnsKGFJlc2V0V29ya2Zsb3dLaXRUZW1wbGF0ZRIuLmZvcmdlYWdlbnQudjEuUmVzZXRXb3JrZmxvd0tpdFRlbXBsYXRlUmVxdWVzdBovLmZvcmdlYWdlbnQudjEuUmVzZXRXb3JrZmxvd0tpdFRlbXBsYXRlUmVzcG9uc2VCPlo8Z2l0aHViLmNvbS9jaGVuanB1L2ZvcmdlYWdlbnQvZ2VuL2ZvcmdlYWdlbnQvdjE7Zm9yZ2VhZ2VudHYxYgZwcm90bzM");
 
 /**
  * ConfigRevisionProject is the sanitized project summary inside one snapshot.
@@ -187,6 +187,288 @@ export const ListConfigRevisionsResponseSchema: GenMessage<ListConfigRevisionsRe
   messageDesc(file_forgeagent_v1_config, 4);
 
 /**
+ * WorkflowKitTemplateSet holds the three configurable workflow-kit templates.
+ *
+ * @generated from message forgeagent.v1.WorkflowKitTemplateSet
+ */
+export type WorkflowKitTemplateSet = Message<"forgeagent.v1.WorkflowKitTemplateSet"> & {
+  /**
+   * @generated from field: string agents_md = 1;
+   */
+  agentsMd: string;
+
+  /**
+   * @generated from field: string skill_md = 2;
+   */
+  skillMd: string;
+
+  /**
+   * @generated from field: string onboarding_issue_md = 3;
+   */
+  onboardingIssueMd: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.WorkflowKitTemplateSet.
+ * Use `create(WorkflowKitTemplateSetSchema)` to create a new message.
+ */
+export const WorkflowKitTemplateSetSchema: GenMessage<WorkflowKitTemplateSet> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_config, 5);
+
+/**
+ * @generated from message forgeagent.v1.GetWorkflowKitTemplatesRequest
+ */
+export type GetWorkflowKitTemplatesRequest = Message<"forgeagent.v1.GetWorkflowKitTemplatesRequest"> & {
+};
+
+/**
+ * Describes the message forgeagent.v1.GetWorkflowKitTemplatesRequest.
+ * Use `create(GetWorkflowKitTemplatesRequestSchema)` to create a new message.
+ */
+export const GetWorkflowKitTemplatesRequestSchema: GenMessage<GetWorkflowKitTemplatesRequest> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_config, 6);
+
+/**
+ * @generated from message forgeagent.v1.GetWorkflowKitTemplatesResponse
+ */
+export type GetWorkflowKitTemplatesResponse = Message<"forgeagent.v1.GetWorkflowKitTemplatesResponse"> & {
+  /**
+   * @generated from field: int64 revision = 1;
+   */
+  revision: bigint;
+
+  /**
+   * override contains only platform-level overrides; empty fields use defaults.
+   *
+   * @generated from field: forgeagent.v1.WorkflowKitTemplateSet override = 2;
+   */
+  override?: WorkflowKitTemplateSet | undefined;
+
+  /**
+   * @generated from field: forgeagent.v1.WorkflowKitTemplateSet defaults = 3;
+   */
+  defaults?: WorkflowKitTemplateSet | undefined;
+
+  /**
+   * @generated from field: string effective_version = 4;
+   */
+  effectiveVersion: string;
+
+  /**
+   * @generated from field: bool agents_overridden = 5;
+   */
+  agentsOverridden: boolean;
+
+  /**
+   * @generated from field: bool skill_overridden = 6;
+   */
+  skillOverridden: boolean;
+
+  /**
+   * @generated from field: bool onboarding_overridden = 7;
+   */
+  onboardingOverridden: boolean;
+};
+
+/**
+ * Describes the message forgeagent.v1.GetWorkflowKitTemplatesResponse.
+ * Use `create(GetWorkflowKitTemplatesResponseSchema)` to create a new message.
+ */
+export const GetWorkflowKitTemplatesResponseSchema: GenMessage<GetWorkflowKitTemplatesResponse> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_config, 7);
+
+/**
+ * @generated from message forgeagent.v1.UpdateWorkflowKitTemplatesRequest
+ */
+export type UpdateWorkflowKitTemplatesRequest = Message<"forgeagent.v1.UpdateWorkflowKitTemplatesRequest"> & {
+  /**
+   * @generated from field: int64 expected_revision = 1;
+   */
+  expectedRevision: bigint;
+
+  /**
+   * @generated from field: string agents_md = 2;
+   */
+  agentsMd: string;
+
+  /**
+   * @generated from field: string skill_md = 3;
+   */
+  skillMd: string;
+
+  /**
+   * @generated from field: string onboarding_issue_md = 4;
+   */
+  onboardingIssueMd: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.UpdateWorkflowKitTemplatesRequest.
+ * Use `create(UpdateWorkflowKitTemplatesRequestSchema)` to create a new message.
+ */
+export const UpdateWorkflowKitTemplatesRequestSchema: GenMessage<UpdateWorkflowKitTemplatesRequest> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_config, 8);
+
+/**
+ * @generated from message forgeagent.v1.UpdateWorkflowKitTemplatesResponse
+ */
+export type UpdateWorkflowKitTemplatesResponse = Message<"forgeagent.v1.UpdateWorkflowKitTemplatesResponse"> & {
+  /**
+   * @generated from field: int64 revision = 1;
+   */
+  revision: bigint;
+
+  /**
+   * @generated from field: forgeagent.v1.WorkflowKitTemplateSet override = 2;
+   */
+  override?: WorkflowKitTemplateSet | undefined;
+
+  /**
+   * @generated from field: string effective_version = 3;
+   */
+  effectiveVersion: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.UpdateWorkflowKitTemplatesResponse.
+ * Use `create(UpdateWorkflowKitTemplatesResponseSchema)` to create a new message.
+ */
+export const UpdateWorkflowKitTemplatesResponseSchema: GenMessage<UpdateWorkflowKitTemplatesResponse> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_config, 9);
+
+/**
+ * @generated from message forgeagent.v1.ResetWorkflowKitTemplateRequest
+ */
+export type ResetWorkflowKitTemplateRequest = Message<"forgeagent.v1.ResetWorkflowKitTemplateRequest"> & {
+  /**
+   * @generated from field: int64 expected_revision = 1;
+   */
+  expectedRevision: bigint;
+
+  /**
+   * template is agents_md, skill_md, onboarding_issue_md, or empty for all.
+   *
+   * @generated from field: string template = 2;
+   */
+  template: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.ResetWorkflowKitTemplateRequest.
+ * Use `create(ResetWorkflowKitTemplateRequestSchema)` to create a new message.
+ */
+export const ResetWorkflowKitTemplateRequestSchema: GenMessage<ResetWorkflowKitTemplateRequest> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_config, 10);
+
+/**
+ * @generated from message forgeagent.v1.ResetWorkflowKitTemplateResponse
+ */
+export type ResetWorkflowKitTemplateResponse = Message<"forgeagent.v1.ResetWorkflowKitTemplateResponse"> & {
+  /**
+   * @generated from field: int64 revision = 1;
+   */
+  revision: bigint;
+
+  /**
+   * @generated from field: forgeagent.v1.WorkflowKitTemplateSet override = 2;
+   */
+  override?: WorkflowKitTemplateSet | undefined;
+
+  /**
+   * @generated from field: string effective_version = 3;
+   */
+  effectiveVersion: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.ResetWorkflowKitTemplateResponse.
+ * Use `create(ResetWorkflowKitTemplateResponseSchema)` to create a new message.
+ */
+export const ResetWorkflowKitTemplateResponseSchema: GenMessage<ResetWorkflowKitTemplateResponse> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_config, 11);
+
+/**
+ * @generated from message forgeagent.v1.WorkflowKitPreviewFile
+ */
+export type WorkflowKitPreviewFile = Message<"forgeagent.v1.WorkflowKitPreviewFile"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string content = 2;
+   */
+  content: string;
+
+  /**
+   * @generated from field: string description = 3;
+   */
+  description: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.WorkflowKitPreviewFile.
+ * Use `create(WorkflowKitPreviewFileSchema)` to create a new message.
+ */
+export const WorkflowKitPreviewFileSchema: GenMessage<WorkflowKitPreviewFile> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_config, 12);
+
+/**
+ * @generated from message forgeagent.v1.PreviewWorkflowKitTemplateRequest
+ */
+export type PreviewWorkflowKitTemplateRequest = Message<"forgeagent.v1.PreviewWorkflowKitTemplateRequest"> & {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * @generated from field: string agents_md = 2;
+   */
+  agentsMd: string;
+
+  /**
+   * @generated from field: string skill_md = 3;
+   */
+  skillMd: string;
+
+  /**
+   * @generated from field: string onboarding_issue_md = 4;
+   */
+  onboardingIssueMd: string;
+};
+
+/**
+ * Describes the message forgeagent.v1.PreviewWorkflowKitTemplateRequest.
+ * Use `create(PreviewWorkflowKitTemplateRequestSchema)` to create a new message.
+ */
+export const PreviewWorkflowKitTemplateRequestSchema: GenMessage<PreviewWorkflowKitTemplateRequest> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_config, 13);
+
+/**
+ * @generated from message forgeagent.v1.PreviewWorkflowKitTemplateResponse
+ */
+export type PreviewWorkflowKitTemplateResponse = Message<"forgeagent.v1.PreviewWorkflowKitTemplateResponse"> & {
+  /**
+   * @generated from field: string effective_version = 1;
+   */
+  effectiveVersion: string;
+
+  /**
+   * @generated from field: repeated forgeagent.v1.WorkflowKitPreviewFile files = 2;
+   */
+  files: WorkflowKitPreviewFile[];
+};
+
+/**
+ * Describes the message forgeagent.v1.PreviewWorkflowKitTemplateResponse.
+ * Use `create(PreviewWorkflowKitTemplateResponseSchema)` to create a new message.
+ */
+export const PreviewWorkflowKitTemplateResponseSchema: GenMessage<PreviewWorkflowKitTemplateResponse> = /*@__PURE__*/
+  messageDesc(file_forgeagent_v1_config, 14);
+
+/**
  * ConfigService exposes immutable platform configuration snapshot metadata.
  * Snapshots contain project credentials, so responses never include secret
  * values; per-project *_set flags report whether a credential was configured
@@ -203,6 +485,38 @@ export const ConfigService: GenService<{
     methodKind: "unary";
     input: typeof ListConfigRevisionsRequestSchema;
     output: typeof ListConfigRevisionsResponseSchema;
+  },
+  /**
+   * @generated from rpc forgeagent.v1.ConfigService.GetWorkflowKitTemplates
+   */
+  getWorkflowKitTemplates: {
+    methodKind: "unary";
+    input: typeof GetWorkflowKitTemplatesRequestSchema;
+    output: typeof GetWorkflowKitTemplatesResponseSchema;
+  },
+  /**
+   * @generated from rpc forgeagent.v1.ConfigService.UpdateWorkflowKitTemplates
+   */
+  updateWorkflowKitTemplates: {
+    methodKind: "unary";
+    input: typeof UpdateWorkflowKitTemplatesRequestSchema;
+    output: typeof UpdateWorkflowKitTemplatesResponseSchema;
+  },
+  /**
+   * @generated from rpc forgeagent.v1.ConfigService.PreviewWorkflowKitTemplate
+   */
+  previewWorkflowKitTemplate: {
+    methodKind: "unary";
+    input: typeof PreviewWorkflowKitTemplateRequestSchema;
+    output: typeof PreviewWorkflowKitTemplateResponseSchema;
+  },
+  /**
+   * @generated from rpc forgeagent.v1.ConfigService.ResetWorkflowKitTemplate
+   */
+  resetWorkflowKitTemplate: {
+    methodKind: "unary";
+    input: typeof ResetWorkflowKitTemplateRequestSchema;
+    output: typeof ResetWorkflowKitTemplateResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_forgeagent_v1_config, 0);

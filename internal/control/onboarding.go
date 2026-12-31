@@ -187,11 +187,17 @@ func (h *connectService) CreateMissingProjectLabels(ctx context.Context, req *v1
 	return resp, nil
 }
 
-
 const onboardingMarkerPrefix = "<!-- forgeagent:onboarding"
 
-func onboardingIssueMarker(projectID string) string {
-	return fmt.Sprintf("<!-- forgeagent:onboarding project=%s template=%s -->", projectID, workflowKitTemplateVersion)
+func onboardingIssueMarker(projectID, templateVersion string) string {
+	return fmt.Sprintf("<!-- forgeagent:onboarding project=%s template=%s -->", projectID, templateVersion)
+}
+
+// onboardingIssueMarkerPrefix matches onboarding issues across template
+// versions so upgrading the workflow kit reuses the existing issue instead of
+// creating a duplicate.
+func onboardingIssueMarkerPrefix(projectID string) string {
+	return fmt.Sprintf("%s project=%s ", onboardingMarkerPrefix, projectID)
 }
 
 func detectOnboardingMode(existing []string) string {
@@ -214,7 +220,7 @@ func detectOnboardingMode(existing []string) string {
 	return "partial"
 }
 
-func buildOnboardingIssueBody(p settings.Project, kit workflowKit, mode string, existing []string, existingMarkers map[string]bool) string {
+func buildOnboardingIssueBody(p settings.Project, kit workflowKit, mode string, existing []string, existingMarkers map[string]bool) (string, error) {
 	display := strings.TrimSpace(p.Name)
 	if display == "" {
 		display = p.ID
@@ -231,32 +237,33 @@ func buildOnboardingIssueBody(p settings.Project, kit workflowKit, mode string, 
 		}
 		existingText = strings.Join(parts, "\n")
 	}
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "%s\n\n", onboardingIssueMarker(p.ID))
-	fmt.Fprintf(&sb, "# ForgeAgent 项目接入任务：%s（%s）\n\n", display, p.ID)
-	sb.WriteString("本工单由 ForgeAgent「项目接入」创建，用于根据当前项目配置与模板完成仓库接入。请先检查仓库现有文件，再按仓库实际情况合并/新增模板内容，最后提交 PR 供人工评审。\n\n")
-	sb.WriteString("## 项目状态\n\n")
-	fmt.Fprintf(&sb, "- 项目：`%s`（%s）\n", p.ID, display)
-	fmt.Fprintf(&sb, "- 仓库：`%s`\n", p.Repo)
-	fmt.Fprintf(&sb, "- 模板版本：`%s`\n", kit.TemplateVersion)
-	fmt.Fprintf(&sb, "- 接入模式：`%s`（fresh=全新，partial=半途，existing=已有接入文件）\n", mode)
-	fmt.Fprintf(&sb, "- 已有文件：\n%s\n\n", existingText)
-	sb.WriteString("## 接入要求\n\n")
-	sb.WriteString("1. 先读取当前仓库现有 `AGENTS.md`、`CLAUDE.md`、`.opencode/skills/`、`README.md`、docs/decisions 等文件，确认项目已有规范和约定。\n")
-	sb.WriteString("2. `AGENTS.md`：保留项目原有规则；如果已有 ForgeAgent template marker，只更新 marker 区块，不要重复追加或删除自定义内容；如果没有 marker，将 ForgeAgent 接入规范合并/追加到合适位置。\n")
-	sb.WriteString("3. `.opencode/skills/forgeagent-workflow/SKILL.md`：如果已存在 ForgeAgent 生成版本（有 marker），更新对应内容；如果是项目自定义 skill，保留自定义部分，只合并缺失的 ForgeAgent workflow 规则。\n")
-	sb.WriteString("4. 全新项目可直接新增标准模板文件；半途接入只补齐缺失部分。\n")
-	sb.WriteString("5. 不要修改模板范围之外的业务代码；不要修改 Gitea 标签（标签已由 ForgeAgent 接入面板创建）；不要提交凭据。\n")
-	sb.WriteString("6. 本工单的交付物是一个可评审 PR：PR 说明接入模式、已有文件处理方式、改动摘要和验证结果；由人工按仓库规范评审合并。\n\n")
-	sb.WriteString("## 模板文件参考\n\n")
+	var filesRef strings.Builder
 	for _, f := range kit.Files {
-		fmt.Fprintf(&sb, "### %s\n\n", f.Path)
+		fmt.Fprintf(&filesRef, "### %s\n\n", f.Path)
 		if strings.TrimSpace(f.Description) != "" {
-			fmt.Fprintf(&sb, "%s\n\n", f.Description)
+			fmt.Fprintf(&filesRef, "%s\n\n", f.Description)
 		}
-		fmt.Fprintf(&sb, "~~~text\n%s\n~~~\n\n", strings.TrimRight(f.Content, "\n"))
+		fmt.Fprintf(&filesRef, "~~~text\n%s\n~~~\n\n", strings.TrimRight(f.Content, "\n"))
 	}
-	return sb.String()
+	source := kit.onboardingTemplate
+	if strings.TrimSpace(source) == "" {
+		source = defaultWorkflowKitOnboardingTemplate
+	}
+	data := map[string]any{
+		"project_id":       p.ID,
+		"project_display":  display,
+		"repo":             strings.TrimSpace(p.Repo),
+		"template_version": kit.TemplateVersion,
+		"mode":             mode,
+		"existing_text":    existingText,
+		"files_reference":  strings.TrimRight(filesRef.String(), "\n"),
+	}
+	body, err := renderWorkflowKitTemplate("onboarding-issue.md", source, data)
+	if err != nil {
+		return "", err
+	}
+	marker := onboardingIssueMarker(p.ID, kit.TemplateVersion)
+	return ensureWorkflowKitMarker(body, marker, false), nil
 }
 
 // StartProjectOnboarding creates or reuses an onboarding Issue in the target
@@ -322,6 +329,10 @@ func (h *connectService) StartProjectOnboarding(ctx context.Context, req *v1.Sta
 		"AGENTS.md", "CLAUDE.md",
 		".opencode/skills/forgeagent-workflow/SKILL.md",
 		"opencode.json", "opencode.jsonc",
+		".gitea/ISSUE_TEMPLATE/task.md", ".gitea/ISSUE_TEMPLATE/bug_report.md",
+		".gitea/PULL_REQUEST_TEMPLATE.md",
+		".github/ISSUE_TEMPLATE/task.md", ".github/ISSUE_TEMPLATE/bug_report.md",
+		".github/PULL_REQUEST_TEMPLATE.md",
 	}
 	existing := make([]string, 0)
 	existingMarkers := map[string]bool{}
@@ -340,8 +351,12 @@ func (h *connectService) StartProjectOnboarding(ctx context.Context, req *v1.Sta
 		}
 	}
 	mode := detectOnboardingMode(existing)
-	kit := buildWorkflowKit(p, s.now())
-	marker := onboardingIssueMarker(projectID)
+	kit, err := buildWorkflowKitWithTemplates(p, doc.WorkflowKitTemplates, s.now())
+	if err != nil {
+		s.logf("control: onboarding build workflow kit failed project=%s: %v", projectID, err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to render workflow kit templates")
+	}
+	markerPrefix := onboardingIssueMarkerPrefix(projectID)
 	var issue *gitea.Issue
 	reused := false
 	for page := 1; page <= 5 && issue == nil; page++ {
@@ -353,25 +368,35 @@ func (h *connectService) StartProjectOnboarding(ctx context.Context, req *v1.Sta
 			break
 		}
 		for i := range issues {
-			if strings.Contains(issues[i].Body, marker) {
+			if strings.Contains(issues[i].Body, markerPrefix) {
 				issue = &issues[i]
 				reused = true
 				break
 			}
 		}
 	}
+	body, err := buildOnboardingIssueBody(p, kit, mode, existing, existingMarkers)
+	if err != nil {
+		s.logf("control: onboarding render issue body failed project=%s: %v", projectID, err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to render onboarding issue")
+	}
 	if issue == nil {
 		display := strings.TrimSpace(p.Name)
 		if display == "" {
 			display = p.ID
 		}
-		body := buildOnboardingIssueBody(p, kit, mode, existing, existingMarkers)
 		created, createErr := gc.CreateIssue(callCtx, "[ForgeAgent] 项目接入："+display, body)
 		if createErr != nil {
 			s.logf("control: onboarding create issue failed project=%s: %v", projectID, createErr)
 			return nil, connectErr(connect.CodeUnavailable, "failed to create onboarding issue")
 		}
 		issue = created
+	} else if strings.TrimSpace(issue.Body) != strings.TrimSpace(body) {
+		if editErr := gc.EditIssueBody(callCtx, issue.Number, body); editErr != nil {
+			s.logf("control: onboarding update issue failed project=%s issue=%d: %v", projectID, issue.Number, editErr)
+		} else {
+			issue.Body = body
+		}
 	}
 	if issue.HTMLURL == "" && issue.Number > 0 {
 		issue.HTMLURL = fmt.Sprintf("%s/%s/issues/%d", strings.TrimRight(p.GiteaURL, "/"), strings.Trim(p.Repo, "/"), issue.Number)
