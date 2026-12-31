@@ -25,7 +25,7 @@ tests: [internal/worker/workflow_test.go]
   - 否定 / 暂缓 / 条件 / 问答 / 不明确 → 不改代码、不合并，回复说明或澄清；不承诺后台探测条件；
   - agent 永不自行合并/force push/改评审确认。
 - **无意义发布修正**：`publishChanges` 返回但未 commit/push/create PR 时（仅发布回复）不再追加“已推送分支/PR”后缀或更新发布状态。
-- **处理中占位评论**：所有由模型处理的 `@机器人` 任务（Issue / PR 通用回复、`pr_repair` 等）在调用 OpenCode 前先发布一条机器人占位评论（`⏳ 已收到指令，正在处理中，完成后将原地更新本评论。`，独立 `forgeagent:placeholder delivery=<delivery>` marker），最终回复原地编辑该占位评论，不重复新增评论；占位 ID 记入 `ResourceState.ReplyPlaceholderID`，重试复用。已有设计占位评论（design_start/design_review/design_agent）继续沿用原机制，不重复创建通用占位。
+- **处理中占位评论**：所有由模型处理的 `@机器人` 任务（Issue / PR 通用回复、`pr_repair` 等）在调用 OpenCode 前先发布一条机器人占位评论（`⏳ 已收到指令，正在处理中，完成后将原地更新本评论。`，独立 `forgeagent:placeholder delivery=<delivery>` marker），最终回复原地编辑该占位评论，不重复新增评论；占位 ID 记入 `ResourceState.ReplyPlaceholderID`，重试复用；处理失败时占位评论更新为通用失败提示（不泄露底层错误），重试复用同一评论。已有设计占位评论（design_start/design_review/design_agent）继续沿用原机制，不重复创建通用占位。
 - **幂等与历史**：复用 delivery marker、ReplyRecord、单条 merge-block 通知与投递历史；重试/重放不重复评论。
 
 ## Consequences

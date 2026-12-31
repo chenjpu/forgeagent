@@ -1760,14 +1760,24 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}
 	}
 	designPlaceholderActive := workflowTurn && wf.Placeholder && rec.DesignPlaceholderID > 0
+	processingPlaceholderActive := false
 	if !b.Replay && !onboardingTurn && !designPlaceholderActive {
 		if err := s.ensureProcessingPlaceholder(ctx, gc, project, b, res, &rec); err != nil {
 			return err
 		}
+		processingPlaceholderActive = rec.ReplyPlaceholderID > 0
 		rec.UpdatedAt = s.now().UTC().Format(time.RFC3339)
 		if err := s.store.PutResource(b.Key(), rec); err != nil {
 			return fmt.Errorf("persist processing placeholder id: %w", err)
 		}
+	}
+	if processingPlaceholderActive {
+		defer func() {
+			if retErr == nil || rec.ReplyPlaceholderID == 0 {
+				return
+			}
+			s.cleanupFailedProcessingPlaceholder(ctx, gc, b, &rec)
+		}()
 	}
 	workflowSucceeded := false
 	if workflowDesign {

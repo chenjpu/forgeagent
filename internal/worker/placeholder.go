@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
@@ -17,6 +18,29 @@ func replyPlaceholderBody(workerID, role, delivery string) string {
 	return workerAttributionLine(workerID, role) +
 		"\n\n⏳ 已收到指令，正在处理中，完成后将原地更新本评论。\n\n" +
 		replyPlaceholderMarker(delivery)
+}
+
+func processingFailureBody(workerID, role, delivery string) string {
+	return workerAttributionLine(workerID, role) +
+		"\n\n❌ 处理失败，请稍后重试或查看 ForgeAgent 控制台/DLQ。\n\n" +
+		replyPlaceholderMarker(delivery)
+}
+
+// cleanupFailedProcessingPlaceholder best-effort updates the generic
+// processing placeholder to a failure notice so it does not stay in the
+// "processing" state forever. The placeholder marker is kept so a retry reuses
+// the same comment instead of posting a duplicate.
+func (s *Supervisor) cleanupFailedProcessingPlaceholder(ctx context.Context, gc *gitea.Client, b event.Event, rec *stateResource) {
+	_ = ctx
+	if rec == nil || rec.ReplyPlaceholderID == 0 {
+		return
+	}
+	cctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	body := processingFailureBody(s.cfg.WorkerID, s.agentRole(), b.Delivery)
+	if _, err := gc.EditComment(cctx, rec.ReplyPlaceholderID, body); err != nil {
+		s.logf("worker: processing failure comment update failed key=%s comment=%d: %v", b.Key(), rec.ReplyPlaceholderID, err)
+	}
 }
 
 func findReplyPlaceholder(comments []gitea.Comment, botUsername, delivery string) int64 {
