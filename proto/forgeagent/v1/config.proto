@@ -11,6 +11,10 @@ option go_package = "github.com/chenjpu/forgeagent/gen/forgeagent/v1;forgeagentv
 // NATS-only deployments report available=false.
 service ConfigService {
   rpc ListConfigRevisions(ListConfigRevisionsRequest) returns (ListConfigRevisionsResponse);
+  rpc GetWorkflowKitTemplates(GetWorkflowKitTemplatesRequest) returns (GetWorkflowKitTemplatesResponse);
+  rpc UpdateWorkflowKitTemplates(UpdateWorkflowKitTemplatesRequest) returns (UpdateWorkflowKitTemplatesResponse);
+  rpc PreviewWorkflowKitTemplate(PreviewWorkflowKitTemplateRequest) returns (PreviewWorkflowKitTemplateResponse);
+  rpc ResetWorkflowKitTemplate(ResetWorkflowKitTemplateRequest) returns (ResetWorkflowKitTemplateResponse);
 }
 
 // ConfigRevisionProject is the sanitized project summary inside one snapshot.
@@ -52,4 +56,67 @@ message ListConfigRevisionsResponse {
   // available is false when no relational configuration history is configured.
   bool available = 1;
   repeated ConfigRevision revisions = 2;
+}
+
+// WorkflowKitTemplateSet holds the three configurable workflow-kit templates.
+message WorkflowKitTemplateSet {
+  string agents_md = 1;
+  string skill_md = 2;
+  string onboarding_issue_md = 3;
+}
+
+message GetWorkflowKitTemplatesRequest {}
+
+message GetWorkflowKitTemplatesResponse {
+  int64 revision = 1;
+  // override contains only platform-level overrides; empty fields use defaults.
+  WorkflowKitTemplateSet override = 2;
+  WorkflowKitTemplateSet defaults = 3;
+  string effective_version = 4;
+  bool agents_overridden = 5;
+  bool skill_overridden = 6;
+  bool onboarding_overridden = 7;
+}
+
+message UpdateWorkflowKitTemplatesRequest {
+  int64 expected_revision = 1;
+  string agents_md = 2;
+  string skill_md = 3;
+  string onboarding_issue_md = 4;
+}
+
+message UpdateWorkflowKitTemplatesResponse {
+  int64 revision = 1;
+  WorkflowKitTemplateSet override = 2;
+  string effective_version = 3;
+}
+
+message ResetWorkflowKitTemplateRequest {
+  int64 expected_revision = 1;
+  // template is agents_md, skill_md, onboarding_issue_md, or empty for all.
+  string template = 2;
+}
+
+message ResetWorkflowKitTemplateResponse {
+  int64 revision = 1;
+  WorkflowKitTemplateSet override = 2;
+  string effective_version = 3;
+}
+
+message WorkflowKitPreviewFile {
+  string path = 1;
+  string content = 2;
+  string description = 3;
+}
+
+message PreviewWorkflowKitTemplateRequest {
+  string project_id = 1;
+  string agents_md = 2;
+  string skill_md = 3;
+  string onboarding_issue_md = 4;
+}
+
+message PreviewWorkflowKitTemplateResponse {
+  string effective_version = 1;
+  repeated WorkflowKitPreviewFile files = 2;
 }

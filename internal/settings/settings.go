@@ -866,13 +866,36 @@ func RedactNATSURL(raw string) string {
 	return strings.Join(out, ",")
 }
 
+// MaxWorkflowKitTemplateBytes bounds each configurable workflow-kit template.
+const MaxWorkflowKitTemplateBytes = 128 * 1024
+
+// WorkflowKitTemplatesConfig stores optional platform-level overrides for the
+// workflow-kit onboarding templates. Empty fields fall back to the embedded
+// defaults.
+type WorkflowKitTemplatesConfig struct {
+	AGENTSMD     string `json:"agents_md,omitempty"`
+	SkillMD      string `json:"skill_md,omitempty"`
+	OnboardingMD string `json:"onboarding_issue_md,omitempty"`
+}
+
+// IsZero reports whether no template override is configured.
+func (c *WorkflowKitTemplatesConfig) IsZero() bool {
+	if c == nil {
+		return true
+	}
+	return strings.TrimSpace(c.AGENTSMD) == "" &&
+		strings.TrimSpace(c.SkillMD) == "" &&
+		strings.TrimSpace(c.OnboardingMD) == ""
+}
+
 // Document is the single platform configuration object persisted in KV under
 // the key "platform" of the <prefix>_config bucket.
 type Document struct {
-	Revision  int64                     `json:"revision"`
-	UpdatedAt string                    `json:"updated_at,omitempty"`
-	Projects  []Project                 `json:"projects"`
-	Workers   map[string]WorkerSettings `json:"workers,omitempty"`
+	Revision             int64                       `json:"revision"`
+	UpdatedAt            string                      `json:"updated_at,omitempty"`
+	Projects             []Project                   `json:"projects"`
+	Workers              map[string]WorkerSettings   `json:"workers,omitempty"`
+	WorkflowKitTemplates *WorkflowKitTemplatesConfig `json:"workflow_kit_templates,omitempty"`
 }
 
 // NormalizeTriggers canonicalises trigger rules (lower-case mentions and

@@ -245,7 +245,8 @@ func TestStartProjectOnboardingReusesV1IssueAndRefreshesBody(t *testing.T) {
 	}
 	for _, want := range []string{
 		"forgeagent:onboarding project=demo template=v2",
-		"forgeagent:workflow-template v2 project=demo",
+		"forgeagent:workflow-template v2",
+		"project=demo",
 		"forgeagent:workflow-guide",
 	} {
 		if !strings.Contains(updatedBody, want) {
@@ -334,7 +335,8 @@ func TestStartProjectOnboardingCreatesIssueAndPublishesEvent(t *testing.T) {
 	}
 	for _, want := range []string{
 		"forgeagent:onboarding project=demo template=v2",
-		"forgeagent:workflow-template v2 project=demo",
+		"forgeagent:workflow-template v2",
+		"project=demo",
 		"forgeagent:design-summary:start",
 		"forgeagent:pr-review-summary:start",
 		"forgeagent:workflow-guide",
@@ -347,6 +349,9 @@ func TestStartProjectOnboardingCreatesIssueAndPublishesEvent(t *testing.T) {
 	}
 	if issueCreated != 1 {
 		t.Fatalf("created issue count=%d body=%s", issueCreated, createdBody)
+	}
+	if strings.Contains(createdBody, "{{") || strings.Contains(createdBody, "}}") {
+		t.Fatalf("created issue body contains unrendered template placeholder:\n%s", createdBody)
 	}
 	if !strings.Contains(string(body), `"issueNumber":77`) || !strings.Contains(string(body), `"mode":"partial"`) ||
 		!strings.Contains(string(body), `"delivery":"onboarding-`) {

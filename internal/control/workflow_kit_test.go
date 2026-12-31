@@ -41,8 +41,11 @@ func TestBuildWorkflowKitTemplatesAndLabelManifest(t *testing.T) {
 		},
 	}
 	now := time.Date(2026, 12, 29, 5, 0, 0, 0, time.UTC)
-	kit := buildWorkflowKit(p, now)
-	if kit.ProjectID != "demo" || kit.TemplateVersion != workflowKitTemplateVersion ||
+	kit, err := buildWorkflowKit(p, now)
+	if err != nil {
+		t.Fatalf("buildWorkflowKit: %v", err)
+	}
+	if kit.ProjectID != "demo" || !strings.HasPrefix(kit.TemplateVersion, workflowKitTemplateVersion+"-") ||
 		kit.GeneratedAt != now.Format(time.RFC3339) {
 		t.Fatalf("kit metadata = %+v", kit)
 	}
@@ -52,13 +55,16 @@ func TestBuildWorkflowKitTemplatesAndLabelManifest(t *testing.T) {
 	files := map[string]workflowKitFile{}
 	for _, f := range kit.Files {
 		files[f.Path] = f
-		if f.Path != "labels.json" && !strings.Contains(f.Content, "<!-- forgeagent:workflow-template v2 project=demo -->") {
-			t.Fatalf("file %s missing v2 template marker", f.Path)
+		if f.Path != "labels.json" && !strings.Contains(f.Content, "<!-- forgeagent:workflow-template "+kit.TemplateVersion+" project=demo -->") {
+			t.Fatalf("file %s missing effective template marker %q", f.Path, kit.TemplateVersion)
 		}
 		for _, secret := range []string{"operator-secret-xyz", "bot-secret-abc", "hook-secret-def"} {
 			if strings.Contains(f.Content, secret) {
 				t.Fatalf("file %s leaked secret %q", f.Path, secret)
 			}
+		}
+		if strings.Contains(f.Content, "{{") || strings.Contains(f.Content, "}}") {
+			t.Fatalf("file %s contains unrendered template placeholder:\n%s", f.Path, f.Content)
 		}
 	}
 	agents, ok := files["AGENTS.md"]
@@ -104,7 +110,7 @@ func TestBuildWorkflowKitTemplatesAndLabelManifest(t *testing.T) {
 	if err := json.Unmarshal([]byte(labelsFile.Content), &manifest); err != nil {
 		t.Fatalf("labels.json invalid: %v\n%s", err, labelsFile.Content)
 	}
-	if manifest.TemplateVersion != "v2" || manifest.ProjectID != "demo" || manifest.Repo != "AI/demo" {
+	if manifest.TemplateVersion != kit.TemplateVersion || manifest.ProjectID != "demo" || manifest.Repo != "AI/demo" {
 		t.Fatalf("labels.json metadata = %+v", manifest)
 	}
 	names := map[string]workflowKitLabel{}
@@ -171,7 +177,7 @@ func TestGetWorkflowKitRPCTemplateExport(t *testing.T) {
 	if err := json.Unmarshal(body, &out); err != nil {
 		t.Fatalf("decode workflow kit %s: %v", body, err)
 	}
-	if out.ProjectID != "demo" || out.TemplateVersion != "v2" || len(out.Files) != 3 || len(out.Labels) == 0 {
+	if out.ProjectID != "demo" || !strings.HasPrefix(out.TemplateVersion, workflowKitTemplateVersion+"-") || len(out.Files) != 3 || len(out.Labels) == 0 {
 		t.Fatalf("workflow kit response = %+v", out)
 	}
 	if out.Files[0].Path != "AGENTS.md" || !strings.Contains(out.Files[0].Content, "AI/demo") {

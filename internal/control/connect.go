@@ -614,7 +614,11 @@ func (h *connectService) GetWorkflowKit(ctx context.Context, req *v1.GetWorkflow
 	if idx < 0 {
 		return nil, connectErr(connect.CodeNotFound, "project not found")
 	}
-	kit := buildWorkflowKit(doc.Projects[idx], h.s.now())
+	kit, err := buildWorkflowKitWithTemplates(doc.Projects[idx], doc.WorkflowKitTemplates, h.s.now())
+	if err != nil {
+		h.s.logf("control: build workflow kit for project %s failed: %v", projectID, err)
+		return nil, connectErr(connect.CodeUnavailable, "failed to render workflow kit templates")
+	}
 	resp := &v1.GetWorkflowKitResponse{
 		ProjectId:       kit.ProjectID,
 		TemplateVersion: kit.TemplateVersion,

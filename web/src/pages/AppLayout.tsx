@@ -10,6 +10,7 @@ import {
   MenuOutlined,
   ProjectOutlined,
   RobotOutlined,
+  SettingOutlined,
   StarOutlined,
   TeamOutlined,
   ThunderboltOutlined,
@@ -68,6 +69,7 @@ export function AppLayout() {
           { key: "/agents", icon: <RobotOutlined />, label: t("nav.agents") },
           { key: "/audit", icon: <AuditOutlined />, label: t("nav.audit") },
           { key: "/revisions", icon: <HistoryOutlined />, label: t("nav.revisions") },
+          { key: "/settings", icon: <SettingOutlined />, label: t("nav.platformSettings") },
         ]
       : []),
     ...(user?.role === "owner"
