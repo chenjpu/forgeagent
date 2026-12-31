@@ -25,6 +25,7 @@ description: Work in the ForgeAgent repository (Gitea/Forgejo AI agent gateway w
 - 设计批准与 AI 自动认领（决策 46）：项目配置 `workflow.implementation`（控制面项目配置，默认关；需 publish.enabled）启用后，`status/design-approved` + 恰好一个 assignee 时 worker 确定性自动加 claim 标签/发 AI 认领评论/建分支实现/创建 assignee=负责人的 PR；无 assignee 等待、多 assignee fail closed；人类不需手写认领评论或 in-progress。
 - 设计批准（决策 36）：review 阶段参与人人类明确评论确认设计时，worker 确定性同步 `status/design-approved` 并记录批准元数据/确认回复（无模型调用、不认领）；否定/疑问/修改请求仍走 design_review；手动标签仍有效。
 - 项目接入套件 Phase 1（决策 37）：`ProjectService.GetWorkflowKit` 导出 AGENTS.md/SKILL.md/labels.json（按项目自定义标签、无密钥泄漏），控制台项目页「接入模板」可复制/下载；一键初始化缺失标签留待 Phase 2。
+- PR 自动合并冷静期（决策 62）：`workflow.pr.auto_merge_delay` 默认 5m（0s 立即），仅无 review_label auto-merge 路径；单条 `forgeagent:merge-pending` 评论 + `ResourceState.MergePending` + NATS JetStream Message Scheduling 独立 schedule stream；到期二次确定性校验后才合并，新评论/评审/head/CI/review label/高风险取消并原地更新评论。
 - MCP 直接工具模式（决策 61）：OpenCode runtime MCP 注册 `codemode:false`，工具名 `<server>_<tool>`；session 仅按 `allowed_tools` 精确 allow，关闭时 deny `<server>_*`/`mcp__*`；`allowed_tools` 变化触发重新注册刷新工具目录。
 - Issue 设计显式启动（决策 60）：`workflow.design.start_commands` 精确匹配 + 显式 `@机器人` 才 `design_start`；普通 @bot 评论走通用回复/澄清不进入设计；`confirm_commands` 仅评审阶段确认设计/进入开发，不新增独立开发启动命令。
 - Issue 设计语义 Agent（决策 58）：`workflow.semantic_intent_enabled` 开启后精确确认命令优先；非精确 @bot 评论走 `design_agent` 统一上下文 + 严格 `FORGEAGENT_ACTION=modify_design|reply_only` 协议，MCP 模式按需只读读取；非精确永不确定批准；模型处理前发布「处理中」占位评论并原地编辑为最终回复。

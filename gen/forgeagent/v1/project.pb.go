@@ -370,8 +370,12 @@ type PRWorkflowConfig struct {
 	Prompt           string                 `protobuf:"bytes,10,opt,name=prompt,proto3" json:"prompt,omitempty"`
 	DefaultAssignees []string               `protobuf:"bytes,11,rep,name=default_assignees,json=defaultAssignees,proto3" json:"default_assignees,omitempty"`
 	PostMergePrompt  string                 `protobuf:"bytes,12,opt,name=post_merge_prompt,json=postMergePrompt,proto3" json:"post_merge_prompt,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// AutoMergeDelay is a Go duration string (for example "5m"); empty defaults
+	// to 5m, "0s" merges immediately. Applies to the no-review-label auto-merge
+	// path only.
+	AutoMergeDelay string `protobuf:"bytes,13,opt,name=auto_merge_delay,json=autoMergeDelay,proto3" json:"auto_merge_delay,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *PRWorkflowConfig) Reset() {
@@ -484,6 +488,13 @@ func (x *PRWorkflowConfig) GetDefaultAssignees() []string {
 func (x *PRWorkflowConfig) GetPostMergePrompt() string {
 	if x != nil {
 		return x.PostMergePrompt
+	}
+	return ""
+}
+
+func (x *PRWorkflowConfig) GetAutoMergeDelay() string {
+	if x != nil {
+		return x.AutoMergeDelay
 	}
 	return ""
 }
@@ -2666,7 +2677,7 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\x06prompt\x18\x05 \x01(\tR\x06prompt\x12#\n" +
 	"\rreview_prompt\x18\x06 \x01(\tR\freviewPrompt\x12)\n" +
 	"\x10confirm_commands\x18\a \x03(\tR\x0fconfirmCommands\x12%\n" +
-	"\x0estart_commands\x18\b \x03(\tR\rstartCommands\"\xc1\x03\n" +
+	"\x0estart_commands\x18\b \x03(\tR\rstartCommands\"\xeb\x03\n" +
 	"\x10PRWorkflowConfig\x12!\n" +
 	"\freview_label\x18\x01 \x01(\tR\vreviewLabel\x12\x1d\n" +
 	"\n" +
@@ -2683,7 +2694,8 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\x06prompt\x18\n" +
 	" \x01(\tR\x06prompt\x12+\n" +
 	"\x11default_assignees\x18\v \x03(\tR\x10defaultAssignees\x12*\n" +
-	"\x11post_merge_prompt\x18\f \x01(\tR\x0fpostMergePrompt\"q\n" +
+	"\x11post_merge_prompt\x18\f \x01(\tR\x0fpostMergePrompt\x12(\n" +
+	"\x10auto_merge_delay\x18\r \x01(\tR\x0eautoMergeDelay\"q\n" +
 	"\x1cImplementationWorkflowConfig\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1f\n" +
 	"\vclaim_label\x18\x02 \x01(\tR\n" +

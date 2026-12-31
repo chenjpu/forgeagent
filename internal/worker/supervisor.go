@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	natsjs "github.com/nats-io/nats.go/jetstream"
 
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/eventstream"
@@ -51,12 +52,18 @@ type Supervisor struct {
 	gitea          map[string]*gitea.Client
 	workerSettings settings.WorkerSettings
 
-	subMu      sync.Mutex
-	js         nats.JetStreamContext
-	runCtx     context.Context
-	subStarted bool
-	subs       map[string]*jsSubscription
-	subWg      sync.WaitGroup
+	subMu        sync.Mutex
+	js           nats.JetStreamContext
+	schedJS      natsjs.JetStream
+	runCtx       context.Context
+	subStarted   bool
+	subs         map[string]*jsSubscription
+	scheduleSubs map[string]context.CancelFunc
+	subWg        sync.WaitGroup
+
+	// mergeScheduleHook is a test seam overriding NATS scheduled merge-due
+	// publishing. In production schedJS.PublishMergeDue is used.
+	mergeScheduleHook func(ctx context.Context, due eventstream.MergeDue, deadline time.Time) error
 
 	sched      *scheduler.Scheduler
 	hb         *http.Client
@@ -825,8 +832,42 @@ func (s *Supervisor) syncSubscriptions() error {
 			s.logf("worker: unsubscribed project=%s", projectID)
 		}
 	}
+	for projectID, cancel := range s.scheduleSubs {
+		if _, ok := desired[projectID]; !ok {
+			cancel()
+			delete(s.scheduleSubs, projectID)
+			s.logf("worker: unsubscribed schedule consumer project=%s", projectID)
+		}
+	}
 	stream := eventstream.StreamName(s.cfg.KVPrefix)
 	cfg := s.cfg.EventStreamConfig()
+	// Bind schedule consumers before event consumers so a worker is ready to
+	// receive merge-due wake-ups before it starts pulling issues/PRs.
+	if s.schedJS != nil {
+		schedStream := eventstream.ScheduleStreamName(s.cfg.KVPrefix)
+		ctx := s.runCtx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		for id := range desired {
+			if _, ok := s.scheduleSubs[id]; ok {
+				continue
+			}
+			consumer, filter, err := eventstream.EnsureScheduleConsumer(ctx, s.schedJS, cfg, id)
+			if err != nil {
+				return fmt.Errorf("ensure schedule consumer project=%s: %w", id, err)
+			}
+			cons, err := s.schedJS.Consumer(ctx, schedStream, consumer)
+			if err != nil {
+				return fmt.Errorf("bind schedule consumer stream=%s consumer=%s: %w", schedStream, consumer, err)
+			}
+			schedCtx, schedCancel := context.WithCancel(ctx)
+			s.scheduleSubs[id] = schedCancel
+			s.subWg.Add(1)
+			go s.pullScheduleLoop(schedCtx, cons, consumer, id)
+			s.logf("worker: subscribed stream=%s consumer=%s filter=%s", schedStream, consumer, filter)
+		}
+	}
 	for id := range desired {
 		for _, domain := range []string{event.DomainIssue, event.DomainPR} {
 			key := id + "/" + domain
@@ -858,6 +899,10 @@ func (s *Supervisor) unsubscribeAll() {
 		jsSub.cancel()
 		_ = jsSub.sub.Unsubscribe()
 		delete(s.subs, key)
+	}
+	for key, cancel := range s.scheduleSubs {
+		cancel()
+		delete(s.scheduleSubs, key)
 	}
 	s.subMu.Unlock()
 	// Wait for pull loops to exit so no new work is submitted after shutdown.
@@ -975,10 +1020,19 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	if err := eventstream.EnsureStream(js, s.cfg.EventStreamConfig()); err != nil {
 		return fmt.Errorf("ensure event stream: %w", err)
 	}
+	schedJS, err := natsjs.New(nc)
+	if err != nil {
+		return fmt.Errorf("jetstream schedule context: %w", err)
+	}
+	if err := eventstream.EnsureScheduleStream(workCtx, schedJS, s.cfg.EventStreamConfig()); err != nil {
+		return fmt.Errorf("ensure schedule stream: %w", err)
+	}
 	s.subMu.Lock()
 	s.js = js
+	s.schedJS = schedJS
 	s.runCtx = workCtx
 	s.subs = make(map[string]*jsSubscription)
+	s.scheduleSubs = make(map[string]context.CancelFunc)
 	s.subStarted = true
 	s.subMu.Unlock()
 	if s.projectLeaseEnabled() {
@@ -2413,7 +2467,7 @@ func (s *Supervisor) reconcileOnce(ctx context.Context) {
 			continue
 		}
 		checked++
-		if lookback > 0 && !issue.UpdatedAt.IsZero() && now.Sub(issue.UpdatedAt) > lookback {
+		if rec.MergePending == nil && lookback > 0 && !issue.UpdatedAt.IsZero() && now.Sub(issue.UpdatedAt) > lookback {
 			continue
 		}
 		comments, err := gc.ListComments(ctx, number)

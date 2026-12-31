@@ -142,6 +142,7 @@ func protoWorkflowFromSettings(w *settings.WorkflowConfig) *v1.WorkflowConfig {
 		out.Pr = &v1.PRWorkflowConfig{
 			ReviewLabel:      w.PR.ReviewLabel,
 			AutoMerge:        w.PR.AutoMerge,
+			AutoMergeDelay:   w.PR.AutoMergeDelay,
 			MergeMethod:      w.PR.MergeMethod,
 			SkipChecks:       w.PR.SkipChecks,
 			Cleanup:          w.PR.Cleanup,
@@ -188,6 +189,7 @@ func settingsWorkflowFromProto(w *v1.WorkflowConfig) *settings.WorkflowConfig {
 		out.PR = &settings.PRWorkflowConfig{
 			ReviewLabel:      p.GetReviewLabel(),
 			AutoMerge:        p.GetAutoMerge(),
+			AutoMergeDelay:   p.GetAutoMergeDelay(),
 			MergeMethod:      p.GetMergeMethod(),
 			SkipChecks:       p.GetSkipChecks(),
 			Cleanup:          p.GetCleanup(),

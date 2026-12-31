@@ -240,7 +240,7 @@ func (s *Supervisor) evaluateWorkflow(ctx context.Context, gc *gitea.Client, pro
 	// Commit status webhooks are system-driven CI events; their sender is a CI
 	// bot rather than a repository participant. They only re-evaluate the
 	// deterministic PR workflow guards.
-	allowed := b.Domain == event.DomainPR && b.Kind == "status"
+	allowed := b.Domain == event.DomainPR && (b.Kind == "status" || isMergeDueEvent(b))
 	var err error
 	if !allowed {
 		allowed, err = s.isWorkflowParticipant(ctx, gc, project, b.Actor, res.issue, res.pr)
@@ -842,6 +842,14 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 	pr := res.pr
 	pr.Merged = pr.Merged || pr.MergedAt != nil
 	if pr.Merged || strings.EqualFold(pr.State, "closed") {
+		if rec.MergePending != nil {
+			reason := "PR 已关闭"
+			if pr.Merged {
+				reason = "PR 已被合并"
+			}
+			s.cancelMergePending(ctx, gc, project, b, res, rec, reason)
+			dec.ActionTaken = true
+		}
 		if pr.Merged && !rec.Closeout && rec.PostMergePending && !rec.PostMergeDone &&
 			cfg.Cleanup && strings.TrimSpace(cfg.PostMergePrompt) != "" {
 			dec.Triggered = true
@@ -921,7 +929,14 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 
 	humanLabel := hasLabel(labels, cfg.ReviewLabel)
 	statusEvent := b.Kind == "status"
+	if isMergeDueEvent(b) {
+		return s.evaluateMergeDue(ctx, gc, project, b, res, rec, cfg, pr, reviews, reviewComments, head, humanLabel, dec)
+	}
 	if humanLabel {
+		if rec.MergePending != nil {
+			s.cancelMergePending(ctx, gc, project, b, res, rec, "PR 已转入人工评审")
+			dec.ActionTaken = true
+		}
 		// New participant feedback drives a repair turn. Commit status events
 		// are deterministic wake-ups only: they must never consume comment or
 		// review cursors, start a model turn, or merge while unprocessed human
@@ -973,6 +988,7 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 				return nil, err
 			}
 			dec.ActionTaken = true
+			s.completeMergePending(ctx, gc, project, b, res, rec, head, cfg.MergeMethod)
 			s.deleteMergeBlockedComment(ctx, gc, project, res, b.Number)
 			if rec.PostMergePending && !rec.PostMergeDone && !rec.Closeout && strings.TrimSpace(cfg.PostMergePrompt) != "" {
 				dec.Triggered = true
@@ -1001,10 +1017,18 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 
 	// No human-review label: only configured AutoMerge PRs are eligible.
 	if !cfg.AutoMerge {
+		if rec.MergePending != nil {
+			s.cancelMergePending(ctx, gc, project, b, res, rec, "项目未开启自动合并")
+			dec.ActionTaken = true
+		}
 		dec.Reason = "auto-merge disabled"
 		return dec, nil
 	}
 	if isHighRiskDiff(res.diff, cfg.HighRiskPaths) {
+		if rec.MergePending != nil {
+			s.cancelMergePending(ctx, gc, project, b, res, rec, "PR 命中高风险路径，已转人工评审")
+			dec.ActionTaken = true
+		}
 		if err := gc.AddLabel(ctx, b.Number, cfg.ReviewLabel); err != nil {
 			return nil, fmt.Errorf("escalate high-risk PR label: %w", err)
 		}
@@ -1014,23 +1038,105 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 		dec.Reason = "high-risk PR escalated for human review"
 		return dec, nil
 	}
+	delay, err := parseAutoMergeDelay(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if rec.MergePending != nil {
+		pending := rec.MergePending
+		if !strings.EqualFold(pending.HeadSHA, head) {
+			s.cancelMergePending(ctx, gc, project, b, res, rec, "检测到新提交（head 已变更）")
+			dec.ActionTaken = true
+		} else if reason := mergePendingIntervention(pending, project, res.comments, reviews, reviewComments); reason != "" {
+			s.cancelMergePending(ctx, gc, project, b, res, rec, reason)
+			dec.ActionTaken = true
+			dec.Reason = "auto-merge canceled: " + reason
+			if !statusEvent {
+				if maxID > rec.LastCommentID {
+					rec.LastCommentID = maxID
+				}
+				rec.LastReviewID = maxIDOr(rec.LastReviewID, maxReviewID(reviews))
+				rec.LastReviewCommentID = maxIDOr(rec.LastReviewCommentID, maxReviewCommentID(reviewComments))
+			}
+			return dec, nil
+		}
+	}
 	ok, reason, err := s.autoMergeReady(ctx, gc, project, pr, reviews, head, cfg)
 	if err != nil {
 		return nil, err
 	}
 	if ok {
-		if err := s.performWorkflowMerge(ctx, gc, project, b, res, rec, cfg); err != nil {
+		if delay <= 0 {
+			if err := s.performWorkflowMerge(ctx, gc, project, b, res, rec, cfg); err != nil {
+				return nil, err
+			}
+			dec.ActionTaken = true
+			s.completeMergePending(ctx, gc, project, b, res, rec, head, cfg.MergeMethod)
+			s.deleteMergeBlockedComment(ctx, gc, project, res, b.Number)
+			if rec.PostMergePending && !rec.PostMergeDone && !rec.Closeout && strings.TrimSpace(cfg.PostMergePrompt) != "" {
+				dec.Triggered = true
+				dec.Action = "pr_post_merge_cleanup"
+				dec.Instructions = postMergeInstructions(project, cfg, b, res, rec)
+				s.persistWorkflowResource(b.Key(), *rec)
+			}
+			return dec, nil
+		}
+		now := s.now().UTC()
+		pending := rec.MergePending
+		if pending != nil && strings.EqualFold(pending.HeadSHA, head) && strings.TrimSpace(pending.PendingID) != "" {
+			deadline := parseMergePendingDeadline(pending)
+			if !deadline.IsZero() && now.Before(deadline) {
+				if _, existing := findMergePendingComment(res.comments, project.BotUsername, b.Number); existing == "" {
+					wait := deadline.Sub(parseTimeOrZero(pending.ArmedAt))
+					if wait <= 0 {
+						wait = delay
+					}
+					text := mergePendingScheduleText(deadline, wait, head, cfg.ReviewLabel)
+					id, err := s.upsertMergePendingNotice(ctx, gc, project, b, res, pending.NoticeCommentID, text)
+					if err != nil {
+						return nil, err
+					}
+					if id != pending.NoticeCommentID {
+						pending.NoticeCommentID = id
+						dec.ActionTaken = true
+					}
+				}
+				dec.Reason = "auto-merge pending until " + pending.DeadlineAt
+				return dec, nil
+			}
+			// Deadline already reached (for example missed NATS due message):
+			// the deterministic guards above passed, so merge now.
+			if err := s.performWorkflowMerge(ctx, gc, project, b, res, rec, cfg); err != nil {
+				return nil, err
+			}
+			dec.ActionTaken = true
+			s.completeMergePending(ctx, gc, project, b, res, rec, head, cfg.MergeMethod)
+			s.deleteMergeBlockedComment(ctx, gc, project, res, b.Number)
+			if rec.PostMergePending && !rec.PostMergeDone && !rec.Closeout && strings.TrimSpace(cfg.PostMergePrompt) != "" {
+				dec.Triggered = true
+				dec.Action = "pr_post_merge_cleanup"
+				dec.Instructions = postMergeInstructions(project, cfg, b, res, rec)
+				s.persistWorkflowResource(b.Key(), *rec)
+			}
+			return dec, nil
+		}
+		if _, err := s.armMergePending(ctx, gc, project, b, res, rec, cfg, head, delay, reviews, reviewComments); err != nil {
 			return nil, err
 		}
 		dec.ActionTaken = true
-		s.deleteMergeBlockedComment(ctx, gc, project, res, b.Number)
-		if rec.PostMergePending && !rec.PostMergeDone && !rec.Closeout && strings.TrimSpace(cfg.PostMergePrompt) != "" {
-			dec.Triggered = true
-			dec.Action = "pr_post_merge_cleanup"
-			dec.Instructions = postMergeInstructions(project, cfg, b, res, rec)
-			s.persistWorkflowResource(b.Key(), *rec)
+		dec.Reason = "auto-merge pending"
+		if !statusEvent {
+			if maxID > rec.LastCommentID {
+				rec.LastCommentID = maxID
+			}
+			rec.LastReviewID = maxIDOr(rec.LastReviewID, maxReviewID(reviews))
+			rec.LastReviewCommentID = maxIDOr(rec.LastReviewCommentID, maxReviewCommentID(reviewComments))
 		}
 		return dec, nil
+	}
+	if rec.MergePending != nil {
+		s.cancelMergePending(ctx, gc, project, b, res, rec, mergePendingCancelReason(reason))
+		dec.ActionTaken = true
 	}
 	if reason != "" {
 		s.logf("worker: workflow auto-merge not ready key=%s reason=%s", b.Key(), reason)
@@ -1042,6 +1148,101 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 		}
 		rec.LastReviewID = maxIDOr(rec.LastReviewID, maxReviewID(reviews))
 		rec.LastReviewCommentID = maxIDOr(rec.LastReviewCommentID, maxReviewCommentID(reviewComments))
+	}
+	return dec, nil
+}
+
+func mergePendingCancelReason(reason string) string {
+	detail := strings.TrimSpace(reason)
+	switch {
+	case detail == "pr not ready/mergeable":
+		return "PR 当前不可合并"
+	case detail == "combined status unavailable":
+		return "无法获取当前提交的检查状态"
+	case strings.HasPrefix(detail, "checks not successful:"):
+		return "当前提交的 CI 检查未通过"
+	case detail == "changes requested":
+		return "存在未解决的 Request changes 评审"
+	case detail == "":
+		return "自动合并条件不再满足"
+	default:
+		return detail
+	}
+}
+
+func (s *Supervisor) evaluateMergeDue(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData, rec *stateResource, cfg *settings.PRWorkflowConfig, pr *gitea.PullRequest, reviews []gitea.Review, reviewComments []gitea.ReviewComment, head string, humanLabel bool, dec *workflowDecision) (*workflowDecision, error) {
+	pending := rec.MergePending
+	dueID := mergeDuePendingID(b)
+	if pending == nil || strings.TrimSpace(pending.PendingID) == "" || pending.PendingID != dueID {
+		dec.Reason = "merge due stale or canceled"
+		s.logf("worker: merge due ignored key=%s delivery=%s reason=stale-or-canceled", b.Key(), b.Delivery)
+		return dec, nil
+	}
+	if !strings.EqualFold(strings.TrimSpace(pending.HeadSHA), strings.TrimSpace(head)) {
+		s.cancelMergePending(ctx, gc, project, b, res, rec, "检测到新提交（head 已变更）")
+		dec.ActionTaken = true
+		dec.Reason = "auto-merge canceled: head changed"
+		return dec, nil
+	}
+	deadline := parseMergePendingDeadline(pending)
+	if deadline.IsZero() {
+		s.cancelMergePending(ctx, gc, project, b, res, rec, "排期时间无效")
+		dec.ActionTaken = true
+		dec.Reason = "auto-merge canceled: invalid deadline"
+		return dec, nil
+	}
+	now := s.now().UTC()
+	if now.Before(deadline) {
+		return nil, fmt.Errorf("merge due arrived before deadline %s", pending.DeadlineAt)
+	}
+	if reason := mergePendingIntervention(pending, project, res.comments, reviews, reviewComments); reason != "" {
+		s.cancelMergePending(ctx, gc, project, b, res, rec, reason)
+		dec.ActionTaken = true
+		dec.Reason = "auto-merge canceled: " + reason
+		return dec, nil
+	}
+	if humanLabel {
+		s.cancelMergePending(ctx, gc, project, b, res, rec, "PR 已转入人工评审")
+		dec.ActionTaken = true
+		dec.Reason = "auto-merge canceled: human review label"
+		return dec, nil
+	}
+	if !cfg.AutoMerge {
+		s.cancelMergePending(ctx, gc, project, b, res, rec, "项目未开启自动合并")
+		dec.ActionTaken = true
+		dec.Reason = "auto-merge disabled"
+		return dec, nil
+	}
+	if isHighRiskDiff(res.diff, cfg.HighRiskPaths) {
+		s.cancelMergePending(ctx, gc, project, b, res, rec, "PR 命中高风险路径，已转人工评审")
+		if err := gc.AddLabel(ctx, b.Number, cfg.ReviewLabel); err != nil {
+			return nil, fmt.Errorf("escalate high-risk PR label: %w", err)
+		}
+		dec.ActionTaken = true
+		dec.Reason = "high-risk PR escalated for human review"
+		return dec, nil
+	}
+	ok, reason, err := s.autoMergeReady(ctx, gc, project, pr, reviews, head, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		s.cancelMergePending(ctx, gc, project, b, res, rec, mergePendingCancelReason(reason))
+		dec.ActionTaken = true
+		dec.Reason = reason
+		return dec, nil
+	}
+	if err := s.performWorkflowMerge(ctx, gc, project, b, res, rec, cfg); err != nil {
+		return nil, err
+	}
+	dec.ActionTaken = true
+	s.completeMergePending(ctx, gc, project, b, res, rec, head, cfg.MergeMethod)
+	s.deleteMergeBlockedComment(ctx, gc, project, res, b.Number)
+	if rec.PostMergePending && !rec.PostMergeDone && !rec.Closeout && strings.TrimSpace(cfg.PostMergePrompt) != "" {
+		dec.Triggered = true
+		dec.Action = "pr_post_merge_cleanup"
+		dec.Instructions = postMergeInstructions(project, cfg, b, res, rec)
+		s.persistWorkflowResource(b.Key(), *rec)
 	}
 	return dec, nil
 }

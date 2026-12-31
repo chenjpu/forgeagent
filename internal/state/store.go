@@ -42,6 +42,22 @@ type ResourceCheckpoint struct {
 	Source            string   `json:"source,omitempty"`
 }
 
+// MergePendingState tracks a scheduled no-review-label auto-merge countdown
+// for one PR resource. The KV state is authoritative; NATS scheduled messages
+// are only wake-up hints and must re-check this state before merging.
+type MergePendingState struct {
+	PendingID            string `json:"pending_id,omitempty"`
+	HeadSHA              string `json:"head_sha,omitempty"`
+	ArmedAt              string `json:"armed_at,omitempty"`
+	DeadlineAt           string `json:"deadline_at,omitempty"`
+	NoticeCommentID      int64  `json:"notice_comment_id,omitempty"`
+	ArmedByDelivery      string `json:"armed_by_delivery,omitempty"`
+	ArmedReason          string `json:"armed_reason,omitempty"`
+	ArmedCommentID       int64  `json:"armed_comment_id,omitempty"`
+	ArmedReviewID        int64  `json:"armed_review_id,omitempty"`
+	ArmedReviewCommentID int64  `json:"armed_review_comment_id,omitempty"`
+}
+
 type ResourceState struct {
 	SessionID     string `json:"session_id,omitempty"`
 	Title         string `json:"title,omitempty"`
@@ -113,6 +129,8 @@ type ResourceState struct {
 	PostMergePending      bool     `json:"post_merge_pending,omitempty"`
 	PostMergeDone         bool     `json:"post_merge_done,omitempty"`
 	Closeout              bool     `json:"closeout,omitempty"`
+	// MergePending is the persisted pre-merge countdown for the auto-merge path.
+	MergePending *MergePendingState `json:"merge_pending,omitempty"`
 }
 
 // PendingEvent is one received but not yet completed event. Seq is a
