@@ -510,11 +510,103 @@ func TestWorkflowDesignRoundsAndLabels(t *testing.T) {
 	}
 }
 
+func TestWorkflowDesignStartRequiresExplicitCommand(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	g.seedIssue(60, gitea.Issue{Title: "Dependency Dashboard", Body: "deps updates", State: "open", User: gitea.User{Login: "deps-bot"}})
+	c := g.addComment(60, "alice", "@agent 没效果")
+	ev := workflowEvent(event.DomainIssue, "comment", "created", "no-start-1", 60, "alice")
+	ev.TriggerCommentID = c.ID
+	o.queueReplies("请说明具体哪里没有效果，我再帮你排查。")
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("handle ordinary mention: %v", err)
+	}
+	issue := g.issue(60)
+	if hasLabel(issue.Labels, "status/design-in-progress") || hasLabel(issue.Labels, "status/needs-design-review") {
+		t.Fatalf("ordinary mention must not enter design labels: %v", issue.Labels)
+	}
+	rec, _, _ := store.Resource("gitea/demo/issue/60")
+	if rec.DesignRound != 0 || rec.DesignCommentID != 0 || rec.LastCommentID != c.ID {
+		t.Fatalf("ordinary mention must not start design: %+v", rec)
+	}
+	comments := g.commentsFor(60)
+	if len(comments) != 2 || !strings.Contains(comments[1].Body, "请说明具体哪里没有效果") {
+		t.Fatalf("ordinary mention should get a generic reply: %#v", comments)
+	}
+	prompts := o.prompts("ses_1")
+	if len(prompts) != 1 || strings.Contains(prompts[0], "Workflow: Issue design round") ||
+		!strings.Contains(prompts[0], "Dependency Dashboard") {
+		t.Fatalf("ordinary mention prompt should be generic, got: %v", prompts)
+	}
+
+	// Negation/extra text is not an exact start command and stays on the
+	// generic reply path.
+	c = g.addComment(60, "alice", "@agent 不要进入设计")
+	ev = workflowEvent(event.DomainIssue, "comment", "created", "no-start-2", 60, "alice")
+	ev.TriggerCommentID = c.ID
+	o.queueReplies("好的，不进入设计。")
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("handle negation mention: %v", err)
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/60")
+	if rec.DesignRound != 0 || hasLabel(g.issue(60).Labels, "status/needs-design-review") {
+		t.Fatalf("non-exact start command entered design: rec=%+v labels=%v", rec, g.issue(60).Labels)
+	}
+
+	// Custom start_commands replace the defaults: default command no longer
+	// starts design, configured command does.
+	sup.projects["demo"].Workflow.Design.StartCommands = []string{"开始方案"}
+	c = g.addComment(60, "alice", "@agent 进入设计")
+	ev = workflowEvent(event.DomainIssue, "comment", "created", "no-start-3", 60, "alice")
+	ev.TriggerCommentID = c.ID
+	o.queueReplies("当前启动命令不匹配。")
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("handle replaced default start command: %v", err)
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/60")
+	if rec.DesignRound != 0 {
+		t.Fatalf("replaced default command must not start design: %+v", rec)
+	}
+
+	// A bare command without addressing the bot must not start design.
+	promptsBefore := len(o.prompts("ses_1"))
+	c = g.addComment(60, "alice", "开始方案")
+	ev = workflowEvent(event.DomainIssue, "comment", "created", "start-bare", 60, "alice")
+	ev.TriggerCommentID = c.ID
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("handle bare start command: %v", err)
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/60")
+	if rec.DesignRound != 0 || len(o.prompts("ses_1")) != promptsBefore {
+		t.Fatalf("bare command must not start design or call model: rec=%+v prompts=%d->%d", rec, promptsBefore, len(o.prompts("ses_1")))
+	}
+
+	c = g.addComment(60, "alice", "@agent 开始方案")
+	ev = workflowEvent(event.DomainIssue, "comment", "created", "start-custom-1", 60, "alice")
+	ev.TriggerCommentID = c.ID
+	o.queueReplies("# 设计说明\n\n自定义启动命令生效。")
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("handle custom start command: %v", err)
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/60")
+	if rec.DesignRound != 1 || rec.DesignCommentID == 0 {
+		t.Fatalf("custom start command did not start design: %+v", rec)
+	}
+	issue = g.issue(60)
+	if !hasLabel(issue.Labels, "status/needs-design-review") || hasLabel(issue.Labels, "status/design-in-progress") {
+		t.Fatalf("labels after explicit design start = %v", issue.Labels)
+	}
+	last := g.commentsFor(60)[len(g.commentsFor(60))-1]
+	if !strings.Contains(last.Body, "自定义启动命令生效") {
+		t.Fatalf("design comment missing: %+v", last)
+	}
+}
+
 func TestWorkflowHumanConfirmationCommentApprovesWithoutModelTurn(t *testing.T) {
 	g, o, sup, store := newWorkflowFixture(t)
 	ctx := context.Background()
 	g.seedIssue(10, gitea.Issue{Title: "Design me", Body: "Need design", State: "open", User: gitea.User{Login: "alice"}})
-	g.addComment(10, "alice", "@agent please design")
+	g.addComment(10, "alice", "@agent 进入设计")
 	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "d1", 10, "alice")); err != nil {
 		t.Fatalf("handle d1: %v", err)
 	}
@@ -571,7 +663,7 @@ func TestWorkflowDesignReplayEditsOriginalRoundComment(t *testing.T) {
 	g, o, sup, store := newWorkflowFixture(t)
 	ctx := context.Background()
 	g.seedIssue(10, gitea.Issue{Title: "Design replay", Body: "Need design", State: "open", User: gitea.User{Login: "alice"}})
-	g.addComment(10, "alice", "@agent start design")
+	g.addComment(10, "alice", "@agent /design")
 	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "d1", 10, "alice")); err != nil {
 		t.Fatalf("handle d1: %v", err)
 	}
@@ -668,7 +760,7 @@ func TestWorkflowDesignApprovalReplayEditsConfirmationComment(t *testing.T) {
 	g, o, sup, store := newWorkflowFixture(t)
 	ctx := context.Background()
 	g.seedIssue(10, gitea.Issue{Title: "Approval replay", Body: "Need design", State: "open", User: gitea.User{Login: "alice"}})
-	g.addComment(10, "alice", "@agent please design")
+	g.addComment(10, "alice", "@agent 进入设计")
 	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "d1", 10, "alice")); err != nil {
 		t.Fatalf("handle d1: %v", err)
 	}
@@ -1093,7 +1185,7 @@ func TestWorkflowSemanticIssueAgentReplyOnlyModifyAndExactCommand(t *testing.T) 
 	sup.projects["demo"].Workflow.SemanticIntentEnabled = true
 	ctx := context.Background()
 	g.seedIssue(40, gitea.Issue{Title: "Semantic design", Body: "Need design", State: "open", User: gitea.User{Login: "alice"}})
-	g.addComment(40, "alice", "@agent 请先设计")
+	g.addComment(40, "alice", "@agent 进入设计")
 	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "sem-design-1", 40, "alice")); err != nil {
 		t.Fatalf("design start: %v", err)
 	}
@@ -1175,7 +1267,7 @@ func TestWorkflowSemanticIssueAgentCorrectsMalformedOutput(t *testing.T) {
 	sup.projects["demo"].Workflow.SemanticIntentEnabled = true
 	ctx := context.Background()
 	g.seedIssue(41, gitea.Issue{Title: "Protocol correction", Body: "Design", State: "open", User: gitea.User{Login: "alice"}})
-	g.addComment(41, "alice", "@agent 请设计")
+	g.addComment(41, "alice", "@agent 进入设计")
 	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "corr-1", 41, "alice")); err != nil {
 		t.Fatalf("design start: %v", err)
 	}
@@ -1541,7 +1633,7 @@ func TestWorkflowReplayDesignConfirmationUsesTriggerComment(t *testing.T) {
 	g, o, sup, store := newWorkflowFixture(t)
 	ctx := context.Background()
 	g.seedIssue(10, gitea.Issue{Title: "Replay approval", Body: "Need design", State: "open", User: gitea.User{Login: "alice"}})
-	g.addComment(10, "alice", "@agent please design")
+	g.addComment(10, "alice", "@agent 进入设计")
 	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "d1", 10, "alice")); err != nil {
 		t.Fatalf("handle d1: %v", err)
 	}
@@ -1995,7 +2087,7 @@ func TestWorkflowProcessingPlaceholderEditedInPlace(t *testing.T) {
 		sup.projects["demo"].Workflow.SemanticIntentEnabled = true
 		ctx := context.Background()
 		g.seedIssue(54, gitea.Issue{Title: "Semantic placeholder", Body: "Design", State: "open", User: gitea.User{Login: "alice"}})
-		g.addComment(54, "alice", "@agent 请设计")
+		g.addComment(54, "alice", "@agent 进入设计")
 		if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "ph-des-1", 54, "alice")); err != nil {
 			t.Fatalf("design start: %v", err)
 		}

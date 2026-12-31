@@ -378,9 +378,29 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 		}
 	}
 	labelTriggered := b.Kind == "label" && b.Action != "label_cleared" && hasTriggerLabel(project, labels)
+	startCommands := cfg.StartCommands
+	if len(startCommands) == 0 {
+		startCommands = designrules.DefaultStartCommands()
+	}
+	startCommandTriggered := false
+	for _, c := range newHuman {
+		if commentAddressedToBot(project, c) && isDesignStartCommand(c.Body, startCommands) {
+			startCommandTriggered = true
+			break
+		}
+	}
 
 	if !review {
-		if !mentionTriggered && !labelTriggered && !(b.Replay && replayDesign) {
+		if !startCommandTriggered && !labelTriggered && !(b.Replay && replayDesign) {
+			if mentionTriggered {
+				// An ordinary @bot/slash mention is not a design request. Let
+				// the generic trigger path reply/clarify without starting a
+				// design round or adding design labels.
+				dec.Handled = false
+				dec.Triggered = false
+				dec.Reason = "no design start command"
+				return dec, nil
+			}
 			if maxID > rec.LastCommentID {
 				rec.LastCommentID = maxID
 			}
@@ -760,6 +780,12 @@ func designConfirmationComment(comments []gitea.Comment, commands []string) (git
 // console can display the exact built-in rule set without a second copy.
 func isDesignConfirmation(body string, commands []string) bool {
 	return designrules.IsConfirmation(stripHiddenMarkers(body), commands)
+}
+
+// isDesignStartCommand detects an explicit human command to start a design
+// round. Ordinary @bot mentions are handled by the generic reply path instead.
+func isDesignStartCommand(body string, commands []string) bool {
+	return designrules.IsStartCommand(stripHiddenMarkers(body), commands)
 }
 
 type stateResource = state.ResourceState
