@@ -273,6 +273,13 @@ func (s *Supervisor) syncIssueDesignSummary(ctx context.Context, gc *gitea.Clien
 			designBody = s.findCommentBody(ctx, gc, b.Number, rec.ApprovedDesignCommentID)
 		}
 	}
+	if strings.TrimSpace(designBody) == "" && rec.DesignRound > 1 {
+		// Do not replace a previously synced revision summary with a partial
+		// status-only block when the canonical design comment cannot be read
+		// (deleted or transient fetch failure).
+		s.logf("worker: skip issue-design summary body key=%s: design comment #%d body unavailable", b.Key(), rec.DesignCommentID)
+		return
+	}
 	content := buildIssueDesignSummaryContent(rec, designBody, giteaResourceURL(project, b))
 	if content == "" {
 		return
