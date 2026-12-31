@@ -58,7 +58,7 @@ func buildSessionPermissionsWithMCP(profile string, explicit []settings.Permissi
 				continue
 			}
 			rules = append(rules, opencode.PermissionRule{
-				Action: "mcp__" + mcp.ServerName + "__" + tool, Resource: "*", Effect: "allow",
+				Action: mcp.ServerName + "_" + tool, Resource: "*", Effect: "allow",
 			})
 		}
 	}
@@ -71,7 +71,12 @@ func buildSessionPermissionsWithMCP(profile string, explicit []settings.Permissi
 	}
 	if mcp != nil && !mcp.Enabled {
 		// Explicitly deny MCP tools when the employee config has MCP disabled,
-		// even if a custom allow rule tries to grant them.
+		// even if a custom allow rule tries to grant them. Cover both the
+		// direct <server>_<tool> names and legacy/codemode mcp__ names.
+		serverName := strings.TrimSpace(mcp.ServerName)
+		if serverName != "" {
+			rules = append(rules, opencode.PermissionRule{Action: serverName + "_*", Resource: "*", Effect: "deny"})
+		}
 		rules = append(rules, opencode.PermissionRule{Action: "mcp__*", Resource: "*", Effect: "deny"})
 	}
 	if wsDir != "" && !hasExternal {
