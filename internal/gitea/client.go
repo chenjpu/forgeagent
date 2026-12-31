@@ -80,6 +80,7 @@ type Issue struct {
 	Assignees   []User         `json:"assignees"`
 	HTMLURL     string         `json:"html_url"`
 	PullRequest map[string]any `json:"pull_request,omitempty"`
+	PinOrder    int64          `json:"pin_order"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
 }
@@ -585,6 +586,56 @@ func (c *Client) EditIssueBody(ctx context.Context, number int, body string) err
 	}
 	path := "/issues/" + strconv.Itoa(number)
 	return c.do(ctx, http.MethodPatch, c.apiURL(path, nil), map[string]string{"body": body}, nil)
+}
+
+// ListPinnedIssues returns the repository's pinned issues. Pull requests are
+// excluded by the Gitea endpoint.
+func (c *Client) ListPinnedIssues(ctx context.Context) ([]Issue, error) {
+	var out []Issue
+	if err := c.do(ctx, http.MethodGet, c.apiURL("/issues/pinned", nil), nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// NewIssuePinsAllowed reports whether the repository still allows pinning new
+// issues.
+func (c *Client) NewIssuePinsAllowed(ctx context.Context) (bool, error) {
+	var out struct {
+		Issues       bool `json:"issues"`
+		PullRequests bool `json:"pull_requests"`
+	}
+	if err := c.do(ctx, http.MethodGet, c.apiURL("/new_pin_allowed", nil), nil, &out); err != nil {
+		return false, err
+	}
+	return out.Issues, nil
+}
+
+// PinIssue pins an issue in the repository.
+func (c *Client) PinIssue(ctx context.Context, number int) error {
+	if number <= 0 {
+		return errors.New("pin issue: invalid number")
+	}
+	path := "/issues/" + strconv.Itoa(number) + "/pin"
+	return c.do(ctx, http.MethodPost, c.apiURL(path, nil), nil, nil)
+}
+
+// UnpinIssue removes an issue's pin.
+func (c *Client) UnpinIssue(ctx context.Context, number int) error {
+	if number <= 0 {
+		return errors.New("unpin issue: invalid number")
+	}
+	path := "/issues/" + strconv.Itoa(number) + "/pin"
+	return c.do(ctx, http.MethodDelete, c.apiURL(path, nil), nil, nil)
+}
+
+// MoveIssuePin moves a pinned issue to the given position.
+func (c *Client) MoveIssuePin(ctx context.Context, number, position int) error {
+	if number <= 0 || position < 0 {
+		return errors.New("move issue pin: invalid number or position")
+	}
+	path := "/issues/" + strconv.Itoa(number) + "/pin/" + strconv.Itoa(position)
+	return c.do(ctx, http.MethodPatch, c.apiURL(path, nil), nil, nil)
 }
 
 // CollaboratorPermission returns the effective repository permission for a

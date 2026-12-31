@@ -25,6 +25,9 @@ service ProjectService {
   // StartProjectOnboarding creates/reuses an onboarding Issue and dispatches an
   // onboarding event so a worker can adapt the template and open a PR.
   rpc StartProjectOnboarding(StartProjectOnboardingRequest) returns (StartProjectOnboardingResponse);
+  // SyncWorkflowGuideIssue creates or updates the project's pinned workflow
+  // guide Issue from the effective project configuration.
+  rpc SyncWorkflowGuideIssue(SyncWorkflowGuideIssueRequest) returns (SyncWorkflowGuideIssueResponse);
 }
 
 // WebhookService checks and registers the per-project Gitea webhook.
@@ -255,6 +258,20 @@ message StartProjectOnboardingResponse {
   repeated string existing_files = 5;
   bool reused_issue = 6;
   string delivery = 7;
+}
+
+message SyncWorkflowGuideIssueRequest {
+  string project_id = 1;
+}
+
+message SyncWorkflowGuideIssueResponse {
+  string project_id = 1;
+  int32 issue_number = 2;
+  string issue_url = 3;
+  bool created = 4;
+  bool updated = 5;
+  bool pinned = 6;
+  string warning = 7;
 }
 
 message GetProjectRequest {
