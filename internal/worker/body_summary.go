@@ -4,11 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
 	"github.com/chenjpu/forgeagent/internal/state"
+)
+
+var (
+	summaryCommentRefRE = regexp.MustCompile(`评论\s*#(\d+)`)
+	summaryReviewRefRE  = regexp.MustCompile(`评审\s*#(\d+)`)
+	summaryInlineRefRE  = regexp.MustCompile(`行内\s*#(\d+)`)
+	summarySectionRefRE = regexp.MustCompile(`§\d+(?:\.\d+)*(?:[ \t]*[、,，/和及][ \t]*§\d+(?:\.\d+)*)*`)
 )
 
 const (
@@ -82,7 +90,70 @@ func extractMarkdownSection(body, headingPrefix string) string {
 	return truncateRunes(section, maxManagedSummaryRunes)
 }
 
-func buildIssueDesignSummaryContent(rec *state.ResourceState, designBody string) string {
+func markdownRef(label, url string) string {
+	if strings.TrimSpace(url) == "" {
+		return label
+	}
+	return "[" + label + "](" + url + ")"
+}
+
+func giteaResourceURL(project *ProjectConfig, b event.Event) string {
+	if project == nil {
+		return ""
+	}
+	base := strings.TrimRight(strings.TrimSpace(project.GiteaURL), "/")
+	repo := strings.Trim(strings.TrimSpace(project.Repo), "/")
+	if base == "" || repo == "" || b.Number <= 0 {
+		return ""
+	}
+	route := "issues"
+	if b.Domain == event.DomainPR {
+		route = "pulls"
+	}
+	return fmt.Sprintf("%s/%s/%s/%d", base, repo, route, b.Number)
+}
+
+func summaryCommentURL(baseURL string, id string) string {
+	if strings.TrimSpace(baseURL) == "" || strings.TrimSpace(id) == "" {
+		return ""
+	}
+	return baseURL + "#issuecomment-" + id
+}
+
+// linkifySummaryReferences converts stable IDs/section refs produced by the
+// prompt into deterministic Gitea links. Unknown/unavailable URLs stay as
+// plain text; the model never supplies raw URLs.
+func linkifySummaryReferences(section, resourceURL string, sectionURL string, isPR bool) string {
+	if strings.TrimSpace(section) == "" {
+		return section
+	}
+	out := summaryCommentRefRE.ReplaceAllStringFunc(section, func(m string) string {
+		id := summaryCommentRefRE.FindStringSubmatch(m)[1]
+		return markdownRef("评论 #"+id, summaryCommentURL(resourceURL, id))
+	})
+	out = summaryInlineRefRE.ReplaceAllStringFunc(out, func(m string) string {
+		id := summaryInlineRefRE.FindStringSubmatch(m)[1]
+		return markdownRef("行内 #"+id, summaryCommentURL(resourceURL, id))
+	})
+	out = summaryReviewRefRE.ReplaceAllStringFunc(out, func(m string) string {
+		id := summaryReviewRefRE.FindStringSubmatch(m)[1]
+		// Gitea review objects do not have a reliable public anchor across
+		// versions; link to the PR conversation where the review is shown.
+		target := ""
+		if isPR {
+			target = resourceURL
+		}
+		return markdownRef("评审 #"+id, target)
+	})
+	if strings.TrimSpace(sectionURL) != "" {
+		out = summarySectionRefRE.ReplaceAllStringFunc(out, func(m string) string {
+			return markdownRef(m, sectionURL)
+		})
+	}
+	return out
+}
+
+func buildIssueDesignSummaryContent(rec *state.ResourceState, designBody, issueURL string) string {
 	if rec == nil || rec.DesignRound <= 0 || rec.DesignCommentID <= 0 {
 		return ""
 	}
@@ -94,13 +165,15 @@ func buildIssueDesignSummaryContent(rec *state.ResourceState, designBody string)
 		status = "已批准"
 	}
 	fmt.Fprintf(&sb, "- 当前版本：r%d（%s）\n", rec.DesignRound, status)
-	fmt.Fprintf(&sb, "- 最新设计评论：#%d\n", rec.DesignCommentID)
+	designCommentURL := summaryCommentURL(issueURL, fmt.Sprintf("%d", rec.DesignCommentID))
+	fmt.Fprintf(&sb, "- 最新设计评论：%s\n", markdownRef("#"+fmt.Sprintf("%d", rec.DesignCommentID), designCommentURL))
 	approvedDesignID := rec.ApprovedDesignCommentID
 	if approvedDesignID <= 0 && approved {
 		approvedDesignID = rec.DesignCommentID
 	}
 	if approved && approvedDesignID > 0 && approvedDesignID != rec.DesignCommentID {
-		fmt.Fprintf(&sb, "- 已批准设计评论：#%d\n", approvedDesignID)
+		approvedURL := summaryCommentURL(issueURL, fmt.Sprintf("%d", approvedDesignID))
+		fmt.Fprintf(&sb, "- 已批准设计评论：%s\n", markdownRef("#"+fmt.Sprintf("%d", approvedDesignID), approvedURL))
 	}
 	if approved {
 		if actor := strings.TrimSpace(rec.ApprovedBy); actor != "" {
@@ -112,6 +185,7 @@ func buildIssueDesignSummaryContent(rec *state.ResourceState, designBody string)
 	}
 	section := extractMarkdownSection(stripHiddenMarkers(designBody), "## 本版修订摘要")
 	if section != "" {
+		section = linkifySummaryReferences(section, issueURL, designCommentURL, false)
 		sb.WriteString("\n")
 		sb.WriteString(section)
 		sb.WriteString("\n")
@@ -121,7 +195,7 @@ func buildIssueDesignSummaryContent(rec *state.ResourceState, designBody string)
 	return strings.TrimSpace(sb.String())
 }
 
-func buildPRReviewSummaryContent(rec *state.ResourceState, head, branch string, replyCommentID int64, replyBody string) string {
+func buildPRReviewSummaryContent(rec *state.ResourceState, head, branch string, replyCommentID int64, replyBody, prURL string) string {
 	if rec == nil || replyCommentID <= 0 {
 		return ""
 	}
@@ -134,12 +208,14 @@ func buildPRReviewSummaryContent(rec *state.ResourceState, head, branch string, 
 		}
 		fmt.Fprintf(&sb, "- 当前 head：`%s`\n", short)
 	}
-	fmt.Fprintf(&sb, "- 最新修复回复：#%d\n", replyCommentID)
+	replyURL := summaryCommentURL(prURL, fmt.Sprintf("%d", replyCommentID))
+	fmt.Fprintf(&sb, "- 最新修复回复：%s\n", markdownRef("#"+fmt.Sprintf("%d", replyCommentID), replyURL))
 	if branch = strings.TrimSpace(branch); branch != "" {
 		fmt.Fprintf(&sb, "- 分支：`%s`\n", branch)
 	}
 	section := extractMarkdownSection(stripHiddenMarkers(replyBody), "## 本轮评审处理摘要")
 	if section != "" {
+		section = linkifySummaryReferences(section, prURL, replyURL, true)
 		sb.WriteString("\n")
 		sb.WriteString(section)
 		sb.WriteString("\n")
@@ -187,7 +263,7 @@ func (s *Supervisor) findCommentBody(ctx context.Context, gc *gitea.Client, numb
 	return ""
 }
 
-func (s *Supervisor) syncIssueDesignSummary(ctx context.Context, gc *gitea.Client, b event.Event, rec *state.ResourceState, designBody string) {
+func (s *Supervisor) syncIssueDesignSummary(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, rec *state.ResourceState, designBody string) {
 	if rec == nil || rec.DesignRound <= 0 || rec.DesignCommentID <= 0 {
 		return
 	}
@@ -197,14 +273,14 @@ func (s *Supervisor) syncIssueDesignSummary(ctx context.Context, gc *gitea.Clien
 			designBody = s.findCommentBody(ctx, gc, b.Number, rec.ApprovedDesignCommentID)
 		}
 	}
-	content := buildIssueDesignSummaryContent(rec, designBody)
+	content := buildIssueDesignSummaryContent(rec, designBody, giteaResourceURL(project, b))
 	if content == "" {
 		return
 	}
 	s.updateManagedBodyBlock(ctx, gc, b, issueDesignSummaryStartMarker, issueDesignSummaryEndMarker, content, "issue-design")
 }
 
-func (s *Supervisor) syncPRReviewSummary(ctx context.Context, gc *gitea.Client, b event.Event, rec *state.ResourceState, replyBody string, replyCommentID int64) {
+func (s *Supervisor) syncPRReviewSummary(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, rec *state.ResourceState, replyBody string, replyCommentID int64) {
 	if rec == nil || replyCommentID <= 0 {
 		return
 	}
@@ -222,7 +298,7 @@ func (s *Supervisor) syncPRReviewSummary(ctx context.Context, gc *gitea.Client, 
 			s.logf("worker: sync PR summary body preload key=%s failed: %v", b.Key(), err)
 		}
 	}
-	content := buildPRReviewSummaryContent(rec, head, branch, replyCommentID, replyBody)
+	content := buildPRReviewSummaryContent(rec, head, branch, replyCommentID, replyBody, giteaResourceURL(project, b))
 	if content == "" {
 		return
 	}

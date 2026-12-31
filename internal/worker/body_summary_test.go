@@ -62,11 +62,15 @@ func TestWorkflowIssueDesignSummaryBodyBlock(t *testing.T) {
 		t.Fatalf("r1: %v", err)
 	}
 	rec, _, _ := sup.store.Resource("gitea/demo/issue/70")
+	r1DesignID := rec.DesignCommentID
+	issueURL := strings.TrimRight(g.server.URL, "/") + "/o/r/issues/70"
 	body := g.issue(70).Body
+	r1DesignLink := "最新设计评论：[#" + int64String(rec.DesignCommentID) + "](" +
+		issueURL + "#issuecomment-" + int64String(rec.DesignCommentID) + ")"
 	for _, want := range []string{
 		issueDesignSummaryStartMarker, issueDesignSummaryEndMarker,
 		"## 最新设计状态", "当前版本：r1（待评审）",
-		"最新设计评论：#" + int64String(rec.DesignCommentID),
+		r1DesignLink,
 		"暂无多轮修订摘要", "Original issue description",
 	} {
 		if !strings.Contains(body, want) {
@@ -85,11 +89,15 @@ func TestWorkflowIssueDesignSummaryBodyBlock(t *testing.T) {
 	}
 	rec, _, _ = sup.store.Resource("gitea/demo/issue/70")
 	body = g.issue(70).Body
+	r2DesignLink := issueURL + "#issuecomment-" + int64String(rec.DesignCommentID)
+	commentLink := "[" + "评论 #" + int64String(c.ID) + "](" + issueURL + "#issuecomment-" + int64String(c.ID) + ")"
+	r1ID := int64String(r1DesignID)
 	for _, want := range []string{
 		"当前版本：r2（待评审）",
 		"## 本版修订摘要（r2）",
-		"| 评论 #" + int64String(c.ID) + " @alice | 补充回滚方案 |",
-		"上一版设计：r1（评论 #",
+		"| " + commentLink + " @alice | 补充回滚方案 |",
+		"[§4](" + r2DesignLink + ") 回滚",
+		"上一版设计：r1（[评论 #" + r1ID + "](" + issueURL + "#issuecomment-" + r1ID + ")）",
 		"Original issue description",
 	} {
 		if !strings.Contains(body, want) {
@@ -107,7 +115,7 @@ func TestWorkflowIssueDesignSummaryBodyBlock(t *testing.T) {
 		t.Fatalf("approve: %v", err)
 	}
 	body = g.issue(70).Body
-	for _, want := range []string{"已批准", "批准人：@alice", "批准时间：", "Original issue description"} {
+	for _, want := range []string{"已批准", "批准人：@alice", "批准时间：", "Original issue description", "[§4](" + r2DesignLink + ")"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("approved issue body missing %q:\n%s", want, body)
 		}
@@ -131,7 +139,7 @@ func TestWorkflowPRReviewSummaryBodyBlock(t *testing.T) {
 	g.seedPR(71, pr, gitea.Issue{State: "open", Body: "Original PR body", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
 	g.status["pr-summary-head"] = "success"
 	g.addReview(71, gitea.Review{ID: 1, State: "REQUEST_CHANGES", Body: "请修复边界", User: gitea.User{Login: "alice"}, CommitID: "pr-summary-head"})
-	o.queueReplies("## 本轮评审处理摘要\n\n| 来源 | 评审意见 | 处理结果 | 代码/验证 |\n|---|---|---|---|\n| 评审 #1 @alice | 请修复边界 | 已修复 | internal/x.go；测试通过 |\n\n修复完成。")
+	o.queueReplies("## 本轮评审处理摘要\n\n| 来源 | 评审意见 | 处理结果 | 代码/验证 |\n|---|---|---|---|\n| 评审 #1 @alice | 请修复边界 | 已修复 | internal/x.go；测试通过 |\n| 行内 #7 @alice `x.go:1` | 补充校验 | 已修复 | internal/x.go；测试通过 |\n\n修复完成。")
 	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review", "submitted", "pr-sum-1", 71, "alice")); err != nil {
 		t.Fatalf("pr repair: %v", err)
 	}
@@ -148,14 +156,16 @@ func TestWorkflowPRReviewSummaryBodyBlock(t *testing.T) {
 	if replyID == 0 {
 		t.Fatalf("missing PR repair reply with summary: %+v", g.commentsFor(71))
 	}
+	prURL := strings.TrimRight(g.server.URL, "/") + "/o/r/pulls/71"
 	body := g.issue(71).Body
 	for _, want := range []string{
 		prReviewSummaryStartMarker, prReviewSummaryEndMarker,
 		"## 最新评审修复状态", "当前 head：`pr-summa`",
-		"最新修复回复：#" + int64String(replyID),
+		"最新修复回复：[#" + int64String(replyID) + "](" + prURL + "#issuecomment-" + int64String(replyID) + ")",
 		"分支：`feat/pr-summary`",
 		"## 本轮评审处理摘要",
-		"| 评审 #1 @alice | 请修复边界 | 已修复 |",
+		"| [评审 #1](" + prURL + ") @alice | 请修复边界 | 已修复 |",
+		"[行内 #7](" + prURL + "#issuecomment-7)",
 		"Original PR body",
 	} {
 		if !strings.Contains(body, want) {

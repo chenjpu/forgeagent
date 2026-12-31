@@ -2116,7 +2116,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}); err != nil {
 			s.logf("worker: record reply audit failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
 		}
-		s.syncIssueDesignSummary(ctx, gc, b, &rec, reply)
+		s.syncIssueDesignSummary(ctx, gc, project, b, &rec, reply)
 	} else if hasCommentWithDelivery(res.comments, b.Delivery) {
 		s.logf("worker: reply already posted key=%s delivery=%s; skipping duplicate", b.Key(), b.Delivery)
 		rec.ReplyPlaceholderID = 0
@@ -2179,7 +2179,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}
 	}
 	if workflowTurn && wf != nil && wf.Action == "pr_repair" && b.Domain == event.DomainPR && replyCommentID > 0 {
-		s.syncPRReviewSummary(ctx, gc, b, &rec, reply, replyCommentID)
+		s.syncPRReviewSummary(ctx, gc, project, b, &rec, reply, replyCommentID)
 	}
 
 	now := s.now().UTC().Format(time.RFC3339)
