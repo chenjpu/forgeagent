@@ -121,13 +121,15 @@ func TestSupervisorPublishFlowIdempotentRetryAndFollowUp(t *testing.T) {
 	f.g.seedIssue(21, gitea.Issue{Title: "Fix widget", Body: "The widget is broken.", State: "open"})
 	f.g.addHumanComment(21, "alice", "@agent please fix it")
 
-	// First attempt: push succeeds, PR creation fails -> no comment, pending kept.
+	// First attempt: push succeeds, PR creation fails -> pending kept and the
+	// processing placeholder is edited to a failure notice (no reply/publish suffix).
 	f.g.failNextPRCreates(1)
 	if err := f.sup.handle(ctx, issueCommentEvent("pub-1", 21)); err == nil {
 		t.Fatal("expected error when PR creation fails")
 	}
-	if comments := f.g.commentsFor(21); len(comments) != 1 {
-		t.Fatalf("failed publish posted a comment: %+v", comments)
+	if comments := f.g.commentsFor(21); len(comments) != 2 ||
+		!strings.Contains(comments[1].Body, "处理失败") || strings.Contains(comments[1].Body, "已推送分支") {
+		t.Fatalf("failed publish placeholder state: %+v", comments)
 	}
 	if f.processed("demo:pub-1") || f.pendingCount() != 1 {
 		t.Fatalf("failed publish should stay pending: processed=%v pending=%d", f.processed("demo:pub-1"), f.pendingCount())

@@ -1088,6 +1088,117 @@ func TestWorkflowMergeCommandSkipRepliesWithReason(t *testing.T) {
 	})
 }
 
+func TestWorkflowSemanticIssueAgentReplyOnlyModifyAndExactCommand(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	sup.projects["demo"].Workflow.SemanticIntentEnabled = true
+	ctx := context.Background()
+	g.seedIssue(40, gitea.Issue{Title: "Semantic design", Body: "Need design", State: "open", User: gitea.User{Login: "alice"}})
+	g.addComment(40, "alice", "@agent 请先设计")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "sem-design-1", 40, "alice")); err != nil {
+		t.Fatalf("design start: %v", err)
+	}
+	comments := g.commentsFor(40)
+	if len(comments) != 2 || !hasLabel(g.issue(40).Labels, "status/needs-design-review") {
+		t.Fatalf("after design start comments=%d labels=%v", len(comments), g.issue(40).Labels)
+	}
+	designBody := comments[1].Body
+
+	// Non-exact semantic confirmation -> agent returns reply_only: no approval,
+	// no design comment rewrite, no new design round.
+	c := g.addComment(40, "alice", "@agent 开始开发吧")
+	ev := workflowEvent(event.DomainIssue, "comment", "created", "sem-reply-1", 40, "alice")
+	ev.TriggerCommentID = c.ID
+	o.queueReplies("FORGEAGENT_ACTION=reply_only\n\n这条评论未精确匹配确认命令，请回复：`@agent 确定，进入开发`。")
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("semantic reply: %v", err)
+	}
+	comments = g.commentsFor(40)
+	if len(comments) != 4 || comments[1].Body != designBody {
+		t.Fatalf("reply_only must not rewrite design comment: count=%d design=%q", len(comments), comments[1].Body)
+	}
+	if last := comments[len(comments)-1]; last.User.Login != "botuser" || !strings.Contains(last.Body, "未精确匹配确认命令") {
+		t.Fatalf("reply_only comment = %+v", last)
+	}
+	if hasLabel(g.issue(40).Labels, "status/design-approved") {
+		t.Fatalf("reply_only must not approve design: labels=%v", g.issue(40).Labels)
+	}
+	rec, _, _ := store.Resource("gitea/demo/issue/40")
+	if rec.DesignRound != 1 {
+		t.Fatalf("reply_only changed design round: %+v", rec)
+	}
+	prompt2 := o.prompts("ses_1")[1]
+	if !strings.Contains(prompt2, "FORGEAGENT_ACTION=modify_design") ||
+		!strings.Contains(prompt2, "FORGEAGENT_ACTION=reply_only") ||
+		!strings.Contains(prompt2, "确定，进入开发") || !strings.Contains(prompt2, "read-only Gitea MCP") {
+		t.Fatalf("semantic prompt missing protocol/commands/MCP guidance:\n%s", prompt2)
+	}
+
+	// Concrete design modification -> agent returns modify_design: create a new
+	// design round comment, still unapproved.
+	c = g.addComment(40, "alice", "@agent 请补充回滚方案")
+	ev = workflowEvent(event.DomainIssue, "comment", "created", "sem-modify-1", 40, "alice")
+	ev.TriggerCommentID = c.ID
+	o.queueReplies("FORGEAGENT_ACTION=modify_design\n\n# 设计说明（修订）\n\n补充回滚方案。")
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("semantic modify: %v", err)
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/40")
+	if rec.DesignRound != 2 || rec.DesignCommentID == 0 {
+		t.Fatalf("modify_design state = %+v", rec)
+	}
+	if hasLabel(g.issue(40).Labels, "status/design-approved") || !hasLabel(g.issue(40).Labels, "status/needs-design-review") {
+		t.Fatalf("modify_design labels = %v", g.issue(40).Labels)
+	}
+	last := g.commentsFor(40)[len(g.commentsFor(40))-1]
+	if !strings.Contains(last.Body, "设计说明（修订）") || !strings.Contains(last.Body, "forgeagent:v1 delivery=sem-modify-1") {
+		t.Fatalf("modify design comment = %+v", last)
+	}
+
+	// Exact confirmation still deterministically approves without a model call.
+	beforePrompts := len(o.prompts("ses_1"))
+	c = g.addComment(40, "alice", "@agent 确定，进入开发")
+	ev = workflowEvent(event.DomainIssue, "comment", "created", "sem-exact-approve", 40, "alice")
+	ev.TriggerCommentID = c.ID
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("exact confirm: %v", err)
+	}
+	if len(o.prompts("ses_1")) != beforePrompts {
+		t.Fatalf("exact confirmation must not call model: %d -> %d", beforePrompts, len(o.prompts("ses_1")))
+	}
+	if !hasLabel(g.issue(40).Labels, "status/design-approved") {
+		t.Fatalf("exact confirmation not approved: %v", g.issue(40).Labels)
+	}
+}
+
+func TestWorkflowSemanticIssueAgentCorrectsMalformedOutput(t *testing.T) {
+	g, o, sup, _ := newWorkflowFixture(t)
+	sup.projects["demo"].Workflow.SemanticIntentEnabled = true
+	ctx := context.Background()
+	g.seedIssue(41, gitea.Issue{Title: "Protocol correction", Body: "Design", State: "open", User: gitea.User{Login: "alice"}})
+	g.addComment(41, "alice", "@agent 请设计")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "corr-1", 41, "alice")); err != nil {
+		t.Fatalf("design start: %v", err)
+	}
+	c := g.addComment(41, "alice", "@agent 开始做吧")
+	ev := workflowEvent(event.DomainIssue, "comment", "created", "corr-2", 41, "alice")
+	ev.TriggerCommentID = c.ID
+	o.queueReplies("plain text without action header", "FORGEAGENT_ACTION=reply_only\n\n请使用精确确认命令。")
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("semantic correction: %v", err)
+	}
+	prompts := o.prompts("ses_1")
+	if len(prompts) != 3 || !strings.Contains(prompts[2], "FORGEAGENT_ACTION=modify_design") {
+		t.Fatalf("expected correction prompt after malformed output, prompts=%d", len(prompts))
+	}
+	comments := g.commentsFor(41)
+	if len(comments) != 4 || !strings.Contains(comments[len(comments)-1].Body, "请使用精确确认命令") {
+		t.Fatalf("corrected reply comments = %#v", comments)
+	}
+	if hasLabel(g.issue(41).Labels, "status/design-approved") {
+		t.Fatalf("malformed/corrected flow must not approve: %v", g.issue(41).Labels)
+	}
+}
+
 func TestWorkflowIgnoredMentionRepliesWithReasonAndSuggestion(t *testing.T) {
 	g, o, sup, store := newWorkflowFixture(t)
 	ctx := context.Background()
@@ -1700,4 +1811,123 @@ func TestWorkflowOnboardingEventCreatesIssuePR(t *testing.T) {
 		!strings.Contains(prompts[0], "TEMPLATE BODY FOR ONBOARDING") {
 		t.Fatalf("onboarding prompt missing instructions/template:\n%s", prompts[0])
 	}
+}
+
+func TestWorkflowProcessingPlaceholderEditedInPlace(t *testing.T) {
+	t.Run("PR repair", func(t *testing.T) {
+		g, o, sup, _ := newWorkflowFixture(t)
+		ctx := context.Background()
+		pr := gitea.PullRequest{
+			Title: "PR placeholder", State: "open", Mergeable: true,
+			User: gitea.User{Login: "alice"}, CreatedAt: time.Now().UTC().Add(-time.Minute),
+		}
+		pr.Head.Ref = "feat/placeholder"
+		pr.Head.SHA = "placeholder-head"
+		pr.Base.Ref = "main"
+		pr.RequestedReviewers = []gitea.User{{Login: "alice"}}
+		pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+		g.seedPR(52, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+		g.status["placeholder-head"] = "success"
+		c := g.addComment(52, "alice", "@agent 请解释这个改动")
+		var during []gitea.Comment
+		o.setOnPrompt(func(_, _ string) {
+			during = g.commentsFor(52)
+		})
+		o.queueReplies("这是改动说明。")
+		ev := workflowEvent(event.DomainPR, "comment", "created", "ph-pr-1", 52, "alice")
+		ev.TriggerCommentID = c.ID
+		if err := sup.handle(ctx, ev); err != nil {
+			t.Fatalf("handle PR placeholder: %v", err)
+		}
+		placeholderID := int64(0)
+		for _, cm := range during {
+			if cm.User.Login == "botuser" && strings.Contains(cm.Body, "正在处理中") &&
+				strings.Contains(cm.Body, "forgeagent:placeholder delivery=ph-pr-1") {
+				placeholderID = cm.ID
+				break
+			}
+		}
+		if placeholderID == 0 {
+			t.Fatalf("PR processing placeholder not present during model turn: %#v", during)
+		}
+		comments := g.commentsFor(52)
+		if len(comments) != 2 {
+			t.Fatalf("PR comments after reply = %d, want 2 (human + placeholder edited): %#v", len(comments), comments)
+		}
+		last := comments[len(comments)-1]
+		if last.ID != placeholderID || last.User.Login != "botuser" ||
+			!strings.Contains(last.Body, "这是改动说明") || strings.Contains(last.Body, "正在处理中") {
+			t.Fatalf("PR placeholder not edited in place: %+v placeholderID=%d", last, placeholderID)
+		}
+	})
+
+	t.Run("Issue generic reply", func(t *testing.T) {
+		g, o, sup, _ := newWorkflowFixture(t)
+		sup.projects["demo"].Workflow.Enabled = false
+		ctx := context.Background()
+		g.seedIssue(53, gitea.Issue{Title: "Placeholder issue", Body: "Explain bug", State: "open", User: gitea.User{Login: "alice"}})
+		c := g.addComment(53, "alice", "@agent 请解释这个 Bug")
+		var during []gitea.Comment
+		o.setOnPrompt(func(_, _ string) {
+			during = g.commentsFor(53)
+		})
+		o.queueReplies("这是问题解释。")
+		ev := workflowEvent(event.DomainIssue, "comment", "created", "ph-issue-1", 53, "alice")
+		ev.TriggerCommentID = c.ID
+		if err := sup.handle(ctx, ev); err != nil {
+			t.Fatalf("handle issue placeholder: %v", err)
+		}
+		placeholderID := int64(0)
+		for _, cm := range during {
+			if cm.User.Login == "botuser" && strings.Contains(cm.Body, "正在处理中") {
+				placeholderID = cm.ID
+				break
+			}
+		}
+		if placeholderID == 0 {
+			t.Fatalf("Issue processing placeholder not present during model turn: %#v", during)
+		}
+		comments := g.commentsFor(53)
+		if len(comments) != 2 || comments[1].ID != placeholderID || !strings.Contains(comments[1].Body, "这是问题解释") {
+			t.Fatalf("Issue placeholder not edited in place: %#v placeholderID=%d", comments, placeholderID)
+		}
+	})
+
+	t.Run("Issue semantic design agent", func(t *testing.T) {
+		g, o, sup, _ := newWorkflowFixture(t)
+		sup.projects["demo"].Workflow.SemanticIntentEnabled = true
+		ctx := context.Background()
+		g.seedIssue(54, gitea.Issue{Title: "Semantic placeholder", Body: "Design", State: "open", User: gitea.User{Login: "alice"}})
+		g.addComment(54, "alice", "@agent 请设计")
+		if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "ph-des-1", 54, "alice")); err != nil {
+			t.Fatalf("design start: %v", err)
+		}
+		c := g.addComment(54, "alice", "@agent 请补充回滚方案")
+		var during []gitea.Comment
+		o.setOnPrompt(func(_, _ string) {
+			during = g.commentsFor(54)
+		})
+		o.queueReplies("FORGEAGENT_ACTION=modify_design\n\n# 修订设计\n\n补充回滚。")
+		ev := workflowEvent(event.DomainIssue, "comment", "created", "ph-des-2", 54, "alice")
+		ev.TriggerCommentID = c.ID
+		if err := sup.handle(ctx, ev); err != nil {
+			t.Fatalf("semantic modify placeholder: %v", err)
+		}
+		phID := int64(0)
+		for _, cm := range during {
+			if cm.User.Login == "botuser" && strings.Contains(cm.Body, "正在处理中") &&
+				strings.Contains(cm.Body, "forgeagent:placeholder delivery=ph-des-2") {
+				phID = cm.ID
+				break
+			}
+		}
+		if phID == 0 {
+			t.Fatalf("semantic design processing placeholder not present during model turn: %#v", during)
+		}
+		comments := g.commentsFor(54)
+		last := comments[len(comments)-1]
+		if last.ID != phID || !strings.Contains(last.Body, "修订设计") || strings.Contains(last.Body, "正在处理中") {
+			t.Fatalf("semantic placeholder not edited into design comment: last=%+v phID=%d", last, phID)
+		}
+	})
 }
