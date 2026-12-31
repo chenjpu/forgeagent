@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/chenjpu/forgeagent/internal/event"
@@ -24,7 +25,7 @@ const (
 	issueDesignSummaryEndMarker   = "<!-- forgeagent:design-summary:end -->"
 	prReviewSummaryStartMarker    = "<!-- forgeagent:pr-review-summary:start -->"
 	prReviewSummaryEndMarker      = "<!-- forgeagent:pr-review-summary:end -->"
-	maxManagedSummaryRunes        = 6000
+	maxSummaryHistory             = 8
 )
 
 // upsertManagedBodyBlock inserts or replaces one marker-delimited block while
@@ -59,35 +60,15 @@ func upsertManagedBodyBlock(body, start, end, content string) (string, bool, err
 	return newBody, newBody != body, nil
 }
 
-// extractMarkdownSection returns the markdown section whose heading starts
-// with headingPrefix (for example "## 本版修订摘要") up to the next ##/###
-// heading, bounded to a safe size.
-func extractMarkdownSection(body, headingPrefix string) string {
-	normalized := strings.ReplaceAll(body, "\r\n", "\n")
-	lines := strings.Split(normalized, "\n")
-	start := -1
-	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), headingPrefix) {
-			start = i
-			break
-		}
+func isMarkdownHeading(trimmed string) bool {
+	if !strings.HasPrefix(trimmed, "#") {
+		return false
 	}
-	if start < 0 {
-		return ""
+	n := 0
+	for n < len(trimmed) && trimmed[n] == '#' {
+		n++
 	}
-	out := []string{strings.TrimSpace(lines[start])}
-	for i := start + 1; i < len(lines); i++ {
-		trimmed := strings.TrimSpace(lines[i])
-		if strings.HasPrefix(trimmed, "## ") || strings.HasPrefix(trimmed, "### ") {
-			break
-		}
-		out = append(out, lines[i])
-	}
-	section := strings.TrimSpace(strings.Join(out, "\n"))
-	if section == "" {
-		return ""
-	}
-	return truncateRunes(section, maxManagedSummaryRunes)
+	return n >= 1 && n <= 6 && (n == len(trimmed) || trimmed[n] == ' ')
 }
 
 func markdownRef(label, url string) string {
@@ -153,7 +134,93 @@ func linkifySummaryReferences(section, resourceURL string, sectionURL string, is
 	return out
 }
 
-func buildIssueDesignSummaryContent(rec *state.ResourceState, designBody, issueURL string) string {
+// linkifySummarySection rewrites only the specified summary section of a
+// canonical design/repair comment, leaving the rest of the comment untouched.
+func linkifySummarySection(body, headingPrefix, resourceURL, sectionURL string, isPR bool) string {
+	if strings.TrimSpace(body) == "" {
+		return body
+	}
+	normalized := strings.ReplaceAll(body, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
+	start := -1
+	for i, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), headingPrefix) {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		return body
+	}
+	end := len(lines)
+	for i := start + 1; i < len(lines); i++ {
+		if isMarkdownHeading(strings.TrimSpace(lines[i])) {
+			end = i
+			break
+		}
+	}
+	section := strings.Join(lines[start:end], "\n")
+	linked := linkifySummaryReferences(section, resourceURL, sectionURL, isPR)
+	out := make([]string, 0, len(lines))
+	out = append(out, lines[:start]...)
+	out = append(out, strings.Split(linked, "\n")...)
+	out = append(out, lines[end:]...)
+	return strings.Join(out, "\n")
+}
+
+func appendDesignHistory(existing []state.DesignHistoryRef, round int, commentID int64) []state.DesignHistoryRef {
+	if round <= 0 || commentID <= 0 {
+		return existing
+	}
+	out := make([]state.DesignHistoryRef, 0, len(existing)+1)
+	replaced := false
+	for _, h := range existing {
+		if h.Round == round {
+			if !replaced {
+				out = append(out, state.DesignHistoryRef{Round: round, CommentID: commentID})
+				replaced = true
+			}
+			continue
+		}
+		out = append(out, h)
+	}
+	if !replaced {
+		out = append(out, state.DesignHistoryRef{Round: round, CommentID: commentID})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Round < out[j].Round })
+	if len(out) > maxSummaryHistory {
+		out = out[len(out)-maxSummaryHistory:]
+	}
+	return out
+}
+
+func appendPRRepairHistory(existing []state.PRRepairHistoryRef, commentID int64, head string) []state.PRRepairHistoryRef {
+	if commentID <= 0 {
+		return existing
+	}
+	head = strings.TrimSpace(head)
+	out := make([]state.PRRepairHistoryRef, 0, len(existing)+1)
+	replaced := false
+	for _, h := range existing {
+		if h.CommentID == commentID {
+			if !replaced {
+				out = append(out, state.PRRepairHistoryRef{CommentID: commentID, HeadSHA: head})
+				replaced = true
+			}
+			continue
+		}
+		out = append(out, h)
+	}
+	if !replaced {
+		out = append(out, state.PRRepairHistoryRef{CommentID: commentID, HeadSHA: head})
+	}
+	if len(out) > maxSummaryHistory {
+		out = out[len(out)-maxSummaryHistory:]
+	}
+	return out
+}
+
+func buildIssueDesignSummaryContent(rec *state.ResourceState, issueURL string) string {
 	if rec == nil || rec.DesignRound <= 0 || rec.DesignCommentID <= 0 {
 		return ""
 	}
@@ -164,9 +231,10 @@ func buildIssueDesignSummaryContent(rec *state.ResourceState, designBody, issueU
 	if approved {
 		status = "已批准"
 	}
-	fmt.Fprintf(&sb, "- 当前版本：r%d（%s）\n", rec.DesignRound, status)
-	designCommentURL := summaryCommentURL(issueURL, fmt.Sprintf("%d", rec.DesignCommentID))
-	fmt.Fprintf(&sb, "- 最新设计评论：%s\n", markdownRef("#"+fmt.Sprintf("%d", rec.DesignCommentID), designCommentURL))
+	designCommentID := fmt.Sprintf("%d", rec.DesignCommentID)
+	designCommentURL := summaryCommentURL(issueURL, designCommentID)
+	fmt.Fprintf(&sb, "- 当前版本：r%d（%s）%s\n",
+		rec.DesignRound, status, markdownRef("#"+designCommentID, designCommentURL))
 	approvedDesignID := rec.ApprovedDesignCommentID
 	if approvedDesignID <= 0 && approved {
 		approvedDesignID = rec.DesignCommentID
@@ -183,19 +251,26 @@ func buildIssueDesignSummaryContent(rec *state.ResourceState, designBody, issueU
 			fmt.Fprintf(&sb, "- 批准时间：%s\n", at)
 		}
 	}
-	section := extractMarkdownSection(stripHiddenMarkers(designBody), "## 本版修订摘要")
-	if section != "" {
-		section = linkifySummaryReferences(section, issueURL, designCommentURL, false)
-		sb.WriteString("\n")
-		sb.WriteString(section)
-		sb.WriteString("\n")
-	} else if rec.DesignRound <= 1 {
-		sb.WriteString("\n- 设计摘要：初始设计（r1），暂无多轮修订摘要。\n")
+	history := appendDesignHistory(rec.DesignHistory, rec.DesignRound, rec.DesignCommentID)
+	var links []string
+	for _, h := range history {
+		// 当前最新轮次已在状态/最新设计评论行展示，历史只列此前轮次，避免同一链接重复。
+		if h.Round == rec.DesignRound || h.CommentID == rec.DesignCommentID {
+			continue
+		}
+		if approved && approvedDesignID > 0 && h.CommentID == approvedDesignID {
+			continue
+		}
+		url := summaryCommentURL(issueURL, fmt.Sprintf("%d", h.CommentID))
+		links = append(links, fmt.Sprintf("r%d %s", h.Round, markdownRef("#"+fmt.Sprintf("%d", h.CommentID), url)))
+	}
+	if len(links) > 0 {
+		fmt.Fprintf(&sb, "- 历史设计：%s\n", strings.Join(links, " · "))
 	}
 	return strings.TrimSpace(sb.String())
 }
 
-func buildPRReviewSummaryContent(rec *state.ResourceState, head, branch string, replyCommentID int64, replyBody, prURL string) string {
+func buildPRReviewSummaryContent(rec *state.ResourceState, head, branch string, replyCommentID int64, prURL string) string {
 	if rec == nil || replyCommentID <= 0 {
 		return ""
 	}
@@ -209,16 +284,30 @@ func buildPRReviewSummaryContent(rec *state.ResourceState, head, branch string, 
 		fmt.Fprintf(&sb, "- 当前 head：`%s`\n", short)
 	}
 	replyURL := summaryCommentURL(prURL, fmt.Sprintf("%d", replyCommentID))
-	fmt.Fprintf(&sb, "- 最新修复回复：%s\n", markdownRef("#"+fmt.Sprintf("%d", replyCommentID), replyURL))
+	fmt.Fprintf(&sb, "- 最新修复回复：%s\n",
+		markdownRef("#"+fmt.Sprintf("%d", replyCommentID), replyURL))
 	if branch = strings.TrimSpace(branch); branch != "" {
 		fmt.Fprintf(&sb, "- 分支：`%s`\n", branch)
 	}
-	section := extractMarkdownSection(stripHiddenMarkers(replyBody), "## 本轮评审处理摘要")
-	if section != "" {
-		section = linkifySummaryReferences(section, prURL, replyURL, true)
-		sb.WriteString("\n")
-		sb.WriteString(section)
-		sb.WriteString("\n")
+	history := appendPRRepairHistory(rec.PRRepairHistory, replyCommentID, head)
+	var links []string
+	for _, h := range history {
+		// 最新修复回复已单独展示，历史只列此前的修复回复。
+		if h.CommentID == replyCommentID {
+			continue
+		}
+		url := summaryCommentURL(prURL, fmt.Sprintf("%d", h.CommentID))
+		label := "#" + fmt.Sprintf("%d", h.CommentID)
+		if short := strings.TrimSpace(h.HeadSHA); short != "" {
+			if len(short) > 8 {
+				short = short[:8]
+			}
+			label += "（" + short + "）"
+		}
+		links = append(links, markdownRef(label, url))
+	}
+	if len(links) > 0 {
+		fmt.Fprintf(&sb, "- 历史修复：%s\n", strings.Join(links, " · "))
 	}
 	return strings.TrimSpace(sb.String())
 }
@@ -247,47 +336,18 @@ func (s *Supervisor) updateManagedBodyBlock(ctx context.Context, gc *gitea.Clien
 	s.logf("worker: synced %s summary body key=%s bytes=%d", kind, b.Key(), len(newBody))
 }
 
-func (s *Supervisor) findCommentBody(ctx context.Context, gc *gitea.Client, number int, commentID int64) string {
-	if gc == nil || commentID <= 0 {
-		return ""
-	}
-	comments, err := gc.ListComments(ctx, number)
-	if err != nil {
-		return ""
-	}
-	for _, c := range comments {
-		if c.ID == commentID {
-			return c.Body
-		}
-	}
-	return ""
-}
-
-func (s *Supervisor) syncIssueDesignSummary(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, rec *state.ResourceState, designBody string) {
+func (s *Supervisor) syncIssueDesignSummary(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, rec *state.ResourceState) {
 	if rec == nil || rec.DesignRound <= 0 || rec.DesignCommentID <= 0 {
 		return
 	}
-	if strings.TrimSpace(designBody) == "" {
-		designBody = s.findCommentBody(ctx, gc, b.Number, rec.DesignCommentID)
-		if strings.TrimSpace(designBody) == "" && rec.ApprovedDesignCommentID > 0 {
-			designBody = s.findCommentBody(ctx, gc, b.Number, rec.ApprovedDesignCommentID)
-		}
-	}
-	if strings.TrimSpace(designBody) == "" && rec.DesignRound > 1 {
-		// Do not replace a previously synced revision summary with a partial
-		// status-only block when the canonical design comment cannot be read
-		// (deleted or transient fetch failure).
-		s.logf("worker: skip issue-design summary body key=%s: design comment #%d body unavailable", b.Key(), rec.DesignCommentID)
-		return
-	}
-	content := buildIssueDesignSummaryContent(rec, designBody, giteaResourceURL(project, b))
+	content := buildIssueDesignSummaryContent(rec, giteaResourceURL(project, b))
 	if content == "" {
 		return
 	}
 	s.updateManagedBodyBlock(ctx, gc, b, issueDesignSummaryStartMarker, issueDesignSummaryEndMarker, content, "issue-design")
 }
 
-func (s *Supervisor) syncPRReviewSummary(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, rec *state.ResourceState, replyBody string, replyCommentID int64) {
+func (s *Supervisor) syncPRReviewSummary(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, rec *state.ResourceState, replyCommentID int64) {
 	if rec == nil || replyCommentID <= 0 {
 		return
 	}
@@ -305,7 +365,8 @@ func (s *Supervisor) syncPRReviewSummary(ctx context.Context, gc *gitea.Client, 
 			s.logf("worker: sync PR summary body preload key=%s failed: %v", b.Key(), err)
 		}
 	}
-	content := buildPRReviewSummaryContent(rec, head, branch, replyCommentID, replyBody, giteaResourceURL(project, b))
+	rec.PRRepairHistory = appendPRRepairHistory(rec.PRRepairHistory, replyCommentID, head)
+	content := buildPRReviewSummaryContent(rec, head, branch, replyCommentID, giteaResourceURL(project, b))
 	if content == "" {
 		return
 	}

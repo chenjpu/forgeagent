@@ -2053,12 +2053,12 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	}
 	replayOf := replayOfForEvent(b)
 	if workflowDesign {
-		body := buildReplyBodyWithReplay(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, msgID, replayOf)
 		commentID := rec.DesignPlaceholderID
 		if commentID == 0 && b.Replay && hasReplayTarget {
 			commentID = replayTarget.ID
 		}
-		if existingID, existingBody := commentWithDelivery(res.comments, b.Delivery); existingID > 0 {
+		existingID, existingBody := commentWithDelivery(res.comments, b.Delivery)
+		if existingID > 0 {
 			// A retry after the comment was already updated but before state was
 			// persisted must reuse the existing comment instead of posting a new
 			// duplicate design round.
@@ -2066,6 +2066,15 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			if strings.TrimSpace(reply) == "" {
 				reply = stripHiddenMarkers(existingBody)
 			}
+		}
+		issueURL := giteaResourceURL(project, b)
+		sectionURL := ""
+		if commentID > 0 {
+			sectionURL = summaryCommentURL(issueURL, fmt.Sprintf("%d", commentID))
+		}
+		reply = linkifySummarySection(reply, "## 本版修订摘要", issueURL, sectionURL, false)
+		body := buildReplyBodyWithReplay(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, msgID, replayOf)
+		if existingID > 0 {
 			s.logf("worker: workflow design comment already updated key=%s delivery=%s comment=%d; skipping duplicate",
 				b.Key(), b.Delivery, commentID)
 		} else if commentID > 0 {
@@ -2094,8 +2103,12 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		if err := s.applyWorkflowLabels(ctx, gc, b, wf.PostLabelsAdd, wf.PostLabelsRemove); err != nil {
 			return fmt.Errorf("apply workflow post labels: %w", err)
 		}
+		if rec.DesignRound > 0 && rec.DesignCommentID > 0 {
+			rec.DesignHistory = appendDesignHistory(rec.DesignHistory, rec.DesignRound, rec.DesignCommentID)
+		}
 		rec.DesignRound = wf.Round
 		rec.DesignCommentID = commentID
+		rec.DesignHistory = appendDesignHistory(rec.DesignHistory, rec.DesignRound, rec.DesignCommentID)
 		rec.DesignPlaceholderID = 0
 		rec.DesignPhase = "review"
 		replyCommentID = commentID
@@ -2116,7 +2129,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}); err != nil {
 			s.logf("worker: record reply audit failed key=%s delivery=%s: %v", b.Key(), b.Delivery, err)
 		}
-		s.syncIssueDesignSummary(ctx, gc, project, b, &rec, reply)
+		s.syncIssueDesignSummary(ctx, gc, project, b, &rec)
 	} else if hasCommentWithDelivery(res.comments, b.Delivery) {
 		s.logf("worker: reply already posted key=%s delivery=%s; skipping duplicate", b.Key(), b.Delivery)
 		rec.ReplyPlaceholderID = 0
@@ -2127,6 +2140,18 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			}
 		}
 	} else {
+		replyTargetID := rec.ReplyPlaceholderID
+		if replyTargetID == 0 && b.Replay && hasReplayTarget {
+			replyTargetID = replayTarget.ID
+		}
+		prURL := giteaResourceURL(project, b)
+		sectionURL := ""
+		if replyTargetID > 0 {
+			sectionURL = summaryCommentURL(prURL, fmt.Sprintf("%d", replyTargetID))
+		}
+		if workflowTurn && wf != nil && wf.Action == "pr_repair" {
+			reply = linkifySummarySection(reply, "## 本轮评审处理摘要", prURL, sectionURL, true)
+		}
 		body := buildReplyBodyWithReplay(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, msgID, replayOf)
 		commentID := int64(0)
 		if rec.ReplyPlaceholderID > 0 {
@@ -2179,7 +2204,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}
 	}
 	if workflowTurn && wf != nil && wf.Action == "pr_repair" && b.Domain == event.DomainPR && replyCommentID > 0 {
-		s.syncPRReviewSummary(ctx, gc, project, b, &rec, reply, replyCommentID)
+		s.syncPRReviewSummary(ctx, gc, project, b, &rec, replyCommentID)
 	}
 
 	now := s.now().UTC().Format(time.RFC3339)

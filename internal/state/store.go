@@ -76,6 +76,20 @@ type DeferredFeedback struct {
 	ReviewState string `json:"review_state,omitempty"`
 }
 
+// DesignHistoryRef records one canonical design round/comment for compact
+// body-block history links without storing full design content in KV.
+type DesignHistoryRef struct {
+	Round     int   `json:"round,omitempty"`
+	CommentID int64 `json:"comment_id,omitempty"`
+}
+
+// PRRepairHistoryRef records one PR repair reply/head pair for compact body
+// history links.
+type PRRepairHistoryRef struct {
+	CommentID int64  `json:"comment_id,omitempty"`
+	HeadSHA   string `json:"head_sha,omitempty"`
+}
+
 type ResourceState struct {
 	SessionID     string `json:"session_id,omitempty"`
 	Title         string `json:"title,omitempty"`
@@ -152,6 +166,9 @@ type ResourceState struct {
 	// DeferredFeedback keeps ignored participant comments/reviews as bounded
 	// context for the next explicit workflow trigger.
 	DeferredFeedback []DeferredFeedback `json:"deferred_feedback,omitempty"`
+	// DesignHistory/PRRepairHistory feed compact managed-body quick links.
+	DesignHistory   []DesignHistoryRef   `json:"design_history,omitempty"`
+	PRRepairHistory []PRRepairHistoryRef `json:"pr_repair_history,omitempty"`
 }
 
 // PendingEvent is one received but not yet completed event. Seq is a
