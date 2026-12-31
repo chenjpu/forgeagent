@@ -102,4 +102,5 @@ tests: [path/to/test]
 | [54](054-inflight-redelivery-dedupe.md) | 长任务期间 JetStream 重投去重：不重复入队、不误标 coalesced（修订决策 49） | active | architecture |
 | [56](056-lease-renew-transient-resilience.md) | 租约续期容错：60s TTL、瞬时错误重试与暂停/重获租约 | active | architecture |
 | [57](057-ignored-mention-reply.md) | 用户明确 @机器人但事件被忽略时在 Gitea 回复原因与建议 | active | architecture |
+| [58](058-issue-design-semantic-agent.md) | Issue 设计场景：精确确认命令优先，其他 @机器人 指令统一交给 Agent 自主处理 | active | architecture |
 | [59](059-pr-review-semantic-agent.md) | PR 场景：精确合并命令优先，其他 @机器人 指令统一交给 Agent 自主处理 | active | architecture |

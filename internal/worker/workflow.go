@@ -491,6 +491,23 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 		dec.PreLabelsRemove = []string{cfg.ReviewLabel, cfg.InProgressLabel}
 		return dec, nil
 	}
+	if project.Workflow.SemanticIntentEnabled {
+		round := rec.DesignRound
+		if round <= 0 {
+			round = 1
+		}
+		prompt := strings.TrimSpace(cfg.ReviewPrompt)
+		if prompt == "" {
+			prompt = cfg.Prompt
+		}
+		dec.Triggered = true
+		dec.Action = "design_agent"
+		dec.Round = round
+		dec.NewComments = addressedHuman
+		dec.Instructions = designInstructions(project, cfg, prompt, round, labels, assigneeNames(issue, nil), addressedHuman, nil)
+		dec.Instructions = append(dec.Instructions, semanticDesignAgentInstructions(project, cfg))
+		return dec, nil
+	}
 	round := rec.DesignRound + 1
 	if round <= 0 {
 		round = 1
