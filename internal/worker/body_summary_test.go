@@ -184,6 +184,10 @@ func TestExtractMarkdownSection(t *testing.T) {
 		strings.Contains(got, "should not include") {
 		t.Fatalf("extracted section = %q", got)
 	}
+	bodyWithH1 := "## 本版修订摘要（r2）\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n# 设计标题\nshould not include"
+	if got := extractMarkdownSection(bodyWithH1, "## 本版修订摘要"); strings.Contains(got, "should not include") || strings.Contains(got, "# 设计标题") {
+		t.Fatalf("extracted section leaked into H1 title: %q", got)
+	}
 	if extractMarkdownSection("no heading", "## 本版修订摘要") != "" {
 		t.Fatal("missing heading must return empty")
 	}

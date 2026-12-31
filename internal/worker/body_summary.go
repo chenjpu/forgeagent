@@ -62,6 +62,17 @@ func upsertManagedBodyBlock(body, start, end, content string) (string, bool, err
 // extractMarkdownSection returns the markdown section whose heading starts
 // with headingPrefix (for example "## 本版修订摘要") up to the next ##/###
 // heading, bounded to a safe size.
+func isMarkdownHeading(trimmed string) bool {
+	if !strings.HasPrefix(trimmed, "#") {
+		return false
+	}
+	n := 0
+	for n < len(trimmed) && trimmed[n] == '#' {
+		n++
+	}
+	return n >= 1 && n <= 6 && (n == len(trimmed) || trimmed[n] == ' ')
+}
+
 func extractMarkdownSection(body, headingPrefix string) string {
 	normalized := strings.ReplaceAll(body, "\r\n", "\n")
 	lines := strings.Split(normalized, "\n")
@@ -78,7 +89,7 @@ func extractMarkdownSection(body, headingPrefix string) string {
 	out := []string{strings.TrimSpace(lines[start])}
 	for i := start + 1; i < len(lines); i++ {
 		trimmed := strings.TrimSpace(lines[i])
-		if strings.HasPrefix(trimmed, "## ") || strings.HasPrefix(trimmed, "### ") {
+		if isMarkdownHeading(trimmed) {
 			break
 		}
 		out = append(out, lines[i])
