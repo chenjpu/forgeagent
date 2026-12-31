@@ -25,3 +25,28 @@ func TestIsConfirmationExactMatchIgnoresCaseAndSurroundingWhitespace(t *testing.
 		}
 	}
 }
+
+func TestIsStartCommandExactMatchAndDefaults(t *testing.T) {
+	commands := []string{" 进入设计 ", "Start-Design", "/design"}
+	cases := []struct {
+		body string
+		want bool
+	}{
+		{"@opencode 进入设计", true},
+		{"  @agent   START-DESIGN  \n", true},
+		{"\u3000@agent\n /design \u3000", true},
+		{"\u200b @agent 进入设计 \ufeff", true},
+		{"@agent 没效果", false},
+		{"@agent 不要进入设计", false},
+		{"@agent 进入设计 extra", false},
+		{"进入设计", true}, // worker separately requires the comment to address the bot
+	}
+	for _, tc := range cases {
+		if got := IsStartCommand(tc.body, commands); got != tc.want {
+			t.Errorf("IsStartCommand(%q) = %v, want %v", tc.body, got, tc.want)
+		}
+	}
+	if !IsStartCommand("@opencode /design", nil) || !IsStartCommand("@opencode 进入设计", nil) {
+		t.Fatal("built-in start commands should match when config is empty")
+	}
+}

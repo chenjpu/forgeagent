@@ -1,6 +1,7 @@
-// Package designrules holds the deterministic design-confirmation matcher.
-// Confirmation is a simple case-insensitive exact match against the project's
-// configured confirm_commands after removing @mentions from the comment.
+// Package designrules holds the deterministic design command matchers.
+// Design starts and confirmations are simple case-insensitive exact matches
+// against the project's configured commands after removing @mentions from the
+// comment.
 package designrules
 
 import (
@@ -19,6 +20,20 @@ func DefaultCommands() []string {
 		"确定，进入开发",
 		"确定，进入研发",
 		"已确定，进入开发",
+	}
+}
+
+// DefaultStartCommands returns the built-in design-start commands used when a
+// project's workflow.design.start_commands is empty. Ordinary @bot mentions do
+// not start design; an explicit exact command is required.
+func DefaultStartCommands() []string {
+	return []string{
+		"start-design",
+		"design-start",
+		"/design",
+		"进入设计",
+		"开始设计",
+		"启动设计",
 	}
 }
 
@@ -56,12 +71,23 @@ func Normalize(body string) string {
 // of commands after removing @mentions. No fuzzy token or negation parsing is
 // performed.
 func IsConfirmation(body string, commands []string) bool {
+	return matchesCommand(body, commands, DefaultCommands())
+}
+
+// IsStartCommand reports whether body exactly matches (case-insensitive) one
+// of the configured design-start commands after removing @mentions. No fuzzy
+// token or negation parsing is performed.
+func IsStartCommand(body string, commands []string) bool {
+	return matchesCommand(body, commands, DefaultStartCommands())
+}
+
+func matchesCommand(body string, commands, defaults []string) bool {
 	actual := Normalize(body)
 	if actual == "" {
 		return false
 	}
 	if len(commands) == 0 {
-		commands = DefaultCommands()
+		commands = defaults
 	}
 	for _, command := range commands {
 		want := Normalize(command)

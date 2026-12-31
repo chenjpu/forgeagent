@@ -70,6 +70,9 @@ message DesignWorkflowConfig {
   string review_prompt = 6;
   // Exact case-insensitive confirmation commands when addressed to the bot.
   repeated string confirm_commands = 7;
+  // Exact case-insensitive commands that explicitly start design when
+  // addressed to the bot. Ordinary @bot mentions do not start design.
+  repeated string start_commands = 8;
 }
 
 message PRWorkflowConfig {

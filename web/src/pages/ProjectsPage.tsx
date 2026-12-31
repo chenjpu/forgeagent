@@ -72,6 +72,7 @@ interface ProjectFormValues {
   workflow_design_placeholder?: string;
   workflow_design_prompt?: string;
   workflow_design_review_prompt?: string;
+  workflow_design_start_commands?: string[];
   workflow_design_confirm_commands?: string[];
   workflow_implementation_enabled?: boolean;
   workflow_implementation_claim_label?: string;
@@ -155,6 +156,7 @@ const defaultWorkflow = {
   designInProgressLabel: "status/design-in-progress",
   designReviewLabel: "status/needs-design-review",
   designApprovedLabel: "status/design-approved",
+  designStartCommands: ["start-design", "design-start", "/design", "进入设计", "开始设计", "启动设计"],
   designConfirmCommands: [
     "design-approved",
     "lgtm",
@@ -459,6 +461,10 @@ export function ProjectsPage() {
         p?.workflow?.design?.inProgressLabel || defaultWorkflow.designInProgressLabel,
       workflow_design_review_label: p?.workflow?.design?.reviewLabel || defaultWorkflow.designReviewLabel,
       workflow_design_approved_label: p?.workflow?.design?.approvedLabel || defaultWorkflow.designApprovedLabel,
+      workflow_design_start_commands:
+        p?.workflow?.design?.startCommands?.length
+          ? [...p.workflow.design.startCommands]
+          : [...defaultWorkflow.designStartCommands],
       workflow_design_confirm_commands:
         p?.workflow?.design?.confirmCommands?.length
           ? [...p.workflow.design.confirmCommands]
@@ -592,6 +598,7 @@ export function ProjectsPage() {
               reviewLabel: (values.workflow_design_review_label ?? "").trim(),
               approvedLabel: (values.workflow_design_approved_label ?? "").trim(),
               placeholderText: (values.workflow_design_placeholder ?? "").trim(),
+              startCommands: cleanList(values.workflow_design_start_commands),
               confirmCommands: cleanList(values.workflow_design_confirm_commands),
               prompt: (values.workflow_design_prompt ?? "").trim(),
               reviewPrompt: (values.workflow_design_review_prompt ?? "").trim(),
@@ -1204,6 +1211,22 @@ export function ProjectsPage() {
                                   </div>
                                   <Form.Item label={t("projects.workflowDesignPlaceholder")} name="workflow_design_placeholder">
                                     <Input placeholder={t("projects.workflowDesignPlaceholderHint")} />
+                                  </Form.Item>
+                                  <Form.Item
+                                    label={t("projects.workflowDesignStartCommands")}
+                                    name="workflow_design_start_commands"
+                                    extra={t("projects.workflowDesignStartCommandsHint")}
+                                  >
+                                    <Select
+                                      mode="tags"
+                                      allowClear
+                                      tokenSeparators={[","]}
+                                      placeholder={t("projects.workflowDesignStartCommandsPlaceholder")}
+                                      options={defaultWorkflow.designStartCommands.map((command) => ({
+                                        value: command,
+                                        label: command,
+                                      }))}
+                                    />
                                   </Form.Item>
                                   <Form.Item
                                     label={t("projects.workflowDesignConfirmCommands")}

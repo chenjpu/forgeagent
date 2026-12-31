@@ -104,3 +104,4 @@ tests: [path/to/test]
 | [57](057-ignored-mention-reply.md) | 用户明确 @机器人但事件被忽略时在 Gitea 回复原因与建议 | active | architecture |
 | [58](058-issue-design-semantic-agent.md) | Issue 设计场景：精确确认命令优先，其他 @机器人 指令统一交给 Agent 自主处理 | active | architecture |
 | [59](059-pr-review-semantic-agent.md) | PR 场景：精确合并命令优先，其他 @机器人 指令统一交给 Agent 自主处理 | active | architecture |
+| [60](060-explicit-design-start-commands.md) | Issue 需求设计显式启动命令：普通 @机器人 不再自动进入设计 | active | architecture |

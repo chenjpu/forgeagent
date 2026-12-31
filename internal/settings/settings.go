@@ -192,6 +192,10 @@ type DesignWorkflowConfig struct {
 	PlaceholderText string `json:"placeholder_text,omitempty"`
 	Prompt          string `json:"prompt,omitempty"`
 	ReviewPrompt    string `json:"review_prompt,omitempty"`
+	// StartCommands are exact (case-insensitive) comments that explicitly start
+	// the design phase when addressed to the bot. Ordinary @bot mentions do not
+	// start design. Empty uses built-in defaults.
+	StartCommands []string `json:"start_commands,omitempty"`
 	// ConfirmCommands are exact (case-insensitive) comments that confirm the
 	// current design when addressed to the bot. Empty uses built-in defaults.
 	ConfirmCommands []string `json:"confirm_commands,omitempty"`
@@ -256,6 +260,10 @@ func NormalizeWorkflowConfig(c *WorkflowConfig) (*WorkflowConfig, error) {
 		d.PlaceholderText = strings.TrimSpace(d.PlaceholderText)
 		d.Prompt = strings.TrimSpace(d.Prompt)
 		d.ReviewPrompt = strings.TrimSpace(d.ReviewPrompt)
+		d.StartCommands = uniqueNonEmpty(d.StartCommands)
+		if len(d.StartCommands) == 0 {
+			d.StartCommands = designrules.DefaultStartCommands()
+		}
 		d.ConfirmCommands = uniqueNonEmpty(d.ConfirmCommands)
 		if len(d.ConfirmCommands) == 0 {
 			d.ConfirmCommands = designrules.DefaultCommands()

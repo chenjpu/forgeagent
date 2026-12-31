@@ -369,9 +369,13 @@ const resources = {
         designConfirmationReject: "拒绝 / 歧义词（命中任一即不自动确认，{{count}}）",
         designConfirmationRulesBehavior:
           "评论必须明确 @机器人 或使用配置的命令才会进入设计确认/修订；未指定机器人的评论不会触发审批。命中确认后自动添加 status/design-approved 并移除 review/design-in-progress 标签；直接由人类添加 status/design-approved 标签也会生效。是否自动认领实现仍取决于 workflow.implementation、单一 assignee 与 publish.enabled。",
-        workflowDesignConfirmCommands: "设计确认命令",
+        workflowDesignStartCommands: "设计启动命令",
+        workflowDesignStartCommandsHint:
+          "未进入设计阶段的开放 Issue 必须显式 @机器人 且去掉 @ 后的正文与以下任一项完全匹配（忽略大小写）才进入需求设计；普通 @机器人 评论只做普通回复。默认已填入常用命令，可自行增删。",
+        workflowDesignStartCommandsPlaceholder: "输入启动短语后回车，例如 进入设计",
+        workflowDesignConfirmCommands: "设计确认 / 进入开发命令",
         workflowDesignConfirmCommandsHint:
-          "评论必须 @机器人；去掉 @ 后的正文与以下任一项完全匹配（忽略大小写）才确认设计。默认已填入常用命令，可自行增删。",
+          "仅设计评审阶段生效；评论必须 @机器人，去掉 @ 后的正文与以下任一项完全匹配（忽略大小写）才确认设计并进入开发流程（是否自动实现取决于实现流程与 assignee 配置）。默认已填入常用命令，可自行增删。",
         workflowDesignConfirmCommandsPlaceholder: "输入确认短语后回车，例如 确定，进入研发",
         workflowDesignPlaceholder: "占位评论文案",
         workflowDesignPlaceholderHint: "支持 {round} 占位符；留空使用默认文案",
