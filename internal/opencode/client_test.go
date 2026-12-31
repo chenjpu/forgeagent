@@ -273,7 +273,6 @@ func TestLooksLikeToolCallLeak(t *testing.T) {
 	}
 }
 
-
 func TestMCPRuntimeAPI(t *testing.T) {
 	var methods []string
 	var putBody map[string]any
@@ -301,7 +300,8 @@ func TestMCPRuntimeAPI(t *testing.T) {
 	}
 	err = c.UpsertMCPServer(ctx, "forgeagent-gitea", dir, MCPRemoteConfig{
 		Type: "remote", URL: "http://127.0.0.1:18080/mcp",
-		Headers: map[string]string{"Authorization": "Bearer tok"},
+		Headers:  map[string]string{"Authorization": "Bearer tok"},
+		Codemode: false,
 	})
 	if err != nil {
 		t.Fatalf("UpsertMCPServer: %v", err)
@@ -313,7 +313,7 @@ func TestMCPRuntimeAPI(t *testing.T) {
 		t.Fatalf("methods = %v", methods)
 	}
 	cfg, _ := putBody["config"].(map[string]any)
-	if cfg["type"] != "remote" || cfg["url"] != "http://127.0.0.1:18080/mcp" || cfg["oauth"] != false {
+	if cfg["type"] != "remote" || cfg["url"] != "http://127.0.0.1:18080/mcp" || cfg["oauth"] != false || cfg["codemode"] != false {
 		t.Fatalf("put body = %v", putBody)
 	}
 }

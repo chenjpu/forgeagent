@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -36,7 +37,10 @@ func mcpPolicyKey(cfg *settings.MCPConfig) string {
 }
 
 func mcpConfigHash(cfg *settings.MCPConfig) string {
-	sum := sha256.Sum256([]byte(cfg.ServerName + "\x00" + cfg.URL + "\x00" + cfg.Token))
+	tools := append([]string(nil), cfg.AllowedTools...)
+	sort.Strings(tools)
+	raw := cfg.ServerName + "\x00" + cfg.URL + "\x00" + cfg.Token + "\x00" + strings.Join(tools, "\x1f")
+	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:16])
 }
 
@@ -112,9 +116,10 @@ func (s *Supervisor) ensureMCP(ctx context.Context, wsDir string, cfg *settings.
 	}
 
 	remote := opencode.MCPRemoteConfig{
-		Type:  "remote",
-		URL:   cfg.URL,
-		OAuth: false,
+		Type:     "remote",
+		URL:      cfg.URL,
+		OAuth:    false,
+		Codemode: false,
 	}
 	if strings.TrimSpace(cfg.Token) != "" {
 		remote.Headers = map[string]string{"Authorization": "Bearer " + strings.TrimSpace(cfg.Token)}

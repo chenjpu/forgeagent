@@ -291,11 +291,15 @@ type MCPServerStatus struct {
 
 // MCPRemoteConfig configures a remote MCP server in OpenCode's runtime set.
 // OAuth is always sent as false for ForgeAgent-managed read-only servers.
+// Codemode is explicitly false so OpenCode exposes the server's individual
+// tools as <server>_<tool>, matching ForgeAgent's exact allowlist instead of
+// folding them into the execute/codemode catalog.
 type MCPRemoteConfig struct {
-	Type    string            `json:"type"`
-	URL     string            `json:"url"`
-	Headers map[string]string `json:"headers,omitempty"`
-	OAuth   bool              `json:"oauth"`
+	Type     string            `json:"type"`
+	URL      string            `json:"url"`
+	Headers  map[string]string `json:"headers,omitempty"`
+	OAuth    bool              `json:"oauth"`
+	Codemode bool              `json:"codemode"`
 }
 
 func mcpLocationPath(path, directory string) string {
