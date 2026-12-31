@@ -81,6 +81,7 @@ type Issue struct {
 	HTMLURL     string         `json:"html_url"`
 	PullRequest map[string]any `json:"pull_request,omitempty"`
 	PinOrder    int64          `json:"pin_order"`
+	IsLocked    bool           `json:"is_locked"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
 }
@@ -636,6 +637,30 @@ func (c *Client) MoveIssuePin(ctx context.Context, number, position int) error {
 	}
 	path := "/issues/" + strconv.Itoa(number) + "/pin/" + strconv.Itoa(position)
 	return c.do(ctx, http.MethodPatch, c.apiURL(path, nil), nil, nil)
+}
+
+// LockIssue locks an issue conversation so users without repository write
+// access cannot comment or reply. reason may be empty or a Gitea lock reason
+// such as "resolved", "off-topic", "too heated" or "spam".
+func (c *Client) LockIssue(ctx context.Context, number int, reason string) error {
+	if number <= 0 {
+		return errors.New("lock issue: invalid number")
+	}
+	body := map[string]string{}
+	if r := strings.TrimSpace(reason); r != "" {
+		body["lock_reason"] = r
+	}
+	path := "/issues/" + strconv.Itoa(number) + "/lock"
+	return c.do(ctx, http.MethodPut, c.apiURL(path, nil), body, nil)
+}
+
+// UnlockIssue unlocks an issue conversation.
+func (c *Client) UnlockIssue(ctx context.Context, number int) error {
+	if number <= 0 {
+		return errors.New("unlock issue: invalid number")
+	}
+	path := "/issues/" + strconv.Itoa(number) + "/lock"
+	return c.do(ctx, http.MethodDelete, c.apiURL(path, nil), nil, nil)
 }
 
 // CollaboratorPermission returns the effective repository permission for a

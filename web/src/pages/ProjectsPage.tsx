@@ -1555,7 +1555,13 @@ export function ProjectsPage() {
                       </Space>
                       {syncWorkflowGuide.data ? (
                         <Alert
-                          type={syncWorkflowGuide.data.warning || !syncWorkflowGuide.data.pinned ? "warning" : "success"}
+                          type={
+                            syncWorkflowGuide.data.warning ||
+                            !syncWorkflowGuide.data.pinned ||
+                            !syncWorkflowGuide.data.locked
+                              ? "warning"
+                              : "success"
+                          }
                           showIcon
                           style={{ marginBottom: 12 }}
                           message={
@@ -1576,8 +1582,13 @@ export function ProjectsPage() {
                             </span>
                           }
                           description={
-                            syncWorkflowGuide.data.warning ||
-                            (syncWorkflowGuide.data.pinned ? undefined : t("projects.workflowGuideUnpinned"))
+                            [
+                              syncWorkflowGuide.data.warning,
+                              syncWorkflowGuide.data.pinned ? undefined : t("projects.workflowGuideUnpinned"),
+                              syncWorkflowGuide.data.locked ? undefined : t("projects.workflowGuideUnlocked"),
+                            ]
+                              .filter(Boolean)
+                              .join("；") || undefined
                           }
                         />
                       ) : null}

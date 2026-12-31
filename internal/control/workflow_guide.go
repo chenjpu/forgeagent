@@ -15,7 +15,10 @@ import (
 	"github.com/chenjpu/forgeagent/internal/settings"
 )
 
-const workflowGuideTemplateVersion = "v1"
+const (
+	workflowGuideTemplateVersion = "v1"
+	workflowGuideLockReason      = "resolved"
+)
 
 func workflowGuideMarker(projectID string) string {
 	return fmt.Sprintf("%sproject=%s template=%s -->", settings.WorkflowGuideMarkerPrefix, projectID, workflowGuideTemplateVersion)
@@ -61,7 +64,7 @@ func buildWorkflowGuideIssueBody(p settings.Project) (string, string) {
 	sb.WriteString(workflowGuideMarker(projectID))
 	sb.WriteString("\n\n")
 	fmt.Fprintf(&sb, "# ForgeAgent 研发流程与指令指南（%s / %s）\n\n", display, projectID)
-	sb.WriteString("> 本 Issue 由 ForgeAgent 控制面根据项目配置自动生成并置顶维护（模板 " + workflowGuideTemplateVersion + "）。请修改项目配置后重新同步，不要手工编辑正文。\n\n")
+	sb.WriteString("> 本 Issue 由 ForgeAgent 控制面根据项目配置自动生成并置顶、锁定维护（模板 " + workflowGuideTemplateVersion + "）。不接收评论或回复；请修改项目配置后重新同步，不要手工编辑正文。\n\n")
 	fmt.Fprintf(&sb, "- 项目：`%s`（%s）\n- 仓库：`%s`\n- 机器人账号：", projectID, display, strings.TrimSpace(p.Repo))
 	if bot := strings.TrimPrefix(strings.TrimSpace(p.BotUsername), "@"); bot != "" {
 		fmt.Fprintf(&sb, "`@%s`\n\n", bot)
@@ -74,7 +77,7 @@ func buildWorkflowGuideIssueBody(p settings.Project) (string, string) {
 	sb.WriteString("- `status/design-approved` 只能由人类添加/移除；AI/worker 不得代替人工确认。\n")
 	sb.WriteString("- 设计阶段不设置 assignee、不占用 `status/in-progress`；设计批准后才进入认领与实现。\n")
 	sb.WriteString("- PR 命中高风险路径、带评审标签或人工确认不足时不得自动合并；禁止 force push 和直接改写 `main` 历史。\n")
-	sb.WriteString("- 本 Issue 为只读流程指南，不作为设计/实现/评审工作项；请在真实 Issue/PR 中执行流程。\n\n")
+	sb.WriteString("- 本 Issue 为锁定只读流程指南，不接收评论/回复，也不作为设计/实现/评审工作项；请在真实 Issue/PR 中执行流程。\n\n")
 
 	sb.WriteString("## 2. 标准研发流程\n\n")
 	sb.WriteString("1. **Issue 设计**：在 Issue 中通过精确启动指令（需 @机器人或匹配斜杠命令）或触发标签进入设计；worker 管理 `")
@@ -282,8 +285,17 @@ func (h *connectService) SyncWorkflowGuideIssue(ctx context.Context, req *v1.Syn
 	if issue.HTMLURL == "" && issue.Number > 0 {
 		issue.HTMLURL = fmt.Sprintf("%s/%s/issues/%d", strings.TrimRight(p.GiteaURL, "/"), strings.Trim(p.Repo, "/"), issue.Number)
 	}
-	pinned := false
 	var warnings []string
+	locked := issue.IsLocked
+	if !locked {
+		if err := gc.LockIssue(callCtx, issue.Number, workflowGuideLockReason); err != nil {
+			s.logf("control: workflow guide lock issue failed project=%s issue=%d: %v", projectID, issue.Number, err)
+			warnings = append(warnings, "workflow guide issue locking failed")
+		} else {
+			locked = true
+		}
+	}
+	pinned := false
 	pinnedIssues, pinListErr := gc.ListPinnedIssues(callCtx)
 	if pinListErr == nil {
 		for _, pi := range pinnedIssues {
@@ -311,11 +323,11 @@ func (h *connectService) SyncWorkflowGuideIssue(ctx context.Context, req *v1.Syn
 	}
 	warning := strings.Join(warnings, "; ")
 	s.audit(ctx, "project.workflow_guide.sync", "project:"+projectID,
-		fmt.Sprintf("issue=%d created=%t updated=%t pinned=%t warning=%q", issue.Number, created, updated, pinned, warning))
-	s.logf("control: workflow guide synced project=%s issue=%d created=%t updated=%t pinned=%t warning=%q",
-		projectID, issue.Number, created, updated, pinned, warning)
+		fmt.Sprintf("issue=%d created=%t updated=%t pinned=%t locked=%t warning=%q", issue.Number, created, updated, pinned, locked, warning))
+	s.logf("control: workflow guide synced project=%s issue=%d created=%t updated=%t pinned=%t locked=%t warning=%q",
+		projectID, issue.Number, created, updated, pinned, locked, warning)
 	return &v1.SyncWorkflowGuideIssueResponse{
 		ProjectId: projectID, IssueNumber: int32(issue.Number), IssueUrl: issue.HTMLURL,
-		Created: created, Updated: updated, Pinned: pinned, Warning: warning,
+		Created: created, Updated: updated, Pinned: pinned, Locked: locked, Warning: warning,
 	}, nil
 }

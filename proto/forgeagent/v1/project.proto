@@ -25,8 +25,8 @@ service ProjectService {
   // StartProjectOnboarding creates/reuses an onboarding Issue and dispatches an
   // onboarding event so a worker can adapt the template and open a PR.
   rpc StartProjectOnboarding(StartProjectOnboardingRequest) returns (StartProjectOnboardingResponse);
-  // SyncWorkflowGuideIssue creates or updates the project's pinned workflow
-  // guide Issue from the effective project configuration.
+  // SyncWorkflowGuideIssue creates or updates the project's pinned and locked
+  // workflow guide Issue from the effective project configuration.
   rpc SyncWorkflowGuideIssue(SyncWorkflowGuideIssueRequest) returns (SyncWorkflowGuideIssueResponse);
 }
 
@@ -272,6 +272,7 @@ message SyncWorkflowGuideIssueResponse {
   bool updated = 5;
   bool pinned = 6;
   string warning = 7;
+  bool locked = 8;
 }
 
 message GetProjectRequest {

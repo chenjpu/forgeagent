@@ -1905,6 +1905,7 @@ type SyncWorkflowGuideIssueResponse struct {
 	Updated       bool                   `protobuf:"varint,5,opt,name=updated,proto3" json:"updated,omitempty"`
 	Pinned        bool                   `protobuf:"varint,6,opt,name=pinned,proto3" json:"pinned,omitempty"`
 	Warning       string                 `protobuf:"bytes,7,opt,name=warning,proto3" json:"warning,omitempty"`
+	Locked        bool                   `protobuf:"varint,8,opt,name=locked,proto3" json:"locked,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1986,6 +1987,13 @@ func (x *SyncWorkflowGuideIssueResponse) GetWarning() string {
 		return x.Warning
 	}
 	return ""
+}
+
+func (x *SyncWorkflowGuideIssueResponse) GetLocked() bool {
+	if x != nil {
+		return x.Locked
+	}
+	return false
 }
 
 type GetProjectRequest struct {
@@ -2951,7 +2959,7 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\bdelivery\x18\a \x01(\tR\bdelivery\">\n" +
 	"\x1dSyncWorkflowGuideIssueRequest\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x01 \x01(\tR\tprojectId\"\xe5\x01\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\"\xfd\x01\n" +
 	"\x1eSyncWorkflowGuideIssueResponse\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12!\n" +
@@ -2960,7 +2968,8 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\acreated\x18\x04 \x01(\bR\acreated\x12\x18\n" +
 	"\aupdated\x18\x05 \x01(\bR\aupdated\x12\x16\n" +
 	"\x06pinned\x18\x06 \x01(\bR\x06pinned\x12\x18\n" +
-	"\awarning\x18\a \x01(\tR\awarning\"#\n" +
+	"\awarning\x18\a \x01(\tR\awarning\x12\x16\n" +
+	"\x06locked\x18\b \x01(\bR\x06locked\"#\n" +
 	"\x11GetProjectRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"F\n" +
 	"\x12GetProjectResponse\x120\n" +

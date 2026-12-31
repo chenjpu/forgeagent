@@ -150,8 +150,8 @@ type ProjectServiceClient interface {
 	// StartProjectOnboarding creates/reuses an onboarding Issue and dispatches an
 	// onboarding event so a worker can adapt the template and open a PR.
 	StartProjectOnboarding(context.Context, *v1.StartProjectOnboardingRequest) (*v1.StartProjectOnboardingResponse, error)
-	// SyncWorkflowGuideIssue creates or updates the project's pinned workflow
-	// guide Issue from the effective project configuration.
+	// SyncWorkflowGuideIssue creates or updates the project's pinned and locked
+	// workflow guide Issue from the effective project configuration.
 	SyncWorkflowGuideIssue(context.Context, *v1.SyncWorkflowGuideIssueRequest) (*v1.SyncWorkflowGuideIssueResponse, error)
 }
 
@@ -178,8 +178,8 @@ type ProjectServiceHandler interface {
 	// StartProjectOnboarding creates/reuses an onboarding Issue and dispatches an
 	// onboarding event so a worker can adapt the template and open a PR.
 	StartProjectOnboarding(context.Context, *v1.StartProjectOnboardingRequest) (*v1.StartProjectOnboardingResponse, error)
-	// SyncWorkflowGuideIssue creates or updates the project's pinned workflow
-	// guide Issue from the effective project configuration.
+	// SyncWorkflowGuideIssue creates or updates the project's pinned and locked
+	// workflow guide Issue from the effective project configuration.
 	SyncWorkflowGuideIssue(context.Context, *v1.SyncWorkflowGuideIssueRequest) (*v1.SyncWorkflowGuideIssueResponse, error)
 }
 

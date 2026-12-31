@@ -87,7 +87,9 @@ type guideFakeGitea struct {
 	createCount int
 	editCount   int
 	pinCount    int
+	lockCount   int
 	pinAllowed  bool
+	lockFail    bool
 }
 
 type giteaIssueJSON struct {
@@ -98,6 +100,7 @@ type giteaIssueJSON struct {
 	State    string `json:"state"`
 	HTMLURL  string `json:"html_url"`
 	PinOrder int64  `json:"pin_order"`
+	IsLocked bool   `json:"is_locked"`
 }
 
 func newGuideFakeGitea(t *testing.T) (*guideFakeGitea, *httptest.Server) {
@@ -164,6 +167,28 @@ func newGuideFakeGitea(t *testing.T) (*guideFakeGitea, *httptest.Server) {
 				return
 			}
 			http.NotFound(w, r)
+		case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/lock"):
+			n := pathIssueNumber(strings.TrimSuffix(r.URL.Path, "/lock"))
+			issue := f.issues[n]
+			if issue == nil {
+				http.NotFound(w, r)
+				return
+			}
+			var in struct {
+				LockReason string `json:"lock_reason"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			if f.lockFail {
+				http.Error(w, "lock failed", http.StatusInternalServerError)
+				return
+			}
+			if in.LockReason != "resolved" {
+				http.Error(w, "bad lock reason", http.StatusBadRequest)
+				return
+			}
+			f.lockCount++
+			issue.IsLocked = true
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.NotFound(w, r)
 		}
@@ -236,18 +261,19 @@ func TestSyncWorkflowGuideIssueCreatesUpdatesAndPins(t *testing.T) {
 		Created     bool   `json:"created"`
 		Updated     bool   `json:"updated"`
 		Pinned      bool   `json:"pinned"`
+		Locked      bool   `json:"locked"`
 		Warning     string `json:"warning"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.ProjectID != "demo" || out.IssueNumber != 77 || !out.Created || out.Updated || !out.Pinned ||
+	if out.ProjectID != "demo" || out.IssueNumber != 77 || !out.Created || out.Updated || !out.Pinned || !out.Locked ||
 		out.Warning != "" || !strings.Contains(out.IssueURL, "/issues/77") {
 		t.Fatalf("first sync response = %+v body=%s", out, body)
 	}
 	fake.mu.Lock()
 	issue := fake.issues[77]
-	if fake.createCount != 1 || fake.pinCount != 1 || issue == nil ||
+	if fake.createCount != 1 || fake.pinCount != 1 || fake.lockCount != 1 || issue == nil || !issue.IsLocked ||
 		!strings.Contains(issue.Body, "<!-- forgeagent:workflow-guide project=demo template=v1 -->") ||
 		!strings.Contains(issue.Body, "`start-design-x`") {
 		fake.mu.Unlock()
@@ -259,15 +285,15 @@ func TestSyncWorkflowGuideIssueCreatesUpdatesAndPins(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("second sync = %d %s", resp.StatusCode, body)
 	}
-	out.Created, out.Updated, out.Pinned, out.Warning = false, false, false, ""
+	out.Created, out.Updated, out.Pinned, out.Locked, out.Warning = false, false, false, false, ""
 	if err := json.Unmarshal(body, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.Created || out.Updated || !out.Pinned {
+	if out.Created || out.Updated || !out.Pinned || !out.Locked {
 		t.Fatalf("second sync should be idempotent: %+v body=%s", out, body)
 	}
 	fake.mu.Lock()
-	if fake.createCount != 1 || fake.editCount != 0 || fake.pinCount != 1 {
+	if fake.createCount != 1 || fake.editCount != 0 || fake.pinCount != 1 || fake.lockCount != 1 {
 		fake.mu.Unlock()
 		t.Fatalf("unexpected calls after idempotent sync: %+v", fake)
 	}
@@ -280,15 +306,16 @@ func TestSyncWorkflowGuideIssueCreatesUpdatesAndPins(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("third sync = %d %s", resp.StatusCode, body)
 	}
-	out.Created, out.Updated, out.Pinned, out.Warning = false, false, false, ""
+	out.Created, out.Updated, out.Pinned, out.Locked, out.Warning = false, false, false, false, ""
 	if err := json.Unmarshal(body, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.Created || !out.Updated || !out.Pinned {
+	if out.Created || !out.Updated || !out.Pinned || !out.Locked {
 		t.Fatalf("third sync should update existing issue: %+v body=%s", out, body)
 	}
 	fake.mu.Lock()
-	if fake.createCount != 1 || fake.editCount != 1 || !strings.Contains(fake.issues[77].Body, "`start-design-y`") {
+	if fake.createCount != 1 || fake.editCount != 1 || fake.lockCount != 1 || !fake.issues[77].IsLocked ||
+		!strings.Contains(fake.issues[77].Body, "`start-design-y`") {
 		fake.mu.Unlock()
 		t.Fatalf("issue not updated in place: %+v", fake)
 	}
@@ -316,11 +343,47 @@ func TestSyncWorkflowGuideIssuePinNotAllowedDegradesWithWarning(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("SyncWorkflowGuideIssue = %d %s", resp.StatusCode, body)
 	}
-	if strings.Contains(string(body), `"pinned":true`) || !strings.Contains(string(body), "does not allow new issue pins") {
-		t.Fatalf("expected unpinned warning, got %s", body)
+	if strings.Contains(string(body), `"pinned":true`) || strings.Contains(string(body), `"locked":false`) ||
+		!strings.Contains(string(body), "does not allow new issue pins") {
+		t.Fatalf("expected unpinned warning with locked issue, got %s", body)
 	}
 	fake.mu.Lock()
-	if fake.createCount != 1 || fake.pinCount != 0 {
+	if fake.createCount != 1 || fake.pinCount != 0 || fake.lockCount != 1 {
+		fake.mu.Unlock()
+		t.Fatalf("unexpected fake counts: %+v", fake)
+	}
+	fake.mu.Unlock()
+}
+
+func TestSyncWorkflowGuideIssueLockFailureDegradesWithWarning(t *testing.T) {
+	fake, giteaSrv := newGuideFakeGitea(t)
+	fake.lockFail = true
+	p := guideTestProject(giteaSrv.URL)
+	mem := newMemBackend()
+	mem.doc = settings.Document{Revision: 1, Projects: []settings.Project{p}}
+	cfg, err := ParseConfig([]byte(`{"admin_user":"admin","admin_password":"test-password","nats_url":"nats://nats.example:4222"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := NewServer(cfg, mem, &fakePublisher{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	auth := "Bearer " + loginTestUser(t, ts.URL, "admin", "test-password")
+	resp, body := rpcCall(t, ts.URL, "/forgeagent.v1.ProjectService/SyncWorkflowGuideIssue", auth, map[string]any{"projectId": "demo"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("SyncWorkflowGuideIssue = %d %s", resp.StatusCode, body)
+	}
+	if strings.Contains(string(body), `"locked":true`) || !strings.Contains(string(body), "locking failed") {
+		t.Fatalf("expected lock warning, got %s", body)
+	}
+	if !strings.Contains(string(body), `"pinned":true`) {
+		t.Fatalf("lock failure must not block pinning: %s", body)
+	}
+	fake.mu.Lock()
+	if fake.createCount != 1 || fake.pinCount != 1 || fake.lockCount != 0 {
 		fake.mu.Unlock()
 		t.Fatalf("unexpected fake counts: %+v", fake)
 	}
