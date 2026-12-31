@@ -108,3 +108,4 @@ tests: [path/to/test]
 | [61](061-mcp-direct-tools-codemode-off.md) | OpenCode MCP 直接工具模式：关闭 codemode 并按 <server>_<tool> 授权 | active | architecture |
 | [62](062-pr-auto-merge-delay-nats-schedule.md) | PR 自动合并冷静期：排期评论提示与 NATS 定时唤醒 | active | architecture |
 | [63](063-explicit-workflow-triggers-and-deferred-feedback.md) | 工作流显式触发收敛与未寻址反馈延迟上下文 | active | architecture |
+| [64](064-workflow-traceability-references.md) | 工作流设计修订与 PR 评审修复回复的可追溯引用 | active | architecture |

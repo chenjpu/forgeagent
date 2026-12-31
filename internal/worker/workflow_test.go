@@ -476,6 +476,18 @@ func TestWorkflowDesignRoundsAndLabels(t *testing.T) {
 	if len(o.prompts("ses_1")) != 1 || !strings.Contains(o.prompts("ses_1")[0], "Follow RongLabel workflow") {
 		t.Fatalf("r1 prompt = %v", o.prompts("ses_1"))
 	}
+	r1Prompt := o.prompts("ses_1")[0]
+	for _, want := range []string{
+		"Design content and implementation contract (mandatory)",
+		"implementation mapping (affected modules/files/tests/rollout/deploy impact)",
+	} {
+		if !strings.Contains(r1Prompt, want) {
+			t.Fatalf("r1 design prompt missing %q:\n%s", want, r1Prompt)
+		}
+	}
+	if strings.Contains(r1Prompt, "本版修订摘要") {
+		t.Fatalf("r1 design prompt must not require revision summary:\n%s", r1Prompt)
+	}
 
 	// Review comment triggers a new round as a new comment (old r1 preserved).
 	g.addComment(10, "alice", "@agent 请补充失败回滚")
@@ -492,6 +504,18 @@ func TestWorkflowDesignRoundsAndLabels(t *testing.T) {
 	rec, _, _ = store.Resource("gitea/demo/issue/10")
 	if rec.DesignRound != 2 || rec.DesignCommentID != comments[3].ID || rec.LastCommentID != 3 {
 		t.Fatalf("resource after r2 = %+v", rec)
+	}
+	r2Prompt := o.prompts("ses_1")[1]
+	for _, want := range []string{
+		"Design revision traceability (mandatory for r2)",
+		"## 本版修订摘要（r2）",
+		"| 来源 | 问题/需求 | 处理结果 | 对应变更 |",
+		"上一版设计：r1（评论 #" + strconv.FormatInt(comments[1].ID, 10) + "）",
+		"已采纳 / 部分采纳 / 暂不采纳（原因） / 待确认",
+	} {
+		if !strings.Contains(r2Prompt, want) {
+			t.Fatalf("r2 design prompt missing %q:\n%s", want, r2Prompt)
+		}
 	}
 	issue = g.issue(10)
 	if !hasLabel(issue.Labels, "status/needs-design-review") || hasLabel(issue.Labels, "status/design-in-progress") {
@@ -986,7 +1010,14 @@ func TestWorkflowPRReviewRepair(t *testing.T) {
 		t.Fatalf("expected repair turn, prompts=%d", len(o.prompts("ses_1")))
 	}
 	prompt := o.prompts("ses_1")[0]
-	for _, want := range []string{"please fix the bug", "inline note", "Designated reviewers: alice", "head1"} {
+	for _, want := range []string{
+		"please fix the bug", "inline note", "Designated reviewers: alice", "head1",
+		"PR review response traceability (mandatory)",
+		"## 本轮评审处理摘要",
+		"| 来源 | 评审意见 | 处理结果 | 代码/验证 |",
+		"已修复 / 部分修复 / 暂不采纳（原因） / 待确认",
+		"Never put review/comment IDs in source code",
+	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("repair prompt missing %q\n%s", want, prompt)
 		}
@@ -1996,10 +2027,18 @@ func TestWorkflowSemanticIssueAgentReplyOnlyModifyAndExactCommand(t *testing.T) 
 		t.Fatalf("reply_only changed design round: %+v", rec)
 	}
 	prompt2 := o.prompts("ses_1")[1]
-	if !strings.Contains(prompt2, "FORGEAGENT_ACTION=modify_design") ||
-		!strings.Contains(prompt2, "FORGEAGENT_ACTION=reply_only") ||
-		!strings.Contains(prompt2, "确定，进入开发") || !strings.Contains(prompt2, "read-only Gitea MCP") {
-		t.Fatalf("semantic prompt missing protocol/commands/MCP guidance:\n%s", prompt2)
+	for _, want := range []string{
+		"FORGEAGENT_ACTION=modify_design",
+		"FORGEAGENT_ACTION=reply_only",
+		"确定，进入开发",
+		"read-only Gitea MCP",
+		"Design content and implementation contract (mandatory)",
+		"## 本版修订摘要（r2）",
+		"上一版设计：r1（评论 #" + strconv.FormatInt(comments[1].ID, 10) + "）",
+	} {
+		if !strings.Contains(prompt2, want) {
+			t.Fatalf("semantic prompt missing %q:\n%s", want, prompt2)
+		}
 	}
 
 	// Concrete design modification -> agent returns modify_design: create a new
@@ -2167,7 +2206,10 @@ func TestWorkflowSemanticPRAgentMergeHintAndExactCommand(t *testing.T) {
 	if len(prompts) != 1 {
 		t.Fatalf("semantic PR prompts = %d, want 1", len(prompts))
 	}
-	for _, want := range []string{"PR review intent handling (mandatory)", "可合并", "read-only Gitea MCP", "Do NOT modify any code"} {
+	for _, want := range []string{
+		"PR review intent handling (mandatory)", "可合并", "read-only Gitea MCP", "Do NOT modify any code",
+		"PR review response traceability (mandatory)", "## 本轮评审处理摘要",
+	} {
 		if !strings.Contains(prompts[0], want) {
 			t.Fatalf("PR semantic prompt missing %q:\n%s", want, prompts[0])
 		}

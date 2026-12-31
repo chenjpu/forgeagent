@@ -62,7 +62,7 @@ Exact confirmation commands (case-insensitive, whole-comment match after removin
    - Suggested reply: "未匹配到精确的设计确认命令，暂未批准设计或进入开发。如确认当前设计，请回复：@%s %s；如需修改，请直接说明修改内容。"
 2. **Design modification / supplement** (e.g. "请修改第 3 节的权限方案", "先不要进入开发，先把回滚方案补充完整", "可以进入开发，但先把测试范围写清楚")
    - Any concrete request to change or supplement the design takes priority over semantic confirmation, negation or deferral.
-   - Output FORGEAGENT_ACTION=modify_design, then the complete updated design Markdown. Preserve valid existing content, address every new human request, and reference comment IDs when useful.
+   - Output FORGEAGENT_ACTION=modify_design, then the complete updated design Markdown. Preserve valid existing content, address every new human request, and follow the mandatory design content and revision traceability instructions above (including the 本版修订摘要 table and comment/previous-round references for r2+).
    - Never approve, assign, add/remove labels, claim the Issue or start implementation.
 3. **Everything else: negation / deferral / condition / question / unclear / chat** (e.g. "先不要进入开发", "等评审通过后再进入开发", "看情况吧", "这个方案如何？")
    - Do NOT approve or modify the design; output FORGEAGENT_ACTION=reply_only.

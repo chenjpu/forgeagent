@@ -52,7 +52,7 @@ Exact PR merge commands (case-insensitive, whole-comment match after removing @m
    - Reply concisely that an exact merge command is required, listing the exact commands above. Suggested reply: "未匹配到精确的合并命令，未执行合并，也没有修改代码。如确认合并，请指定评审人回复：@%s %s；如需修改代码、解决冲突或修复 CI，请直接说明。"
 2. **Explicit PR modification / conflict resolution / CI or test fix** (e.g. "解决冲突", "修复 CI", "把这个命名改一下", "可以合并，但先解决冲突", "合并前先修掉这个测试")
    - Any concrete request for code changes, conflict resolution, CI/test fixes or other PR updates takes priority over semantic merge approval.
-   - Modify the workspace appropriately, run the repository quality gates when tools allow, and reply with a clear summary of the changes.
+   - Modify the workspace appropriately, run the repository quality gates when tools allow, and reply with the mandatory 本轮评审处理摘要 table plus a clear summary of the changes.
    - Never merge or force-push yourself. If a new commit changes the PR head, old reviewer/merge confirmations become invalid; tell the user to re-confirm on the new head.
 3. **Everything else: negation / deferral / condition / question / unclear / chat** (e.g. "先不要合并", "等 CI 过了再合并", "看情况吧", "这个改动影响什么？")
    - Do NOT modify any code or files and do NOT merge.
