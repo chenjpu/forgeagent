@@ -1587,6 +1587,226 @@ func TestWorkflowHumanReviewMergeIgnoresAutoMergeDelay(t *testing.T) {
 	}
 }
 
+func TestWorkflowPRBareFeedbackDeferredUntilExplicitMention(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	pr := gitea.PullRequest{Title: "Deferred feedback", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/deferred"
+	pr.Head.SHA = "deferred-head"
+	pr.Base.Ref = "main"
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(62, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.status["deferred-head"] = "success"
+
+	// Bare comments, COMMENTED reviews and inline comments do not start a model
+	// turn; they are recorded as deferred context and consumed by the cursor.
+	c1 := g.addComment(62, "alice", "这个边界需要调整一下")
+	ev := workflowEvent(event.DomainPR, "comment", "created", "deferred-comment", 62, "alice")
+	ev.TriggerCommentID = c1.ID
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("handle bare comment: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 0 || len(g.commentsFor(62)) != 1 {
+		t.Fatalf("bare comment must not trigger model or reply: prompts=%d comments=%d", len(o.prompts("ses_1")), len(g.commentsFor(62)))
+	}
+	rec, _, _ := store.Resource("gitea/demo/pr/62")
+	if rec.LastCommentID != c1.ID || len(rec.DeferredFeedback) != 1 || !strings.Contains(rec.DeferredFeedback[0].Body, "这个边界需要调整一下") {
+		t.Fatalf("state after bare comment = %+v", rec)
+	}
+
+	g.addReview(62, gitea.Review{ID: 1, State: "COMMENTED", Body: "评审讨论：注意回滚", User: gitea.User{Login: "alice"}, CommitID: "deferred-head"})
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review", "submitted", "deferred-review", 62, "alice")); err != nil {
+		t.Fatalf("handle bare review: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("bare COMMENTED review must not trigger model: %d", len(o.prompts("ses_1")))
+	}
+	g.addReviewComment(1, gitea.ReviewComment{ID: 1, Body: "这里最好加测试", User: gitea.User{Login: "alice"}, CommitID: "deferred-head", Path: "internal/x.go"})
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review_comment", "created", "deferred-inline", 62, "alice")); err != nil {
+		t.Fatalf("handle bare inline: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("bare inline comment must not trigger model: %d", len(o.prompts("ses_1")))
+	}
+	rec, _, _ = store.Resource("gitea/demo/pr/62")
+	if len(rec.DeferredFeedback) != 3 {
+		t.Fatalf("deferred feedback = %+v", rec.DeferredFeedback)
+	}
+
+	// Explicit @bot mention triggers one turn carrying all deferred context.
+	c2 := g.addComment(62, "alice", "@agent 请按上面的评审意见修改")
+	ev = workflowEvent(event.DomainPR, "comment", "created", "deferred-addressed", 62, "alice")
+	ev.TriggerCommentID = c2.ID
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("handle addressed comment: %v", err)
+	}
+	prompts := o.prompts("ses_1")
+	if len(prompts) != 1 {
+		t.Fatalf("addressed feedback prompts = %d, want 1", len(prompts))
+	}
+	for _, want := range []string{"@agent 请按上面的评审意见修改", "这个边界需要调整一下", "评审讨论：注意回滚", "这里最好加测试"} {
+		if !strings.Contains(prompts[0], want) {
+			t.Errorf("repair prompt missing %q:\n%s", want, prompts[0])
+		}
+	}
+	rec, _, _ = store.Resource("gitea/demo/pr/62")
+	if len(rec.DeferredFeedback) != 0 || rec.LastCommentID != c2.ID || rec.LastReviewID != 1 || rec.LastReviewCommentID != 1 {
+		t.Fatalf("state after addressed turn = %+v", rec)
+	}
+}
+
+func TestWorkflowHumanReviewBareCommentDoesNotAutoMerge(t *testing.T) {
+	g, o, sup, _ := newWorkflowFixture(t)
+	ctx := context.Background()
+	pr := gitea.PullRequest{Title: "Bare comment no merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/bare-no-merge"
+	pr.Head.SHA = "bare-merge-head"
+	pr.Base.Ref = "main"
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(63, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.status["bare-merge-head"] = "success"
+	g.addReview(63, gitea.Review{ID: 1, State: "APPROVED", User: gitea.User{Login: "alice"}, CommitID: "bare-merge-head"})
+	c := g.addComment(63, "alice", "讨论一下，先不要合并")
+	ev := workflowEvent(event.DomainPR, "comment", "created", "bare-no-merge-comment", 63, "alice")
+	ev.TriggerCommentID = c.ID
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("handle bare comment: %v", err)
+	}
+	if len(g.merges) != 0 || len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("bare comment event must neither merge nor call model: merges=%d prompts=%d", len(g.merges), len(o.prompts("ses_1")))
+	}
+	// A later system status event can still perform the guarded merge.
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "bare-no-merge-status", 63, "gitea-actions")); err != nil {
+		t.Fatalf("handle status: %v", err)
+	}
+	if len(g.merges) != 1 {
+		t.Fatalf("status event merge count = %d, want 1", len(g.merges))
+	}
+}
+
+func TestWorkflowPRRequestChangesAutoTriggersOnlyDesignatedReviewer(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	g.permissions["bob"] = "write"
+	pr := gitea.PullRequest{Title: "Request changes reviewer", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/request-changes"
+	pr.Head.SHA = "rc-head"
+	pr.Base.Ref = "main"
+	pr.RequestedReviewers = []gitea.User{{Login: "alice"}}
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(64, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.status["rc-head"] = "success"
+
+	// Non-designated reviewer request changes are deferred, not auto-triggered.
+	g.addReview(64, gitea.Review{ID: 1, State: "REQUEST_CHANGES", Body: "非指定评审人建议", User: gitea.User{Login: "bob"}, CommitID: "rc-head"})
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review", "submitted", "rc-non-designated", 64, "bob")); err != nil {
+		t.Fatalf("handle non-designated review: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("non-designated request changes must not auto-trigger: %d", len(o.prompts("ses_1")))
+	}
+
+	// Designated reviewer REQUEST_CHANGES triggers without an @mention and
+	// includes its inline comments plus deferred previous context.
+	g.addReview(64, gitea.Review{ID: 2, State: "REQUEST_CHANGES", Body: "指定评审人要求修改", User: gitea.User{Login: "alice"}, CommitID: "rc-head"})
+	g.addReviewComment(2, gitea.ReviewComment{ID: 1, Body: "请补一个测试", User: gitea.User{Login: "alice"}, CommitID: "rc-head", Path: "internal/y.go"})
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review", "submitted", "rc-designated", 64, "alice")); err != nil {
+		t.Fatalf("handle designated review: %v", err)
+	}
+	prompts := o.prompts("ses_1")
+	if len(prompts) != 1 {
+		t.Fatalf("designated request changes prompts = %d, want 1", len(prompts))
+	}
+	for _, want := range []string{"指定评审人要求修改", "请补一个测试", "非指定评审人建议"} {
+		if !strings.Contains(prompts[0], want) {
+			t.Errorf("request changes prompt missing %q:\n%s", want, prompts[0])
+		}
+	}
+	rec, _, _ := store.Resource("gitea/demo/pr/64")
+	if len(rec.DeferredFeedback) != 0 {
+		t.Fatalf("deferred feedback not cleared after successful turn: %+v", rec.DeferredFeedback)
+	}
+}
+
+func TestWorkflowAutoMergeHumanCommentDoesNotArmSchedule(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	sup.projects["demo"].Workflow.PR.AutoMergeDelay = "5m"
+	now := time.Date(2026, 12, 31, 6, 0, 0, 0, time.UTC)
+	sup.now = func() time.Time { return now }
+	var dueCalls []eventstream.MergeDue
+	sup.mergeScheduleHook = func(_ context.Context, due eventstream.MergeDue, _ time.Time) (eventstream.ScheduleRef, error) {
+		dueCalls = append(dueCalls, due)
+		return testMergeScheduleRef(sup, uint64(len(dueCalls))), nil
+	}
+	pr := gitea.PullRequest{Title: "Human comment no arm", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/human-no-arm"
+	pr.Head.SHA = "human-arm-head"
+	pr.Base.Ref = "main"
+	g.seedPR(65, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}})
+	g.status["human-arm-head"] = "success"
+
+	c := g.addComment(65, "alice", "先别合并，我再看一下")
+	ev := workflowEvent(event.DomainPR, "comment", "created", "human-arm-comment", 65, "alice")
+	ev.TriggerCommentID = c.ID
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("handle bare comment: %v", err)
+	}
+	rec, _, _ := store.Resource("gitea/demo/pr/65")
+	if len(dueCalls) != 0 || rec.MergePending != nil || len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("human comment must not arm auto-merge: due=%d pending=%+v prompts=%d",
+			len(dueCalls), rec.MergePending, len(o.prompts("ses_1")))
+	}
+	if rec.LastCommentID != c.ID {
+		t.Fatalf("comment cursor after ignored comment = %d, want %d", rec.LastCommentID, c.ID)
+	}
+
+	// System status event still arms normally.
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "human-arm-status", 65, "gitea-actions")); err != nil {
+		t.Fatalf("handle status: %v", err)
+	}
+	rec, _, _ = store.Resource("gitea/demo/pr/65")
+	if len(dueCalls) != 1 || rec.MergePending == nil {
+		t.Fatalf("status event must arm auto-merge: due=%d pending=%+v", len(dueCalls), rec.MergePending)
+	}
+}
+
+func TestWorkflowIssueBareDesignCommentsDeferredForAddressedTurn(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	g.seedIssue(66, gitea.Issue{Title: "Deferred design", Body: "Need design", State: "open", User: gitea.User{Login: "alice"}})
+	g.addComment(66, "alice", "@agent 进入设计")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "design-deferred-start", 66, "alice")); err != nil {
+		t.Fatalf("start design: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 1 {
+		t.Fatalf("design start prompts = %d, want 1", len(o.prompts("ses_1")))
+	}
+	g.addComment(66, "alice", "请补充回滚方案")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "design-deferred-bare", 66, "alice")); err != nil {
+		t.Fatalf("bare review comment: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 1 {
+		t.Fatalf("bare issue comment must not trigger model: %d", len(o.prompts("ses_1")))
+	}
+	rec, _, _ := store.Resource("gitea/demo/issue/66")
+	if len(rec.DeferredFeedback) != 1 || !strings.Contains(rec.DeferredFeedback[0].Body, "请补充回滚方案") {
+		t.Fatalf("deferred issue feedback = %+v", rec.DeferredFeedback)
+	}
+	g.addComment(66, "alice", "@agent 请按上面的意见补充")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "design-deferred-addressed", 66, "alice")); err != nil {
+		t.Fatalf("addressed review comment: %v", err)
+	}
+	prompts := o.prompts("ses_1")
+	if len(prompts) != 2 || !strings.Contains(prompts[1], "请补充回滚方案") {
+		t.Fatalf("addressed design prompt missing deferred context: prompts=%d\n%v", len(prompts), prompts)
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/66")
+	if len(rec.DeferredFeedback) != 0 {
+		t.Fatalf("deferred issue feedback not cleared: %+v", rec.DeferredFeedback)
+	}
+}
+
 func TestWorkflowMergeCommandSkipRepliesWithReason(t *testing.T) {
 	processedReason := func(t *testing.T, store state.Store, delivery string) string {
 		t.Helper()

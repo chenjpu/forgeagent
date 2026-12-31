@@ -2207,6 +2207,9 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		if wf.LastReviewCommentID > rec.LastReviewCommentID {
 			rec.LastReviewCommentID = wf.LastReviewCommentID
 		}
+		if wf.ClearDeferredFeedback {
+			rec.DeferredFeedback = nil
+		}
 		if wf.Action == "pr_post_merge_cleanup" {
 			rec.PostMergePending = false
 			rec.PostMergeDone = true

@@ -63,6 +63,19 @@ type MergePendingState struct {
 	ScheduleSeq    uint64 `json:"schedule_seq,omitempty"`
 }
 
+// DeferredFeedback stores recent participant feedback that was deliberately
+// not auto-triggered (for example a PR comment without an explicit bot
+// mention). The next addressed workflow turn includes it as context and clears
+// the list after success. Bodies are bounded/sanitized before persistence.
+type DeferredFeedback struct {
+	Kind        string `json:"kind,omitempty"`
+	ID          int64  `json:"id,omitempty"`
+	Author      string `json:"author,omitempty"`
+	Body        string `json:"body,omitempty"`
+	Path        string `json:"path,omitempty"`
+	ReviewState string `json:"review_state,omitempty"`
+}
+
 type ResourceState struct {
 	SessionID     string `json:"session_id,omitempty"`
 	Title         string `json:"title,omitempty"`
@@ -136,6 +149,9 @@ type ResourceState struct {
 	Closeout              bool     `json:"closeout,omitempty"`
 	// MergePending is the persisted pre-merge countdown for the auto-merge path.
 	MergePending *MergePendingState `json:"merge_pending,omitempty"`
+	// DeferredFeedback keeps ignored participant comments/reviews as bounded
+	// context for the next explicit workflow trigger.
+	DeferredFeedback []DeferredFeedback `json:"deferred_feedback,omitempty"`
 }
 
 // PendingEvent is one received but not yet completed event. Seq is a
