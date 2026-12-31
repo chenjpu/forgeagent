@@ -898,6 +898,15 @@ func (s *Supervisor) evaluatePRWorkflow(ctx context.Context, gc *gitea.Client, p
 			dec.Instructions = postMergeInstructions(project, cfg, b, res, rec)
 			return dec, nil
 		}
+		if pr.Merged && triggerCommentSatisfiesMergedPR(project, b, res, cfg) {
+			// A concurrent event (for example review_request) may have already
+			// executed this merge command before the comment.created delivery
+			// is handled. Treat it as satisfied instead of replying that the
+			// instruction was ignored/unprocessed.
+			dec.ActionTaken = true
+			dec.Reason = "merge command already satisfied (PR merged)"
+			return dec, nil
+		}
 		dec.Reason = "pull request is already merged or closed"
 		return dec, nil
 	}
@@ -1769,6 +1778,22 @@ func hasMergeCommand(body string, commands []string) bool {
 		if cmd != "" && strings.Contains(body, cmd) {
 			return true
 		}
+	}
+	return false
+}
+
+func triggerCommentSatisfiesMergedPR(project *ProjectConfig, b event.Event, res *resourceData, cfg *settings.PRWorkflowConfig) bool {
+	if cfg == nil || b.TriggerCommentID <= 0 || res == nil {
+		return false
+	}
+	for _, c := range res.comments {
+		if c.ID != b.TriggerCommentID {
+			continue
+		}
+		if isBotComment(c, project.BotUsername) {
+			return false
+		}
+		return mergeCommandOnly(c.Body, cfg.MergeCommands)
 	}
 	return false
 }
