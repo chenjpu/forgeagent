@@ -8,6 +8,7 @@ import (
 
 	"github.com/chenjpu/forgeagent/internal/event"
 	"github.com/chenjpu/forgeagent/internal/gitea"
+	"github.com/chenjpu/forgeagent/internal/state"
 )
 
 func int64String(n int64) string { return strconv.FormatInt(n, 10) }
@@ -96,18 +97,18 @@ func TestWorkflowIssueDesignSummaryBodyBlock(t *testing.T) {
 	body := g.issue(70).Body
 	for _, want := range []string{
 		issueDesignSummaryStartMarker, issueDesignSummaryEndMarker,
-		"## 最新设计状态", "当前版本：r1（待评审）",
-		"最新设计评论：[#" + int64String(r1DesignID) + "](" + issueURL + "#issuecomment-" + int64String(r1DesignID) + ")（含本版修订摘要）",
-		"历史设计：r1 [#" + int64String(r1DesignID) + "](" + issueURL + "#issuecomment-" + int64String(r1DesignID) + ")",
+		"## 最新设计状态",
+		"当前版本：r1（待评审）[#" + int64String(r1DesignID) + "](" + issueURL + "#issuecomment-" + int64String(r1DesignID) + ")",
 		"Original issue description",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("r1 issue body missing %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "## 本版修订摘要") || strings.Count(body, issueDesignSummaryStartMarker) != 1 ||
+	if strings.Contains(body, "## 本版修订摘要") || strings.Contains(body, "最新设计评论：") ||
+		strings.Contains(body, "历史设计：") || strings.Count(body, issueDesignSummaryStartMarker) != 1 ||
 		!strings.HasPrefix(body, issueDesignSummaryStartMarker) {
-		t.Fatalf("r1 body should be compact and marker-delimited:\n%s", body)
+		t.Fatalf("r1 body should be compact, deduplicated and marker-delimited:\n%s", body)
 	}
 
 	c := g.addComment(70, "alice", "@agent 请补充回滚方案")
@@ -120,17 +121,18 @@ func TestWorkflowIssueDesignSummaryBodyBlock(t *testing.T) {
 	r2ID := rec.DesignCommentID
 	body = g.issue(70).Body
 	for _, want := range []string{
-		"当前版本：r2（待评审）",
-		"最新设计评论：[#" + int64String(r2ID) + "](" + issueURL + "#issuecomment-" + int64String(r2ID) + ")（含本版修订摘要）",
-		"历史设计：r1 [#" + int64String(r1DesignID) + "](" + issueURL + "#issuecomment-" + int64String(r1DesignID) + ") · r2 [#" + int64String(r2ID) + "](" + issueURL + "#issuecomment-" + int64String(r2ID) + ")",
+		"当前版本：r2（待评审）[#" + int64String(r2ID) + "](" + issueURL + "#issuecomment-" + int64String(r2ID) + ")",
+		"历史设计：r1 [#" + int64String(r1DesignID) + "](" + issueURL + "#issuecomment-" + int64String(r1DesignID) + ")",
 		"Original issue description",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("r2 issue body missing %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "## 本版修订摘要") || strings.Count(body, issueDesignSummaryStartMarker) != 1 {
-		t.Fatalf("r2 body should stay compact:\n%s", body)
+	if strings.Contains(body, "## 本版修订摘要") || strings.Contains(body, "最新设计评论：") ||
+		strings.Contains(body, "历史设计：r1 [#"+int64String(r1DesignID)+"]("+issueURL+"#issuecomment-"+int64String(r1DesignID)+") · r2 ") ||
+		strings.Count(body, issueDesignSummaryStartMarker) != 1 {
+		t.Fatalf("r2 body should stay compact and exclude current round from history:\n%s", body)
 	}
 	var designComment string
 	for _, cm := range g.commentsFor(70) {
@@ -158,7 +160,10 @@ func TestWorkflowIssueDesignSummaryBodyBlock(t *testing.T) {
 		t.Fatalf("approve: %v", err)
 	}
 	body = g.issue(70).Body
-	for _, want := range []string{"已批准", "批准人：@alice", "批准时间：", "Original issue description", "历史设计：r1 "} {
+	for _, want := range []string{
+		"当前版本：r2（已批准）[#" + int64String(r2ID) + "](" + issueURL + "#issuecomment-" + int64String(r2ID) + ")",
+		"批准人：@alice", "批准时间：", "Original issue description", "历史设计：r1 ",
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("approved issue body missing %q:\n%s", want, body)
 		}
@@ -214,17 +219,59 @@ func TestWorkflowPRReviewSummaryBodyBlock(t *testing.T) {
 	for _, want := range []string{
 		prReviewSummaryStartMarker, prReviewSummaryEndMarker,
 		"## 最新评审修复状态", "当前 head：`pr-summa`",
-		"最新修复回复：[#" + int64String(replyID) + "](" + prURL + "#issuecomment-" + int64String(replyID) + ")（含本轮评审处理摘要）",
+		"最新修复回复：[#" + int64String(replyID) + "](" + prURL + "#issuecomment-" + int64String(replyID) + ")",
 		"分支：`feat/pr-summary`",
-		"历史修复：[#" + int64String(replyID) + "（pr-summa）](" + prURL + "#issuecomment-" + int64String(replyID) + ")",
 		"Original PR body",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("PR summary body missing %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "## 本轮评审处理摘要") || strings.Count(body, prReviewSummaryStartMarker) != 1 ||
-		!strings.HasPrefix(body, prReviewSummaryStartMarker) {
-		t.Fatalf("PR marker placement/compactness invalid:\n%s", body)
+	if strings.Contains(body, "## 本轮评审处理摘要") || strings.Contains(body, "历史修复：") ||
+		strings.Count(body, prReviewSummaryStartMarker) != 1 || !strings.HasPrefix(body, prReviewSummaryStartMarker) {
+		t.Fatalf("PR marker placement/compactness/dedup invalid:\n%s", body)
+	}
+}
+
+func TestSummaryCardsExcludeCurrentFromHistory(t *testing.T) {
+	rec := &state.ResourceState{
+		DesignRound:     3,
+		DesignCommentID: 300,
+		DesignPhase:     "review",
+		DesignHistory: []state.DesignHistoryRef{
+			{Round: 1, CommentID: 100},
+			{Round: 2, CommentID: 200},
+			{Round: 3, CommentID: 300},
+		},
+	}
+	issueURL := "https://git.example/o/r/issues/14"
+	got := buildIssueDesignSummaryContent(rec, issueURL)
+	if !strings.Contains(got, "当前版本：r3（待评审）[#300](https://git.example/o/r/issues/14#issuecomment-300)") {
+		t.Fatalf("issue current version line should carry latest comment link, got:\n%s", got)
+	}
+	if strings.Contains(got, "最新设计评论：") {
+		t.Fatalf("issue card should not repeat latest design comment line:\n%s", got)
+	}
+	wantHistory := "历史设计：r1 [#100](https://git.example/o/r/issues/14#issuecomment-100) · r2 [#200](https://git.example/o/r/issues/14#issuecomment-200)"
+	if !strings.Contains(got, wantHistory) {
+		t.Fatalf("issue history should exclude current round, got:\n%s", got)
+	}
+	if strings.Contains(got, "· r3 [#300]") {
+		t.Fatalf("issue history duplicated current round:\n%s", got)
+	}
+
+	prURL := "https://git.example/o/r/pulls/71"
+	pr := buildPRReviewSummaryContent(&state.ResourceState{
+		PRRepairHistory: []state.PRRepairHistoryRef{
+			{CommentID: 10, HeadSHA: "aaaaaaaa"},
+			{CommentID: 20, HeadSHA: "bbbbbbbb"},
+		},
+	}, "bbbbbbbb", "feat/x", 20, prURL)
+	wantPRHistory := "历史修复：[#10（aaaaaaaa）](https://git.example/o/r/pulls/71#issuecomment-10)"
+	if !strings.Contains(pr, wantPRHistory) {
+		t.Fatalf("PR history should exclude current reply, got:\n%s", pr)
+	}
+	if strings.Contains(pr, "历史修复：[#20") {
+		t.Fatalf("PR history duplicated current reply:\n%s", pr)
 	}
 }

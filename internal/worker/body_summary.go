@@ -231,10 +231,10 @@ func buildIssueDesignSummaryContent(rec *state.ResourceState, issueURL string) s
 	if approved {
 		status = "已批准"
 	}
-	fmt.Fprintf(&sb, "- 当前版本：r%d（%s）\n", rec.DesignRound, status)
-	designCommentURL := summaryCommentURL(issueURL, fmt.Sprintf("%d", rec.DesignCommentID))
-	fmt.Fprintf(&sb, "- 最新设计评论：%s（含本版修订摘要）\n",
-		markdownRef("#"+fmt.Sprintf("%d", rec.DesignCommentID), designCommentURL))
+	designCommentID := fmt.Sprintf("%d", rec.DesignCommentID)
+	designCommentURL := summaryCommentURL(issueURL, designCommentID)
+	fmt.Fprintf(&sb, "- 当前版本：r%d（%s）%s\n",
+		rec.DesignRound, status, markdownRef("#"+designCommentID, designCommentURL))
 	approvedDesignID := rec.ApprovedDesignCommentID
 	if approvedDesignID <= 0 && approved {
 		approvedDesignID = rec.DesignCommentID
@@ -254,6 +254,13 @@ func buildIssueDesignSummaryContent(rec *state.ResourceState, issueURL string) s
 	history := appendDesignHistory(rec.DesignHistory, rec.DesignRound, rec.DesignCommentID)
 	var links []string
 	for _, h := range history {
+		// 当前最新轮次已在状态/最新设计评论行展示，历史只列此前轮次，避免同一链接重复。
+		if h.Round == rec.DesignRound || h.CommentID == rec.DesignCommentID {
+			continue
+		}
+		if approved && approvedDesignID > 0 && h.CommentID == approvedDesignID {
+			continue
+		}
 		url := summaryCommentURL(issueURL, fmt.Sprintf("%d", h.CommentID))
 		links = append(links, fmt.Sprintf("r%d %s", h.Round, markdownRef("#"+fmt.Sprintf("%d", h.CommentID), url)))
 	}
@@ -277,7 +284,7 @@ func buildPRReviewSummaryContent(rec *state.ResourceState, head, branch string, 
 		fmt.Fprintf(&sb, "- 当前 head：`%s`\n", short)
 	}
 	replyURL := summaryCommentURL(prURL, fmt.Sprintf("%d", replyCommentID))
-	fmt.Fprintf(&sb, "- 最新修复回复：%s（含本轮评审处理摘要）\n",
+	fmt.Fprintf(&sb, "- 最新修复回复：%s\n",
 		markdownRef("#"+fmt.Sprintf("%d", replyCommentID), replyURL))
 	if branch = strings.TrimSpace(branch); branch != "" {
 		fmt.Fprintf(&sb, "- 分支：`%s`\n", branch)
@@ -285,6 +292,10 @@ func buildPRReviewSummaryContent(rec *state.ResourceState, head, branch string, 
 	history := appendPRRepairHistory(rec.PRRepairHistory, replyCommentID, head)
 	var links []string
 	for _, h := range history {
+		// 最新修复回复已单独展示，历史只列此前的修复回复。
+		if h.CommentID == replyCommentID {
+			continue
+		}
 		url := summaryCommentURL(prURL, fmt.Sprintf("%d", h.CommentID))
 		label := "#" + fmt.Sprintf("%d", h.CommentID)
 		if short := strings.TrimSpace(h.HeadSHA); short != "" {
