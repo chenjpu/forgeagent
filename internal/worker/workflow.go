@@ -329,7 +329,7 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 			rec.ApprovedDesignCommentID = rec.DesignCommentID
 		}
 		if approved && rec.DesignCommentID > 0 {
-			s.syncIssueDesignSummary(ctx, gc, project, b, rec, "")
+			s.syncIssueDesignSummary(ctx, gc, project, b, rec)
 		}
 		// Replaying the approval event updates its confirmation comment in
 		// place (or recreates it if deleted) without recording a new approval.
@@ -690,7 +690,7 @@ func (s *Supervisor) handleDesignApproval(ctx context.Context, gc *gitea.Client,
 	if err := s.store.PutResource(b.Key(), *rec); err != nil {
 		return fmt.Errorf("persist design approval state: %w", err)
 	}
-	s.syncIssueDesignSummary(ctx, gc, project, b, rec, "")
+	s.syncIssueDesignSummary(ctx, gc, project, b, rec)
 	s.logf("worker: design approved key=%s by=%s comment=%d round=%d design_comment=%d delivery=%s",
 		b.Key(), rec.ApprovedBy, rec.ApprovedCommentID, rec.ApprovedRound, rec.ApprovedDesignCommentID, b.Delivery)
 	return nil

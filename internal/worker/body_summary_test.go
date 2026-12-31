@@ -52,6 +52,35 @@ func TestUpsertManagedBodyBlock(t *testing.T) {
 	}
 }
 
+func TestLinkifySummarySection(t *testing.T) {
+	issueURL := "https://git.example/o/r/issues/14"
+	commentURL := issueURL + "#issuecomment-4515"
+	body := "intro\n\n## 本版修订摘要（r2）\n\n| 来源 | 问题/需求 | 处理结果 | 对应变更 |\n|---|---|---|---|\n| 评论 #4500 @alice | 补充附件 | 已采纳 | 见 §3、§5 |\n\n上一版设计：r1（评论 #2659）\n\n# 设计标题\nshould not touch"
+	got := linkifySummarySection(body, "## 本版修订摘要", issueURL, commentURL, false)
+	for _, want := range []string{
+		"[评论 #4500](" + issueURL + "#issuecomment-4500)",
+		"[§3、§5](" + commentURL + ")",
+		"[评论 #2659](" + issueURL + "#issuecomment-2659)",
+		"should not touch",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("linkified section missing %q:\n%s", want, got)
+		}
+	}
+
+	prURL := "https://git.example/o/r/pulls/71"
+	prReply := "## 本轮评审处理摘要\n\n| 来源 | 评审意见 | 处理结果 | 代码/验证 |\n|---|---|---|---|\n| 评审 #1 @alice | 修复 | 已修复 | x.go |\n| 行内 #7 @alice | 补测试 | 已修复 | y.go |"
+	prGot := linkifySummarySection(prReply, "## 本轮评审处理摘要", prURL, prURL+"#issuecomment-99", true)
+	for _, want := range []string{
+		"[评审 #1](" + prURL + ")",
+		"[行内 #7](" + prURL + "#issuecomment-7)",
+	} {
+		if !strings.Contains(prGot, want) {
+			t.Fatalf("PR linkified section missing %q:\n%s", want, prGot)
+		}
+	}
+}
+
 func TestWorkflowIssueDesignSummaryBodyBlock(t *testing.T) {
 	g, o, sup, _ := newWorkflowFixture(t)
 	ctx := context.Background()
@@ -65,47 +94,61 @@ func TestWorkflowIssueDesignSummaryBodyBlock(t *testing.T) {
 	r1DesignID := rec.DesignCommentID
 	issueURL := strings.TrimRight(g.server.URL, "/") + "/o/r/issues/70"
 	body := g.issue(70).Body
-	r1DesignLink := "最新设计评论：[#" + int64String(rec.DesignCommentID) + "](" +
-		issueURL + "#issuecomment-" + int64String(rec.DesignCommentID) + ")"
 	for _, want := range []string{
 		issueDesignSummaryStartMarker, issueDesignSummaryEndMarker,
 		"## 最新设计状态", "当前版本：r1（待评审）",
-		r1DesignLink,
-		"暂无多轮修订摘要", "Original issue description",
+		"最新设计评论：[#" + int64String(r1DesignID) + "](" + issueURL + "#issuecomment-" + int64String(r1DesignID) + ")（含本版修订摘要）",
+		"历史设计：r1 [#" + int64String(r1DesignID) + "](" + issueURL + "#issuecomment-" + int64String(r1DesignID) + ")",
+		"Original issue description",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("r1 issue body missing %q:\n%s", want, body)
 		}
 	}
-	if strings.Count(body, issueDesignSummaryStartMarker) != 1 || !strings.HasPrefix(body, issueDesignSummaryStartMarker) {
-		t.Fatalf("r1 marker placement invalid:\n%s", body)
+	if strings.Contains(body, "## 本版修订摘要") || strings.Count(body, issueDesignSummaryStartMarker) != 1 ||
+		!strings.HasPrefix(body, issueDesignSummaryStartMarker) {
+		t.Fatalf("r1 body should be compact and marker-delimited:\n%s", body)
 	}
 
 	c := g.addComment(70, "alice", "@agent 请补充回滚方案")
-	r2Reply := "## 本版修订摘要（r2）\n\n| 来源 | 问题/需求 | 处理结果 | 对应变更 |\n|---|---|---|---|\n| 评论 #" + int64String(c.ID) + " @alice | 补充回滚方案 | 已采纳 | §4 回滚 |\n\n上一版设计：r1（评论 #" + int64String(rec.DesignCommentID) + "）\n\n### 1. 背景\n更新后的设计"
+	r2Reply := "## 本版修订摘要（r2）\n\n| 来源 | 问题/需求 | 处理结果 | 对应变更 |\n|---|---|---|---|\n| 评论 #" + int64String(c.ID) + " @alice | 补充回滚方案 | 已采纳 | §4 回滚 |\n\n上一版设计：r1（评论 #" + int64String(r1DesignID) + "）\n\n# 设计说明（r2）\n\n### 1. 背景\n更新后的设计"
 	o.queueReplies(r2Reply)
 	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "sum-r2", 70, "alice")); err != nil {
 		t.Fatalf("r2: %v", err)
 	}
 	rec, _, _ = sup.store.Resource("gitea/demo/issue/70")
+	r2ID := rec.DesignCommentID
 	body = g.issue(70).Body
-	r2DesignLink := issueURL + "#issuecomment-" + int64String(rec.DesignCommentID)
-	commentLink := "[" + "评论 #" + int64String(c.ID) + "](" + issueURL + "#issuecomment-" + int64String(c.ID) + ")"
-	r1ID := int64String(r1DesignID)
 	for _, want := range []string{
 		"当前版本：r2（待评审）",
-		"## 本版修订摘要（r2）",
-		"| " + commentLink + " @alice | 补充回滚方案 |",
-		"[§4](" + r2DesignLink + ") 回滚",
-		"上一版设计：r1（[评论 #" + r1ID + "](" + issueURL + "#issuecomment-" + r1ID + ")）",
+		"最新设计评论：[#" + int64String(r2ID) + "](" + issueURL + "#issuecomment-" + int64String(r2ID) + ")（含本版修订摘要）",
+		"历史设计：r1 [#" + int64String(r1DesignID) + "](" + issueURL + "#issuecomment-" + int64String(r1DesignID) + ") · r2 [#" + int64String(r2ID) + "](" + issueURL + "#issuecomment-" + int64String(r2ID) + ")",
 		"Original issue description",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("r2 issue body missing %q:\n%s", want, body)
 		}
 	}
-	if strings.Count(body, issueDesignSummaryStartMarker) != 1 {
-		t.Fatalf("r2 duplicated markers:\n%s", body)
+	if strings.Contains(body, "## 本版修订摘要") || strings.Count(body, issueDesignSummaryStartMarker) != 1 {
+		t.Fatalf("r2 body should stay compact:\n%s", body)
+	}
+	var designComment string
+	for _, cm := range g.commentsFor(70) {
+		if cm.ID == r2ID {
+			designComment = cm.Body
+		}
+	}
+	// The canonical design comment keeps the summary table and gets
+	// deterministic links to source comments, section refs and previous round.
+	for _, want := range []string{
+		"## 本版修订摘要（r2）",
+		"[评论 #" + int64String(c.ID) + "](" + issueURL + "#issuecomment-" + int64String(c.ID) + ")",
+		"[§4](" + issueURL + "#issuecomment-" + int64String(r2ID) + ") 回滚",
+		"上一版设计：r1（[评论 #" + int64String(r1DesignID) + "](" + issueURL + "#issuecomment-" + int64String(r1DesignID) + ")）",
+	} {
+		if !strings.Contains(designComment, want) {
+			t.Fatalf("r2 design comment missing %q:\n%s", want, designComment)
+		}
 	}
 
 	confirm := g.addComment(70, "alice", "@agent 确定，进入开发")
@@ -115,16 +158,14 @@ func TestWorkflowIssueDesignSummaryBodyBlock(t *testing.T) {
 		t.Fatalf("approve: %v", err)
 	}
 	body = g.issue(70).Body
-	for _, want := range []string{"已批准", "批准人：@alice", "批准时间：", "Original issue description", "[§4](" + r2DesignLink + ")"} {
+	for _, want := range []string{"已批准", "批准人：@alice", "批准时间：", "Original issue description", "历史设计：r1 "} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("approved issue body missing %q:\n%s", want, body)
 		}
 	}
-	if strings.Count(body, issueDesignSummaryStartMarker) != 1 ||
-		!strings.Contains(body, "## 本版修订摘要（r2）") {
+	if strings.Contains(body, "## 本版修订摘要") || strings.Count(body, issueDesignSummaryStartMarker) != 1 {
 		t.Fatalf("approved issue body corrupted:\n%s", body)
 	}
-	_ = o
 }
 
 func TestWorkflowPRReviewSummaryBodyBlock(t *testing.T) {
@@ -148,50 +189,42 @@ func TestWorkflowPRReviewSummaryBodyBlock(t *testing.T) {
 		t.Fatalf("reply placeholder not cleared: %+v", rec)
 	}
 	replyID := int64(0)
+	replyBody := ""
 	for _, c := range g.commentsFor(71) {
 		if strings.Contains(c.Body, "## 本轮评审处理摘要") {
 			replyID = c.ID
+			replyBody = c.Body
 		}
 	}
 	if replyID == 0 {
 		t.Fatalf("missing PR repair reply with summary: %+v", g.commentsFor(71))
 	}
 	prURL := strings.TrimRight(g.server.URL, "/") + "/o/r/pulls/71"
+	// The canonical reply keeps the summary and gets deterministic links.
+	for _, want := range []string{
+		"## 本轮评审处理摘要",
+		"[评审 #1](" + prURL + ")",
+		"[行内 #7](" + prURL + "#issuecomment-7)",
+	} {
+		if !strings.Contains(replyBody, want) {
+			t.Fatalf("PR reply comment missing %q:\n%s", want, replyBody)
+		}
+	}
 	body := g.issue(71).Body
 	for _, want := range []string{
 		prReviewSummaryStartMarker, prReviewSummaryEndMarker,
 		"## 最新评审修复状态", "当前 head：`pr-summa`",
-		"最新修复回复：[#" + int64String(replyID) + "](" + prURL + "#issuecomment-" + int64String(replyID) + ")",
+		"最新修复回复：[#" + int64String(replyID) + "](" + prURL + "#issuecomment-" + int64String(replyID) + ")（含本轮评审处理摘要）",
 		"分支：`feat/pr-summary`",
-		"## 本轮评审处理摘要",
-		"| [评审 #1](" + prURL + ") @alice | 请修复边界 | 已修复 |",
-		"[行内 #7](" + prURL + "#issuecomment-7)",
+		"历史修复：[#" + int64String(replyID) + "（pr-summa）](" + prURL + "#issuecomment-" + int64String(replyID) + ")",
 		"Original PR body",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("PR summary body missing %q:\n%s", want, body)
 		}
 	}
-	if strings.Count(body, prReviewSummaryStartMarker) != 1 || !strings.HasPrefix(body, prReviewSummaryStartMarker) {
-		t.Fatalf("PR marker placement invalid:\n%s", body)
-	}
-}
-
-func TestExtractMarkdownSection(t *testing.T) {
-	body := "intro\n\n## 本版修订摘要（r2）\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n上一版设计：r1（评论 #1）\n\n### 1. 背景\nshould not include"
-	got := extractMarkdownSection(body, "## 本版修订摘要")
-	if !strings.Contains(got, "## 本版修订摘要（r2）") || !strings.Contains(got, "上一版设计：r1（评论 #1）") ||
-		strings.Contains(got, "should not include") {
-		t.Fatalf("extracted section = %q", got)
-	}
-	bodyWithH1 := "## 本版修订摘要（r2）\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n# 设计标题\nshould not include"
-	if got := extractMarkdownSection(bodyWithH1, "## 本版修订摘要"); strings.Contains(got, "should not include") || strings.Contains(got, "# 设计标题") {
-		t.Fatalf("extracted section leaked into H1 title: %q", got)
-	}
-	if extractMarkdownSection("no heading", "## 本版修订摘要") != "" {
-		t.Fatal("missing heading must return empty")
-	}
-	if got := extractMarkdownSection("x", "## 本轮评审处理摘要"); got != "" {
-		t.Fatalf("unexpected section %q", got)
+	if strings.Contains(body, "## 本轮评审处理摘要") || strings.Count(body, prReviewSummaryStartMarker) != 1 ||
+		!strings.HasPrefix(body, prReviewSummaryStartMarker) {
+		t.Fatalf("PR marker placement/compactness invalid:\n%s", body)
 	}
 }
