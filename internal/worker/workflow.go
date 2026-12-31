@@ -450,7 +450,7 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 			extra = append(extra, "Manual replay: re-evaluate current Gitea state and update the existing bot comment in place; do not create a new comment or increment the design round.")
 		}
 		extra = append(extra, deferredFeedbackPromptLines(deferred, "Issue")...)
-		dec.Instructions = designInstructions(project, cfg, cfg.Prompt, round, labels, assigneeNames(issue, nil), newHuman, extra)
+		dec.Instructions = designInstructions(project, cfg, cfg.Prompt, round, labels, assigneeNames(issue, nil), addressedHuman, rec.DesignCommentID, extra)
 		return dec, nil
 	}
 
@@ -506,7 +506,7 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 				"Manual replay: re-evaluate current Gitea state and update the existing bot comment in place; do not create a new comment or increment the design round.",
 			}
 			extra = append(extra, deferredFeedbackPromptLines(rec.DeferredFeedback, "Issue")...)
-			dec.Instructions = designInstructions(project, cfg, prompt, round, labels, assigneeNames(issue, nil), nil, extra)
+			dec.Instructions = designInstructions(project, cfg, prompt, round, labels, assigneeNames(issue, nil), nil, 0, extra)
 			return dec, nil
 		}
 		dec.Reason = "no new design review comments"
@@ -553,7 +553,11 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 		dec.Action = "design_agent"
 		dec.Round = round
 		dec.NewComments = addressedHuman
-		dec.Instructions = designInstructions(project, cfg, prompt, round, labels, assigneeNames(issue, nil), addressedHuman, extra)
+		promptRound := rec.DesignRound + 1
+		if promptRound <= 0 {
+			promptRound = 1
+		}
+		dec.Instructions = designInstructions(project, cfg, prompt, promptRound, labels, assigneeNames(issue, nil), addressedHuman, rec.DesignCommentID, extra)
 		dec.Instructions = append(dec.Instructions, semanticDesignAgentInstructions(project, cfg))
 		return dec, nil
 	}
@@ -576,7 +580,7 @@ func (s *Supervisor) evaluateDesignWorkflow(ctx context.Context, gc *gitea.Clien
 	dec.PreLabelsAdd = []string{cfg.InProgressLabel}
 	dec.PostLabelsAdd = []string{cfg.ReviewLabel}
 	dec.PostLabelsRemove = []string{cfg.InProgressLabel}
-	dec.Instructions = designInstructions(project, cfg, prompt, round, labels, assigneeNames(issue, nil), addressedHuman, extra)
+	dec.Instructions = designInstructions(project, cfg, prompt, round, labels, assigneeNames(issue, nil), addressedHuman, rec.DesignCommentID, extra)
 	return dec, nil
 }
 
@@ -839,7 +843,7 @@ func hasTriggerLabel(project *ProjectConfig, labels []gitea.Label) bool {
 	return false
 }
 
-func designInstructions(project *ProjectConfig, cfg *settings.DesignWorkflowConfig, prompt string, round int, labels []gitea.Label, assignees string, newComments []gitea.Comment, extra []string) []string {
+func designInstructions(project *ProjectConfig, cfg *settings.DesignWorkflowConfig, prompt string, round int, labels []gitea.Label, assignees string, newComments []gitea.Comment, previousDesignCommentID int64, extra []string) []string {
 	var out []string
 	out = append(out, fmt.Sprintf("Workflow: Issue design round r%d. Output the design comment text only; the worker edits the placeholder comment in place.", round))
 	out = append(out, fmt.Sprintf("Current Issue labels: %s. Assignees: %s.", labelNames(labels), assignees))
@@ -848,8 +852,12 @@ func designInstructions(project *ProjectConfig, cfg *settings.DesignWorkflowConf
 	} else {
 		out = append(out, "Follow repository AGENTS.md and docs/process/forgeagent-review.md: read decisions/roadmap, satisfy workflow §3.2 length/sections, list open questions, and ask for human status/design-approved confirmation. Do not claim the Issue, set assignee/status/in-progress, or add status/design-approved.")
 	}
+	out = append(out, designContentContractInstruction())
+	if trace := designRevisionTraceabilityInstruction(round, previousDesignCommentID); trace != "" {
+		out = append(out, trace)
+	}
 	if len(newComments) > 0 {
-		out = append(out, "Address each new review comment explicitly in the design / revision summary, referencing its comment ID when useful.")
+		out = append(out, "Address each new review comment explicitly in the design / revision summary, referencing its comment ID.")
 	}
 	out = append(out, extra...)
 	return out
@@ -1478,6 +1486,7 @@ func prInstructions(project *ProjectConfig, cfg *settings.PRWorkflowConfig, huma
 		}
 		out = append(out, fmt.Sprintf("New PR inline comment #%d by @%s at %s: %s", rc.ID, rc.User.Login, loc, excerpt(rc.Body, 1200)))
 	}
+	out = append(out, prReviewResponseTraceabilityInstruction())
 	out = append(out, deferredFeedbackPromptLines(deferred, "PR")...)
 	if project != nil && project.Workflow != nil && project.Workflow.SemanticIntentEnabled {
 		out = append(out, semanticPRInstructions(project, cfg))
