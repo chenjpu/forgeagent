@@ -47,8 +47,9 @@ flowchart TB
     R2 -- 通过 --> M
     R1 --> M
     CI --> M
+    CI --> H
     M --> I
-    F -- "否：CI通过且无评审标签" --> H
+    F -- "否：无评审标签且非高风险" --> H
     H --> I
     I --> J
   end

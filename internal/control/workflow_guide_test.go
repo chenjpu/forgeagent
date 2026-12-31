@@ -71,6 +71,7 @@ func TestBuildWorkflowGuideIssueBody(t *testing.T) {
 		"**图例：👤 需要人参与 · 🤖 ForgeAgent 自动完成**",
 		"阶段 1 · Issue 设计", "阶段 2 · 实现与 PR", "阶段 3 · 评审、合并与收尾",
 		"👤 ③ 设计审核", "👤 ⑥ 代码审核", "明确指定审核人", "CI 检测通过",
+		"CI --> H", "否：无评审标签且非高风险",
 		"合并条件均满足", "classDef human", "classDef bot", "pr.default_reviewers",
 	} {
 		if !strings.Contains(body, want) {
