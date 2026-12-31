@@ -578,6 +578,15 @@ func (c *Client) SetIssueState(ctx context.Context, number int, state string) er
 	return c.do(ctx, http.MethodPatch, c.apiURL(path, nil), map[string]string{"state": state}, nil)
 }
 
+// EditIssueBody replaces the body of an issue or pull request.
+func (c *Client) EditIssueBody(ctx context.Context, number int, body string) error {
+	if number <= 0 {
+		return errors.New("edit issue body: invalid number")
+	}
+	path := "/issues/" + strconv.Itoa(number)
+	return c.do(ctx, http.MethodPatch, c.apiURL(path, nil), map[string]string{"body": body}, nil)
+}
+
 // CollaboratorPermission returns the effective repository permission for a
 // user (owner/admin/write/read/none). A 404 means the user is not a
 // collaborator and is returned as "none" without error.

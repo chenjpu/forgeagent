@@ -321,6 +321,9 @@ func (f *workflowFakeGitea) serve(w http.ResponseWriter, r *http.Request) {
 		if stateStr, ok := body["state"].(string); ok {
 			issue.State = stateStr
 		}
+		if bodyStr, ok := body["body"].(string); ok {
+			issue.Body = bodyStr
+		}
 		if raw, ok := body["assignees"].([]any); ok {
 			issue.Assignees = nil
 			for _, v := range raw {
