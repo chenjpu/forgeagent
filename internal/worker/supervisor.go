@@ -1760,6 +1760,26 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			s.logf("worker: workflow placeholder posted key=%s delivery=%s comment=%d round=%d", b.Key(), b.Delivery, created.ID, wf.Round)
 		}
 	}
+	designPlaceholderActive := workflowTurn && wf.Placeholder && rec.DesignPlaceholderID > 0
+	processingPlaceholderActive := false
+	if !b.Replay && !onboardingTurn && !designPlaceholderActive {
+		if err := s.ensureProcessingPlaceholder(ctx, gc, project, b, res, &rec); err != nil {
+			return err
+		}
+		processingPlaceholderActive = rec.ReplyPlaceholderID > 0
+		rec.UpdatedAt = s.now().UTC().Format(time.RFC3339)
+		if err := s.store.PutResource(b.Key(), rec); err != nil {
+			return fmt.Errorf("persist processing placeholder id: %w", err)
+		}
+	}
+	if processingPlaceholderActive {
+		defer func() {
+			if retErr == nil || rec.ReplyPlaceholderID == 0 {
+				return
+			}
+			s.cleanupFailedProcessingPlaceholder(ctx, gc, b, &rec)
+		}()
+	}
 	workflowSucceeded := false
 	if workflowDesign {
 		defer func() {
@@ -1930,6 +1950,12 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			wf.PreLabelsRemove = nil
 			wf.PostLabelsAdd = nil
 			wf.PostLabelsRemove = nil
+			if rec.ReplyPlaceholderID > 0 {
+				// Reuse the generic processing placeholder as this round's design
+				// comment so it is edited in place instead of left pending.
+				rec.DesignPlaceholderID = rec.ReplyPlaceholderID
+				rec.ReplyPlaceholderID = 0
+			}
 			workflowDesign = true
 		} else {
 			wf.Action = "design_reply_only"
@@ -2037,6 +2063,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}
 	} else if hasCommentWithDelivery(res.comments, b.Delivery) {
 		s.logf("worker: reply already posted key=%s delivery=%s; skipping duplicate", b.Key(), b.Delivery)
+		rec.ReplyPlaceholderID = 0
 		if id, body := commentWithDelivery(res.comments, b.Delivery); id > 0 {
 			replyCommentID = id
 			if strings.TrimSpace(reply) == "" {
@@ -2046,7 +2073,18 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 	} else {
 		body := buildReplyBodyWithReplay(reply, s.cfg.WorkerID, s.agentRole(), b.Delivery, msgID, replayOf)
 		commentID := int64(0)
-		if b.Replay && hasReplayTarget {
+		if rec.ReplyPlaceholderID > 0 {
+			if _, err := gc.EditComment(ctx, rec.ReplyPlaceholderID, body); err == nil {
+				commentID = rec.ReplyPlaceholderID
+				s.logf("worker: processing placeholder updated with reply key=%s delivery=%s comment=%d session=%s bytes=%d",
+					b.Key(), b.Delivery, commentID, sessionID, len(body))
+			} else if gitea.IsNotFound(err) {
+				s.logf("worker: processing placeholder comment=%d missing; creating a new reply", b.Key(), rec.ReplyPlaceholderID)
+			} else {
+				return fmt.Errorf("edit processing placeholder comment %d: %w", rec.ReplyPlaceholderID, err)
+			}
+		}
+		if commentID == 0 && b.Replay && hasReplayTarget {
 			if _, err := gc.EditComment(ctx, replayTarget.ID, body); err == nil {
 				commentID = replayTarget.ID
 				s.logf("worker: reply updated in place key=%s delivery=%s comment=%d session=%s bytes=%d replay_of=%s",
@@ -2065,6 +2103,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 			commentID = created.ID
 			s.logf("worker: reply posted key=%s delivery=%s session=%s bytes=%d", b.Key(), b.Delivery, sessionID, len(body))
 		}
+		rec.ReplyPlaceholderID = 0
 		replyCommentID = commentID
 		if err := s.store.AddReply(state.ReplyRecord{
 			Time:      s.now().UTC().Format(time.RFC3339),

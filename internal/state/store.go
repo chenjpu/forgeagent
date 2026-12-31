@@ -95,9 +95,14 @@ type ResourceState struct {
 	ImplementationPRURL     string `json:"implementation_pr_url,omitempty"`
 	ImplementationStartedAt string `json:"implementation_started_at,omitempty"`
 	// Workflow state for label-driven Issue design rounds and PR review loops.
-	DesignRound           int      `json:"design_round,omitempty"`
-	DesignCommentID       int64    `json:"design_comment_id,omitempty"`
-	DesignPlaceholderID   int64    `json:"design_placeholder_id,omitempty"`
+	DesignRound         int   `json:"design_round,omitempty"`
+	DesignCommentID     int64 `json:"design_comment_id,omitempty"`
+	DesignPlaceholderID int64 `json:"design_placeholder_id,omitempty"`
+	// ReplyPlaceholderID is the generic "processing" placeholder comment for
+	// model turns outside the design placeholder flow (PR repair, generic
+	// replies, semantic agent replies, implementation). It is edited in place
+	// with the final reply.
+	ReplyPlaceholderID    int64    `json:"reply_placeholder_id,omitempty"`
 	DesignPhase           string   `json:"design_phase,omitempty"`
 	LastReviewID          int64    `json:"last_review_id,omitempty"`
 	LastReviewCommentID   int64    `json:"last_review_comment_id,omitempty"`

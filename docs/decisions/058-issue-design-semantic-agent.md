@@ -25,6 +25,7 @@ tests: [internal/worker/workflow_test.go]
   - 语义接近确认由 agent 在 `reply_only` 内容中提示精确确认命令及列表；否定/暂缓/条件/不明确按 prompt 规则说明不自动探测条件、请求澄清或提示精确命令。
 - **确定性守卫**：精确确认命令仍由 `designConfirmationComment` 在调用模型前确定性批准；agent 永远不能添加 `status/design-approved`、认领 Issue 或启动实现；非精确匹配永不批准。
 - **历史/幂等**：复用 delivery marker、ReplyRecord、设计评论编辑规则与重试幂等；重试/纠正不重复发布评论或设计轮次。
+- **处理中占位评论**：所有由模型处理的 `@机器人` 任务（Issue / PR 通用回复、`design_agent`、`pr_repair` 等）在调用 OpenCode 前先发布一条机器人占位评论（`⏳ 已收到指令，正在处理中，完成后将原地更新本评论。`，独立 `forgeagent:placeholder delivery=<delivery>` marker），最终回复原地编辑该占位评论；`design_agent` 返回 `modify_design` 时复用该占位评论作为本轮设计评论，不新增重复评论。占位 ID 记入 `ResourceState.ReplyPlaceholderID`，重试复用；已有设计占位评论（design_start/design_review）继续沿用原机制，不重复创建。
 
 ## Consequences
 

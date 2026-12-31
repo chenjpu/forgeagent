@@ -1074,8 +1074,9 @@ func TestSupervisorManualReplayEditsOriginalReplyComment(t *testing.T) {
 		!strings.Contains(comments[1].Body, "replay_of=d-1") {
 		t.Fatalf("edited replay reply = %q", comments[1].Body)
 	}
-	if f.g.editsFor(original.ID) != 1 {
-		t.Fatalf("edits for original = %d, want 1", f.g.editsFor(original.ID))
+	if edits := f.g.editsFor(original.ID); edits != 2 {
+		// one edit for the initial placeholder -> reply, one for the replay.
+		t.Fatalf("edits for original = %d, want 2", edits)
 	}
 	rec, _ := f.resource("gitea/demo/issue/15")
 	if rec.Checkpoint == nil || rec.Checkpoint.LastReplyID != original.ID {
@@ -1097,8 +1098,8 @@ func TestSupervisorManualReplayEditsOriginalReplyComment(t *testing.T) {
 		!strings.Contains(comments[1].Body, "replay_of=d-1") {
 		t.Fatalf("second replay comments = %+v", comments)
 	}
-	if f.g.editsFor(original.ID) != 2 {
-		t.Fatalf("edits after second replay = %d, want 2", f.g.editsFor(original.ID))
+	if edits := f.g.editsFor(original.ID); edits != 3 {
+		t.Fatalf("edits after second replay = %d, want 3", edits)
 	}
 
 	// A target ID that no longer exists falls back to creating a new comment.
@@ -1222,12 +1223,12 @@ func TestSupervisorRetryAfterPostFailure(t *testing.T) {
 	ctx := context.Background()
 	f.g.seedIssue(9, gitea.Issue{Title: "Retry task", Body: "Body", State: "open"})
 	f.g.addComment(9, humanComment(1, "@agent do the thing"))
-	f.g.failNextCreates(1)
+	f.g.failNextEdits(1)
 
 	b := issueCommentEvent("r-1", 9)
 	err := f.sup.handle(ctx, b)
-	if err == nil || !strings.Contains(err.Error(), "post gitea comment") {
-		t.Fatalf("handle error = %v, want post failure", err)
+	if err == nil || !strings.Contains(err.Error(), "edit processing placeholder comment") {
+		t.Fatalf("handle error = %v, want reply edit failure", err)
 	}
 	if f.processed("demo:r-1") {
 		t.Fatal("failed delivery must not be marked processed")
@@ -1239,8 +1240,8 @@ func TestSupervisorRetryAfterPostFailure(t *testing.T) {
 	if rec.SessionID != "ses_1" || rec.LastCommentID != 0 || rec.Deliveries != 0 {
 		t.Fatalf("state after failure = %+v", rec)
 	}
-	if got := len(f.g.commentsFor(9)); got != 1 {
-		t.Fatalf("comments after failure = %d, want 1 (no reply yet)", got)
+	if comments := f.g.commentsFor(9); len(comments) != 2 || !strings.Contains(comments[1].Body, "处理失败") {
+		t.Fatalf("comments after failure = %+v, want failed placeholder", comments)
 	}
 
 	// A restarted worker replays the durable pending event.
@@ -1259,7 +1260,7 @@ func TestSupervisorRetryAfterPostFailure(t *testing.T) {
 		t.Fatalf("comments after retry = %+v", comments)
 	}
 	rec, _ = f.resource("gitea/demo/issue/9")
-	if rec.SessionID != "ses_1" || rec.LastCommentID != 1 || rec.Deliveries != 1 {
+	if rec.SessionID != "ses_1" || rec.LastCommentID != comments[1].ID || rec.Deliveries != 1 {
 		t.Fatalf("state after retry = %+v", rec)
 	}
 	if f.o.sessionCount() != 1 {
@@ -1539,8 +1540,10 @@ func TestSupervisorDoesNotPostWhenToolCallLeakPersists(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "raw tool-call markup") {
 		t.Fatalf("handle with persistent leak = %v, want tool-call error", err)
 	}
-	if comments := f.g.commentsFor(7); len(comments) != 1 {
-		t.Fatalf("leaked reply was posted: %+v", comments)
+	comments := f.g.commentsFor(7)
+	if len(comments) != 2 || !strings.Contains(comments[1].Body, "处理失败") ||
+		strings.Contains(comments[1].Body, "DSML") || strings.Contains(comments[1].Body, "invoke") {
+		t.Fatalf("leaked reply was posted or placeholder not marked failed: %+v", comments)
 	}
 	if len(f.o.prompts("ses_1")) != 3 {
 		t.Fatalf("expected initial + 2 corrective prompts, got %d", len(f.o.prompts("ses_1")))
@@ -1933,8 +1936,9 @@ func TestSupervisorEmptyReplyFailsWithoutPostingComment(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error for an empty assistant reply")
 	}
-	if comments := f.g.commentsFor(31); len(comments) != 1 {
-		t.Fatalf("empty reply must not post a Gitea comment: %+v", comments)
+	comments := f.g.commentsFor(31)
+	if len(comments) != 2 || !strings.Contains(comments[1].Body, "处理失败") {
+		t.Fatalf("empty reply must only leave a failed placeholder, got: %+v", comments)
 	}
 	if f.processed("demo:empty-1") || f.pendingCount() != 1 {
 		t.Fatalf("failed empty reply should remain pending: processed=%v pending=%d", f.processed("demo:empty-1"), f.pendingCount())

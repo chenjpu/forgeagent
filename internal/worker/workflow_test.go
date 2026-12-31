@@ -1812,3 +1812,122 @@ func TestWorkflowOnboardingEventCreatesIssuePR(t *testing.T) {
 		t.Fatalf("onboarding prompt missing instructions/template:\n%s", prompts[0])
 	}
 }
+
+func TestWorkflowProcessingPlaceholderEditedInPlace(t *testing.T) {
+	t.Run("PR repair", func(t *testing.T) {
+		g, o, sup, _ := newWorkflowFixture(t)
+		ctx := context.Background()
+		pr := gitea.PullRequest{
+			Title: "PR placeholder", State: "open", Mergeable: true,
+			User: gitea.User{Login: "alice"}, CreatedAt: time.Now().UTC().Add(-time.Minute),
+		}
+		pr.Head.Ref = "feat/placeholder"
+		pr.Head.SHA = "placeholder-head"
+		pr.Base.Ref = "main"
+		pr.RequestedReviewers = []gitea.User{{Login: "alice"}}
+		pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+		g.seedPR(52, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+		g.status["placeholder-head"] = "success"
+		c := g.addComment(52, "alice", "@agent 请解释这个改动")
+		var during []gitea.Comment
+		o.setOnPrompt(func(_, _ string) {
+			during = g.commentsFor(52)
+		})
+		o.queueReplies("这是改动说明。")
+		ev := workflowEvent(event.DomainPR, "comment", "created", "ph-pr-1", 52, "alice")
+		ev.TriggerCommentID = c.ID
+		if err := sup.handle(ctx, ev); err != nil {
+			t.Fatalf("handle PR placeholder: %v", err)
+		}
+		placeholderID := int64(0)
+		for _, cm := range during {
+			if cm.User.Login == "botuser" && strings.Contains(cm.Body, "正在处理中") &&
+				strings.Contains(cm.Body, "forgeagent:placeholder delivery=ph-pr-1") {
+				placeholderID = cm.ID
+				break
+			}
+		}
+		if placeholderID == 0 {
+			t.Fatalf("PR processing placeholder not present during model turn: %#v", during)
+		}
+		comments := g.commentsFor(52)
+		if len(comments) != 2 {
+			t.Fatalf("PR comments after reply = %d, want 2 (human + placeholder edited): %#v", len(comments), comments)
+		}
+		last := comments[len(comments)-1]
+		if last.ID != placeholderID || last.User.Login != "botuser" ||
+			!strings.Contains(last.Body, "这是改动说明") || strings.Contains(last.Body, "正在处理中") {
+			t.Fatalf("PR placeholder not edited in place: %+v placeholderID=%d", last, placeholderID)
+		}
+	})
+
+	t.Run("Issue generic reply", func(t *testing.T) {
+		g, o, sup, _ := newWorkflowFixture(t)
+		sup.projects["demo"].Workflow.Enabled = false
+		ctx := context.Background()
+		g.seedIssue(53, gitea.Issue{Title: "Placeholder issue", Body: "Explain bug", State: "open", User: gitea.User{Login: "alice"}})
+		c := g.addComment(53, "alice", "@agent 请解释这个 Bug")
+		var during []gitea.Comment
+		o.setOnPrompt(func(_, _ string) {
+			during = g.commentsFor(53)
+		})
+		o.queueReplies("这是问题解释。")
+		ev := workflowEvent(event.DomainIssue, "comment", "created", "ph-issue-1", 53, "alice")
+		ev.TriggerCommentID = c.ID
+		if err := sup.handle(ctx, ev); err != nil {
+			t.Fatalf("handle issue placeholder: %v", err)
+		}
+		placeholderID := int64(0)
+		for _, cm := range during {
+			if cm.User.Login == "botuser" && strings.Contains(cm.Body, "正在处理中") {
+				placeholderID = cm.ID
+				break
+			}
+		}
+		if placeholderID == 0 {
+			t.Fatalf("Issue processing placeholder not present during model turn: %#v", during)
+		}
+		comments := g.commentsFor(53)
+		if len(comments) != 2 || comments[1].ID != placeholderID || !strings.Contains(comments[1].Body, "这是问题解释") {
+			t.Fatalf("Issue placeholder not edited in place: %#v placeholderID=%d", comments, placeholderID)
+		}
+	})
+
+	t.Run("Issue semantic design agent", func(t *testing.T) {
+		g, o, sup, _ := newWorkflowFixture(t)
+		sup.projects["demo"].Workflow.SemanticIntentEnabled = true
+		ctx := context.Background()
+		g.seedIssue(54, gitea.Issue{Title: "Semantic placeholder", Body: "Design", State: "open", User: gitea.User{Login: "alice"}})
+		g.addComment(54, "alice", "@agent 请设计")
+		if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "ph-des-1", 54, "alice")); err != nil {
+			t.Fatalf("design start: %v", err)
+		}
+		c := g.addComment(54, "alice", "@agent 请补充回滚方案")
+		var during []gitea.Comment
+		o.setOnPrompt(func(_, _ string) {
+			during = g.commentsFor(54)
+		})
+		o.queueReplies("FORGEAGENT_ACTION=modify_design\n\n# 修订设计\n\n补充回滚。")
+		ev := workflowEvent(event.DomainIssue, "comment", "created", "ph-des-2", 54, "alice")
+		ev.TriggerCommentID = c.ID
+		if err := sup.handle(ctx, ev); err != nil {
+			t.Fatalf("semantic modify placeholder: %v", err)
+		}
+		phID := int64(0)
+		for _, cm := range during {
+			if cm.User.Login == "botuser" && strings.Contains(cm.Body, "正在处理中") &&
+				strings.Contains(cm.Body, "forgeagent:placeholder delivery=ph-des-2") {
+				phID = cm.ID
+				break
+			}
+		}
+		if phID == 0 {
+			t.Fatalf("semantic design processing placeholder not present during model turn: %#v", during)
+		}
+		comments := g.commentsFor(54)
+		last := comments[len(comments)-1]
+		if last.ID != phID || !strings.Contains(last.Body, "修订设计") || strings.Contains(last.Body, "正在处理中") {
+			t.Fatalf("semantic placeholder not edited into design comment: last=%+v phID=%d", last, phID)
+		}
+	})
+}
