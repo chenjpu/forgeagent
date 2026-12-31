@@ -242,6 +242,20 @@ var defaultHighRiskPRPaths = []string{
 
 var defaultMergeCommands = []string{"lgtm", "可合并", "可以合并", "/merge", "approve"}
 
+// DefaultPRMergeCommands returns the built-in merge confirmation commands.
+func DefaultPRMergeCommands() []string {
+	return append([]string(nil), defaultMergeCommands...)
+}
+
+// DefaultHighRiskPRPaths returns the built-in high-risk repository path list.
+func DefaultHighRiskPRPaths() []string {
+	return append([]string(nil), defaultHighRiskPRPaths...)
+}
+
+// WorkflowGuideMarkerPrefix identifies the ForgeAgent-managed pinned workflow
+// guide Issue. Control creates/updates it; workers treat the Issue as read-only.
+const WorkflowGuideMarkerPrefix = "<!-- forgeagent:workflow-guide "
+
 // NormalizeWorkflowConfig trims and validates workflow settings and fills the
 // documented defaults. A nil config stays nil.
 func NormalizeWorkflowConfig(c *WorkflowConfig) (*WorkflowConfig, error) {
@@ -312,11 +326,11 @@ func NormalizeWorkflowConfig(c *WorkflowConfig) (*WorkflowConfig, error) {
 		p.DefaultReviewers = uniqueNonEmpty(p.DefaultReviewers)
 		p.HighRiskPaths = uniqueNonEmpty(p.HighRiskPaths)
 		if len(p.HighRiskPaths) == 0 {
-			p.HighRiskPaths = append([]string(nil), defaultHighRiskPRPaths...)
+			p.HighRiskPaths = DefaultHighRiskPRPaths()
 		}
 		p.MergeCommands = uniqueNonEmpty(p.MergeCommands)
 		if len(p.MergeCommands) == 0 {
-			p.MergeCommands = append([]string(nil), defaultMergeCommands...)
+			p.MergeCommands = DefaultPRMergeCommands()
 		}
 		p.Prompt = strings.TrimSpace(p.Prompt)
 		p.PostMergePrompt = strings.TrimSpace(p.PostMergePrompt)

@@ -1585,6 +1585,10 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 		}
 		return fmt.Errorf("fetch gitea resource: %w", err)
 	}
+	if res.issue != nil && strings.Contains(res.issue.Body, settings.WorkflowGuideMarkerPrefix) {
+		s.logf("worker: dropping event for read-only workflow guide issue key=%s delivery=%s", b.Key(), b.Delivery)
+		return s.finishWithReason(b, recID, "workflow_guide_issue")
+	}
 	if b.TriggerCommentID > 0 {
 		located := false
 		for _, c := range res.comments {

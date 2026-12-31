@@ -257,6 +257,13 @@ export function ProjectsPage() {
     },
     onError: (err) => message.error(t(errorMessageKey(err))),
   });
+  const syncWorkflowGuide = useMutation({
+    mutationFn: (projectId: string) => projectClient.syncWorkflowGuideIssue({ projectId }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["project-onboarding", kitProjectId] });
+    },
+    onError: (err) => message.error(t(errorMessageKey(err))),
+  });
   const onboardingLabels = onboarding.data?.labels ?? [];
   const onboardingMissing = onboardingLabels.filter((label) => !label.present);
   const workerData = workersQuery.data;
@@ -1525,6 +1532,63 @@ export function ProjectsPage() {
                                 </a>
                               ) : null}
                             </span>
+                          }
+                        />
+                      ) : null}
+                      <Space wrap style={{ marginBottom: 12 }}>
+                        <Button
+                          size="small"
+                          icon={<FileTextOutlined />}
+                          disabled={
+                            !canAdmin ||
+                            !onboarding.data.giteaAvailable ||
+                            onboarding.data.checks?.some((c) => c.key === "workflow" && !c.ok)
+                          }
+                          loading={syncWorkflowGuide.isPending}
+                          onClick={() => kitProjectId && syncWorkflowGuide.mutate(kitProjectId)}
+                        >
+                          {t("projects.workflowGuideSync")}
+                        </Button>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {t("projects.workflowGuideHint")}
+                        </Typography.Text>
+                      </Space>
+                      {syncWorkflowGuide.data ? (
+                        <Alert
+                          type={
+                            syncWorkflowGuide.data.warning ||
+                            !syncWorkflowGuide.data.pinned ||
+                            !syncWorkflowGuide.data.locked
+                              ? "warning"
+                              : "success"
+                          }
+                          showIcon
+                          style={{ marginBottom: 12 }}
+                          message={
+                            <span>
+                              {t("projects.workflowGuideSynced", {
+                                number: syncWorkflowGuide.data.issueNumber,
+                                action: syncWorkflowGuide.data.created
+                                  ? t("projects.workflowGuideCreated")
+                                  : syncWorkflowGuide.data.updated
+                                    ? t("projects.workflowGuideUpdated")
+                                    : t("projects.workflowGuideUnchanged"),
+                              })}{" "}
+                              {syncWorkflowGuide.data.issueUrl ? (
+                                <a href={syncWorkflowGuide.data.issueUrl} target="_blank" rel="noreferrer">
+                                  {t("projects.workflowGuideOpen")}
+                                </a>
+                              ) : null}
+                            </span>
+                          }
+                          description={
+                            [
+                              syncWorkflowGuide.data.warning,
+                              syncWorkflowGuide.data.pinned ? undefined : t("projects.workflowGuideUnpinned"),
+                              syncWorkflowGuide.data.locked ? undefined : t("projects.workflowGuideUnlocked"),
+                            ]
+                              .filter(Boolean)
+                              .join("；") || undefined
                           }
                         />
                       ) : null}

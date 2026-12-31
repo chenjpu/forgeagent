@@ -50,6 +50,9 @@ const (
 	// ProjectServiceStartProjectOnboardingProcedure is the procedure name of the ProjectService's
 	// StartProjectOnboarding RPC.
 	ProjectServiceStartProjectOnboardingProcedure = "/forgeagent.v1.ProjectService/StartProjectOnboarding"
+	// ProjectServiceSyncWorkflowGuideIssueProcedure is the procedure name of the ProjectService's
+	// SyncWorkflowGuideIssue RPC.
+	ProjectServiceSyncWorkflowGuideIssueProcedure = "/forgeagent.v1.ProjectService/SyncWorkflowGuideIssue"
 	// WebhookServiceGetWebhookProcedure is the procedure name of the WebhookService's GetWebhook RPC.
 	WebhookServiceGetWebhookProcedure = "/forgeagent.v1.WebhookService/GetWebhook"
 	// WebhookServiceRegisterWebhookProcedure is the procedure name of the WebhookService's
@@ -121,6 +124,13 @@ var (
 			Procedure:  ProjectServiceStartProjectOnboardingProcedure,
 		}
 	})
+	projectServiceSyncWorkflowGuideIssueSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_forgeagent_v1_project_proto.Services().ByName("ProjectService").Methods().ByName("SyncWorkflowGuideIssue"),
+			Procedure:  ProjectServiceSyncWorkflowGuideIssueProcedure,
+		}
+	})
 )
 
 // ProjectServiceClient is a client for the forgeagent.v1.ProjectService service.
@@ -140,6 +150,9 @@ type ProjectServiceClient interface {
 	// StartProjectOnboarding creates/reuses an onboarding Issue and dispatches an
 	// onboarding event so a worker can adapt the template and open a PR.
 	StartProjectOnboarding(context.Context, *v1.StartProjectOnboardingRequest) (*v1.StartProjectOnboardingResponse, error)
+	// SyncWorkflowGuideIssue creates or updates the project's pinned and locked
+	// workflow guide Issue from the effective project configuration.
+	SyncWorkflowGuideIssue(context.Context, *v1.SyncWorkflowGuideIssueRequest) (*v1.SyncWorkflowGuideIssueResponse, error)
 }
 
 // NewProjectServiceClient constructs a client for the forgeagent.v1.ProjectService service.
@@ -165,6 +178,9 @@ type ProjectServiceHandler interface {
 	// StartProjectOnboarding creates/reuses an onboarding Issue and dispatches an
 	// onboarding event so a worker can adapt the template and open a PR.
 	StartProjectOnboarding(context.Context, *v1.StartProjectOnboardingRequest) (*v1.StartProjectOnboardingResponse, error)
+	// SyncWorkflowGuideIssue creates or updates the project's pinned and locked
+	// workflow guide Issue from the effective project configuration.
+	SyncWorkflowGuideIssue(context.Context, *v1.SyncWorkflowGuideIssueRequest) (*v1.SyncWorkflowGuideIssueResponse, error)
 }
 
 // RegisterProjectServiceHandler registers svc as the forgeagent.v1.ProjectService implementation on
@@ -181,6 +197,7 @@ func RegisterProjectServiceHandler(server *connect.Server, svc ProjectServiceHan
 		connect.Method{Spec: projectServiceGetProjectOnboardingSpec(), Handler: adapter.getProjectOnboarding},
 		connect.Method{Spec: projectServiceCreateMissingProjectLabelsSpec(), Handler: adapter.createMissingProjectLabels},
 		connect.Method{Spec: projectServiceStartProjectOnboardingSpec(), Handler: adapter.startProjectOnboarding},
+		connect.Method{Spec: projectServiceSyncWorkflowGuideIssueSpec(), Handler: adapter.syncWorkflowGuideIssue},
 	)
 }
 
@@ -221,6 +238,10 @@ func (UnimplementedProjectServiceHandler) CreateMissingProjectLabels(context.Con
 
 func (UnimplementedProjectServiceHandler) StartProjectOnboarding(context.Context, *v1.StartProjectOnboardingRequest) (*v1.StartProjectOnboardingResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.ProjectService.StartProjectOnboarding is not implemented")
+}
+
+func (UnimplementedProjectServiceHandler) SyncWorkflowGuideIssue(context.Context, *v1.SyncWorkflowGuideIssueRequest) (*v1.SyncWorkflowGuideIssueResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "forgeagent.v1.ProjectService.SyncWorkflowGuideIssue is not implemented")
 }
 
 type projectServiceClient struct {
@@ -294,6 +315,14 @@ func (c *projectServiceClient) CreateMissingProjectLabels(ctx context.Context, r
 func (c *projectServiceClient) StartProjectOnboarding(ctx context.Context, req *v1.StartProjectOnboardingRequest) (*v1.StartProjectOnboardingResponse, error) {
 	var res v1.StartProjectOnboardingResponse
 	if err := c.client.CallUnary(ctx, projectServiceStartProjectOnboardingSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) SyncWorkflowGuideIssue(ctx context.Context, req *v1.SyncWorkflowGuideIssueRequest) (*v1.SyncWorkflowGuideIssueResponse, error) {
+	var res v1.SyncWorkflowGuideIssueResponse
+	if err := c.client.CallUnary(ctx, projectServiceSyncWorkflowGuideIssueSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -403,6 +432,18 @@ func (h projectServiceHandler) startProjectOnboarding(ctx context.Context, _ con
 		return err
 	}
 	res, err := h.svc.StartProjectOnboarding(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) syncWorkflowGuideIssue(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SyncWorkflowGuideIssueRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SyncWorkflowGuideIssue(ctx, &req)
 	if err != nil {
 		return err
 	}
