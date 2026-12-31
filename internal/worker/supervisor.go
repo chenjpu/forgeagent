@@ -61,9 +61,10 @@ type Supervisor struct {
 	scheduleSubs map[string]context.CancelFunc
 	subWg        sync.WaitGroup
 
-	// mergeScheduleHook is a test seam overriding NATS scheduled merge-due
-	// publishing. In production schedJS.PublishMergeDue is used.
-	mergeScheduleHook func(ctx context.Context, due eventstream.MergeDue, deadline time.Time) error
+	// mergeScheduleHook/mergeDeleteScheduleHook are test seams overriding NATS
+	// scheduled merge-due publishing/deletion. In production schedJS is used.
+	mergeScheduleHook       func(ctx context.Context, due eventstream.MergeDue, deadline time.Time) (eventstream.ScheduleRef, error)
+	mergeDeleteScheduleHook func(ctx context.Context, ref eventstream.ScheduleRef) error
 
 	sched      *scheduler.Scheduler
 	hb         *http.Client

@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -433,6 +434,10 @@ func newWorkflowFixture(t *testing.T) (*workflowFakeGitea, *fakeOpenCode, *Super
 		t.Fatal(err)
 	}
 	return g, o, sup, store
+}
+
+func testMergeScheduleRef(sup *Supervisor, seq uint64) eventstream.ScheduleRef {
+	return eventstream.ScheduleRef{Stream: eventstream.ScheduleStreamName(sup.cfg.KVPrefix), Sequence: seq}
 }
 
 func workflowEvent(domain, kind, action, delivery string, number int, actor string) event.Event {
@@ -1039,12 +1044,12 @@ func TestWorkflowAutoMergeDelayPendingAndDueMerge(t *testing.T) {
 	now := time.Date(2026, 12, 31, 2, 0, 0, 0, time.UTC)
 	sup.now = func() time.Time { return now }
 	var dueCalls []eventstream.MergeDue
-	sup.mergeScheduleHook = func(_ context.Context, due eventstream.MergeDue, deadline time.Time) error {
+	sup.mergeScheduleHook = func(_ context.Context, due eventstream.MergeDue, deadline time.Time) (eventstream.ScheduleRef, error) {
 		if !deadline.Equal(now.Add(5 * time.Minute)) {
 			t.Errorf("scheduled deadline = %s, want %s", deadline, now.Add(5*time.Minute))
 		}
 		dueCalls = append(dueCalls, due)
-		return nil
+		return testMergeScheduleRef(sup, uint64(len(dueCalls))), nil
 	}
 	pr := gitea.PullRequest{Title: "Delayed auto merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
 	pr.Head.Ref = "feat/delay"
@@ -1064,7 +1069,8 @@ func TestWorkflowAutoMergeDelayPendingAndDueMerge(t *testing.T) {
 	}
 	rec, _, _ := store.Resource("gitea/demo/pr/35")
 	if rec.MergePending == nil || rec.MergePending.PendingID != dueCalls[0].PendingID ||
-		rec.MergePending.DeadlineAt != now.Add(5*time.Minute).Format(time.RFC3339) {
+		rec.MergePending.DeadlineAt != now.Add(5*time.Minute).Format(time.RFC3339) ||
+		rec.MergePending.ScheduleSeq != 1 || rec.MergePending.ScheduleStream == "" {
 		t.Fatalf("pending state = %+v", rec.MergePending)
 	}
 	comments := g.commentsFor(35)
@@ -1126,9 +1132,16 @@ func TestWorkflowAutoMergeDelayCanceledByCommentAndStaleDueNoop(t *testing.T) {
 	now := time.Date(2026, 12, 31, 2, 0, 0, 0, time.UTC)
 	sup.now = func() time.Time { return now }
 	var pendingID string
-	sup.mergeScheduleHook = func(_ context.Context, due eventstream.MergeDue, _ time.Time) error {
+	var deletedRefs []eventstream.ScheduleRef
+	sup.mergeScheduleHook = func(_ context.Context, due eventstream.MergeDue, _ time.Time) (eventstream.ScheduleRef, error) {
 		pendingID = due.PendingID
-		return nil
+		return testMergeScheduleRef(sup, 9), nil
+	}
+	// Deletion failures are best-effort: cancellation and stale-due no-op must
+	// still succeed using the authoritative KV state.
+	sup.mergeDeleteScheduleHook = func(_ context.Context, ref eventstream.ScheduleRef) error {
+		deletedRefs = append(deletedRefs, ref)
+		return errors.New("simulated delete failure")
 	}
 	pr := gitea.PullRequest{Title: "Cancel delayed merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
 	pr.Head.Ref = "feat/cancel-delay"
@@ -1152,6 +1165,9 @@ func TestWorkflowAutoMergeDelayCanceledByCommentAndStaleDueNoop(t *testing.T) {
 	rec, _, _ := store.Resource("gitea/demo/pr/36")
 	if rec.MergePending != nil || len(g.merges) != 0 {
 		t.Fatalf("comment must cancel pending: pending=%+v merges=%d", rec.MergePending, len(g.merges))
+	}
+	if len(deletedRefs) != 1 || deletedRefs[0] != testMergeScheduleRef(sup, 9) {
+		t.Fatalf("best-effort schedule delete refs = %+v", deletedRefs)
 	}
 	comments := g.commentsFor(36)
 	if len(comments) != 2 {
@@ -1189,7 +1205,9 @@ func TestWorkflowAutoMergeDelayCancelsOnChecksFailure(t *testing.T) {
 	sup.projects["demo"].Workflow.PR.AutoMergeDelay = "5m"
 	now := time.Date(2026, 12, 31, 2, 0, 0, 0, time.UTC)
 	sup.now = func() time.Time { return now }
-	sup.mergeScheduleHook = func(_ context.Context, _ eventstream.MergeDue, _ time.Time) error { return nil }
+	sup.mergeScheduleHook = func(_ context.Context, _ eventstream.MergeDue, _ time.Time) (eventstream.ScheduleRef, error) {
+		return testMergeScheduleRef(sup, 1), nil
+	}
 	pr := gitea.PullRequest{Title: "CI cancel delayed merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
 	pr.Head.Ref = "feat/ci-cancel"
 	pr.Head.SHA = "ci-cancel-head"
@@ -1222,8 +1240,13 @@ func TestWorkflowAutoMergeDelayRearmsInPlaceAndHeadChangeCancels(t *testing.T) {
 	now := time.Date(2026, 12, 31, 3, 0, 0, 0, time.UTC)
 	sup.now = func() time.Time { return now }
 	var dueCalls []eventstream.MergeDue
-	sup.mergeScheduleHook = func(_ context.Context, due eventstream.MergeDue, _ time.Time) error {
+	var deletedRefs []eventstream.ScheduleRef
+	sup.mergeScheduleHook = func(_ context.Context, due eventstream.MergeDue, _ time.Time) (eventstream.ScheduleRef, error) {
 		dueCalls = append(dueCalls, due)
+		return testMergeScheduleRef(sup, uint64(len(dueCalls))), nil
+	}
+	sup.mergeDeleteScheduleHook = func(_ context.Context, ref eventstream.ScheduleRef) error {
+		deletedRefs = append(deletedRefs, ref)
 		return nil
 	}
 	pr := gitea.PullRequest{Title: "Rearm delayed merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
@@ -1254,6 +1277,9 @@ func TestWorkflowAutoMergeDelayRearmsInPlaceAndHeadChangeCancels(t *testing.T) {
 		!strings.Contains(comments[0].Body, "新的评审反馈") {
 		t.Fatalf("review canceled notice = %+v", comments)
 	}
+	if len(deletedRefs) != 1 || deletedRefs[0] != testMergeScheduleRef(sup, 1) {
+		t.Fatalf("deleted refs after review cancel = %+v", deletedRefs)
+	}
 
 	// A new eligible event re-arms in place using the same notice comment.
 	now = now.Add(time.Minute)
@@ -1262,7 +1288,9 @@ func TestWorkflowAutoMergeDelayRearmsInPlaceAndHeadChangeCancels(t *testing.T) {
 	}
 	rec, _, _ = store.Resource("gitea/demo/pr/38")
 	if rec.MergePending == nil || rec.MergePending.PendingID != dueCalls[1].PendingID ||
-		rec.MergePending.DeadlineAt != now.Add(5*time.Minute).Format(time.RFC3339) {
+		rec.MergePending.DeadlineAt != now.Add(5*time.Minute).Format(time.RFC3339) ||
+		rec.MergePending.ScheduleStream != eventstream.ScheduleStreamName(sup.cfg.KVPrefix) ||
+		rec.MergePending.ScheduleSeq != 2 {
 		t.Fatalf("rearmed pending = %+v due=%+v", rec.MergePending, dueCalls)
 	}
 	comments = g.commentsFor(38)
@@ -1284,6 +1312,9 @@ func TestWorkflowAutoMergeDelayRearmsInPlaceAndHeadChangeCancels(t *testing.T) {
 	if rec.MergePending != nil || len(g.merges) != 0 {
 		t.Fatalf("head change must cancel pending: pending=%+v merges=%d", rec.MergePending, len(g.merges))
 	}
+	if len(deletedRefs) != 2 || deletedRefs[1] != testMergeScheduleRef(sup, 2) {
+		t.Fatalf("deleted refs after head change = %+v", deletedRefs)
+	}
 	foundHeadCancel := false
 	for _, c := range g.commentsFor(38) {
 		if c.ID == noticeID && strings.Contains(c.Body, "已取消自动合并") && strings.Contains(c.Body, "head 已变更") {
@@ -1302,6 +1333,9 @@ func TestWorkflowAutoMergeDelayRearmsInPlaceAndHeadChangeCancels(t *testing.T) {
 	if len(g.merges) != 0 {
 		t.Fatalf("stale due merged after head change: %d", len(g.merges))
 	}
+	if len(deletedRefs) != 2 {
+		t.Fatalf("stale due must not trigger another delete: %+v", deletedRefs)
+	}
 
 	// Once CI passes on the new head, a fresh schedule is armed in place.
 	g.status["rearm-head-2"] = "success"
@@ -1310,7 +1344,8 @@ func TestWorkflowAutoMergeDelayRearmsInPlaceAndHeadChangeCancels(t *testing.T) {
 	}
 	rec, _, _ = store.Resource("gitea/demo/pr/38")
 	if rec.MergePending == nil || !strings.EqualFold(rec.MergePending.HeadSHA, "rearm-head-2") ||
-		rec.MergePending.PendingID == oldPendingID || rec.MergePending.NoticeCommentID != noticeID {
+		rec.MergePending.PendingID == oldPendingID || rec.MergePending.NoticeCommentID != noticeID ||
+		rec.MergePending.ScheduleSeq != 3 {
 		t.Fatalf("new head pending = %+v", rec.MergePending)
 	}
 }
@@ -1370,9 +1405,9 @@ func TestWorkflowAutoMergeDelayDueRechecksGuards(t *testing.T) {
 			now := time.Date(2026, 12, 31, 4, 0, 0, 0, time.UTC)
 			sup.now = func() time.Time { return now }
 			var due eventstream.MergeDue
-			sup.mergeScheduleHook = func(_ context.Context, d eventstream.MergeDue, _ time.Time) error {
+			sup.mergeScheduleHook = func(_ context.Context, d eventstream.MergeDue, _ time.Time) (eventstream.ScheduleRef, error) {
 				due = d
-				return nil
+				return testMergeScheduleRef(sup, 1), nil
 			}
 			pr := gitea.PullRequest{Title: "Guard due", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
 			pr.Head.Ref = "feat/guard-due"
@@ -1422,9 +1457,9 @@ func TestWorkflowAutoMergeDelaySurvivesWorkerRestart(t *testing.T) {
 	now := time.Date(2026, 12, 31, 5, 0, 0, 0, time.UTC)
 	sup.now = func() time.Time { return now }
 	var due eventstream.MergeDue
-	sup.mergeScheduleHook = func(_ context.Context, d eventstream.MergeDue, _ time.Time) error {
+	sup.mergeScheduleHook = func(_ context.Context, d eventstream.MergeDue, _ time.Time) (eventstream.ScheduleRef, error) {
 		due = d
-		return nil
+		return testMergeScheduleRef(sup, 1), nil
 	}
 	pr := gitea.PullRequest{Title: "Restart delayed merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
 	pr.Head.Ref = "feat/restart-delay"
@@ -1469,7 +1504,9 @@ func TestWorkflowAutoMergeDelayReconcileFallbackMergesExpiredPending(t *testing.
 	sup.projects["demo"].Workflow.PR.AutoMergeDelay = "5m"
 	now := time.Date(2026, 12, 31, 5, 30, 0, 0, time.UTC)
 	sup.now = func() time.Time { return now }
-	sup.mergeScheduleHook = func(_ context.Context, _ eventstream.MergeDue, _ time.Time) error { return nil }
+	sup.mergeScheduleHook = func(_ context.Context, _ eventstream.MergeDue, _ time.Time) (eventstream.ScheduleRef, error) {
+		return testMergeScheduleRef(sup, 1), nil
+	}
 	pr := gitea.PullRequest{Title: "Reconcile delayed merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
 	pr.Head.Ref = "feat/reconcile-delay"
 	pr.Head.SHA = "reconcile-head"

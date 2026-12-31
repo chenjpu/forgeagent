@@ -56,6 +56,11 @@ type MergePendingState struct {
 	ArmedCommentID       int64  `json:"armed_comment_id,omitempty"`
 	ArmedReviewID        int64  `json:"armed_review_id,omitempty"`
 	ArmedReviewCommentID int64  `json:"armed_review_comment_id,omitempty"`
+	// ScheduleStream/ScheduleSeq identify the NATS scheduled source message so
+	// cancellation can best-effort delete it before the deadline. They are an
+	// optimization only: PendingID and the due guard remain authoritative.
+	ScheduleStream string `json:"schedule_stream,omitempty"`
+	ScheduleSeq    uint64 `json:"schedule_seq,omitempty"`
 }
 
 type ResourceState struct {

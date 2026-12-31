@@ -33,6 +33,18 @@ type MergeDue struct {
 	Deadline  string `json:"deadline"`
 }
 
+// ScheduleRef identifies one source message stored in the scheduling stream.
+// It is persisted with MergePending so cancellation can best-effort delete the
+// scheduled wake-up before it fires. Stream + sequence is the NATS deletion
+// handle; a user message ID alone is only used for publish deduplication.
+type ScheduleRef struct {
+	Stream   string `json:"stream,omitempty"`
+	Sequence uint64 `json:"sequence,omitempty"`
+}
+
+// Empty reports whether the reference has no deletable message.
+func (r ScheduleRef) Empty() bool { return strings.TrimSpace(r.Stream) == "" || r.Sequence == 0 }
+
 // Validate checks required scheduled merge-due fields.
 func (d MergeDue) Validate() error {
 	if d.Schema != MergeDueSchema {
@@ -155,31 +167,79 @@ func EnsureScheduleConsumer(ctx context.Context, js jetstream.JetStream, cfg Con
 
 // PublishMergeDue publishes one NATS-scheduled wake-up message for the given
 // deadline. The source message is stored in the dedicated schedule stream and
-// NATS republishes its payload to the target subject at the deadline.
-func PublishMergeDue(ctx context.Context, js jetstream.JetStream, prefix string, due MergeDue, deadline time.Time) error {
+// NATS republishes its payload to the target subject at the deadline. The
+// returned reference allows cancellation to best-effort delete the pending
+// source message before it fires.
+func PublishMergeDue(ctx context.Context, js jetstream.JetStream, prefix string, due MergeDue, deadline time.Time) (ScheduleRef, error) {
 	if js == nil {
-		return errors.New("jetstream context is nil")
+		return ScheduleRef{}, errors.New("jetstream context is nil")
 	}
 	if err := due.Validate(); err != nil {
-		return err
+		return ScheduleRef{}, err
 	}
 	if deadline.IsZero() {
 		deadline = time.Now().UTC()
 	}
 	raw, err := json.Marshal(due)
 	if err != nil {
-		return fmt.Errorf("encode merge due: %w", err)
+		return ScheduleRef{}, fmt.Errorf("encode merge due: %w", err)
 	}
 	source := MergeDueSourceSubject(prefix, due.Project, due.PendingID)
 	target := MergeDueTargetSubject(prefix, due.Project, due.PrNumber)
-	_, err = js.Publish(ctx, source, raw,
+	ack, err := js.Publish(ctx, source, raw,
 		jetstream.WithScheduleAt(deadline.UTC()),
 		jetstream.WithScheduleTarget(target),
 	)
 	if err != nil {
-		return fmt.Errorf("publish scheduled merge due %s -> %s: %w", source, target, err)
+		return ScheduleRef{}, fmt.Errorf("publish scheduled merge due %s -> %s: %w", source, target, err)
+	}
+	stream := strings.TrimSpace(ack.Stream)
+	if stream == "" {
+		stream = ScheduleStreamName(prefix)
+	}
+	return ScheduleRef{Stream: stream, Sequence: ack.Sequence}, nil
+}
+
+// DeleteScheduledMessage best-effort removes a scheduled source message before
+// its deadline. An empty reference, a missing stream or an already-fired/
+// missing sequence are treated as already cleaned up so callers can keep
+// cancellation non-blocking and idempotent. The KV PendingID/guard recheck
+// remains the correctness fallback if a due wake-up was already emitted.
+func DeleteScheduledMessage(ctx context.Context, js jetstream.JetStream, ref ScheduleRef) error {
+	if js == nil {
+		return errors.New("jetstream context is nil")
+	}
+	if ref.Empty() {
+		return nil
+	}
+	stream, err := js.Stream(ctx, strings.TrimSpace(ref.Stream))
+	if err != nil {
+		if errors.Is(err, jetstream.ErrStreamNotFound) {
+			return nil
+		}
+		return fmt.Errorf("open schedule stream %s: %w", ref.Stream, err)
+	}
+	if err := stream.DeleteMsg(ctx, ref.Sequence); err != nil {
+		if scheduledMessageAlreadyGone(err) {
+			return nil
+		}
+		return fmt.Errorf("delete scheduled message %s#%d: %w", ref.Stream, ref.Sequence, err)
 	}
 	return nil
+}
+
+func scheduledMessageAlreadyGone(err error) bool {
+	if errors.Is(err, jetstream.ErrMsgNotFound) {
+		return true
+	}
+	if !errors.Is(err, jetstream.ErrMsgDeleteUnsuccessful) {
+		return false
+	}
+	// JetStream wraps STREAM.MSG.DELETE failures as ErrMsgDeleteUnsuccessful
+	// with the server detail in text ("no message found" / "message not
+	// found"); treat those as idempotent cleanup just like ErrMsgNotFound.
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no message found") || strings.Contains(msg, "message not found")
 }
 
 // ParseMergeDue decodes and validates a scheduled merge-due payload.

@@ -151,12 +151,24 @@ func (s *Supervisor) cancelMergePending(ctx context.Context, gc *gitea.Client, p
 	if reason == "" {
 		reason = "自动合并条件不再满足"
 	}
+	// Clear and persist the authoritative KV state first. The scheduled NATS
+	// message is only a wake-up hint: if deletion fails or races with delivery,
+	// the due handler must already observe either no pending or a new PendingID.
+	rec.MergePending = nil
+	rec.UpdatedAt = s.now().UTC().Format(time.RFC3339)
+	persisted := true
+	if err := s.store.PutResource(b.Key(), *rec); err != nil {
+		persisted = false
+		s.logf("worker: persist canceled merge-pending state failed key=%s: %v", b.Key(), err)
+	}
 	if _, err := s.upsertMergePendingNotice(ctx, gc, project, b, res, pending.NoticeCommentID,
 		mergePendingCanceledText(pending.HeadSHA, reason)); err != nil {
 		s.logf("worker: cancel merge-pending notice failed key=%s: %v", b.Key(), err)
 	}
 	s.logf("worker: auto-merge pending canceled key=%s head=%s reason=%s", b.Key(), pending.HeadSHA, reason)
-	rec.MergePending = nil
+	if persisted {
+		s.deleteMergeSchedule(ctx, pending)
+	}
 }
 
 func (s *Supervisor) completeMergePending(ctx context.Context, gc *gitea.Client, project *ProjectConfig, b event.Event, res *resourceData, rec *stateResource, head, method string) {
@@ -240,7 +252,7 @@ func mergePendingIntervention(pending *state.MergePendingState, project *Project
 }
 
 // publishMergeDue sends the NATS scheduled wake-up or calls the test hook.
-func (s *Supervisor) publishMergeDue(ctx context.Context, due eventstream.MergeDue, deadline time.Time) error {
+func (s *Supervisor) publishMergeDue(ctx context.Context, due eventstream.MergeDue, deadline time.Time) (eventstream.ScheduleRef, error) {
 	if s.mergeScheduleHook != nil {
 		return s.mergeScheduleHook(ctx, due, deadline)
 	}
@@ -248,9 +260,46 @@ func (s *Supervisor) publishMergeDue(ctx context.Context, due eventstream.MergeD
 	jss := s.schedJS
 	s.subMu.Unlock()
 	if jss == nil {
-		return errors.New("jetstream schedule publisher is not initialized")
+		return eventstream.ScheduleRef{}, errors.New("jetstream schedule publisher is not initialized")
 	}
 	return eventstream.PublishMergeDue(ctx, jss, s.cfg.KVPrefix, due, deadline)
+}
+
+// deleteMergeSchedule best-effort deletes the still-pending NATS scheduled
+// source message. Failures are logged only: stale due messages remain safe
+// because PendingID/guard rechecks reject them on delivery.
+func (s *Supervisor) deleteMergeSchedule(ctx context.Context, pending *state.MergePendingState) {
+	if pending == nil || pending.ScheduleSeq == 0 {
+		return
+	}
+	ref := eventstream.ScheduleRef{Stream: pending.ScheduleStream, Sequence: pending.ScheduleSeq}
+	if ref.Empty() {
+		return
+	}
+	if s.mergeDeleteScheduleHook != nil {
+		if err := s.mergeDeleteScheduleHook(ctx, ref); err != nil {
+			s.logf("worker: delete scheduled merge due failed pending=%s seq=%d: %v; stale due will no-op",
+				pending.PendingID, pending.ScheduleSeq, err)
+		}
+		return
+	}
+	s.subMu.Lock()
+	jss := s.schedJS
+	s.subMu.Unlock()
+	if jss == nil {
+		s.logf("worker: delete scheduled merge due skipped pending=%s seq=%d: publisher not initialized",
+			pending.PendingID, pending.ScheduleSeq)
+		return
+	}
+	delCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if err := eventstream.DeleteScheduledMessage(delCtx, jss, ref); err != nil {
+		s.logf("worker: delete scheduled merge due failed pending=%s seq=%d: %v; stale due will no-op",
+			pending.PendingID, pending.ScheduleSeq, err)
+		return
+	}
+	s.logf("worker: deleted scheduled merge due pending=%s stream=%s seq=%d",
+		pending.PendingID, ref.Stream, ref.Sequence)
 }
 
 // armMergePending persists a new countdown and publishes the NATS schedule.
@@ -288,7 +337,8 @@ func (s *Supervisor) armMergePending(ctx context.Context, gc *gitea.Client, proj
 		Schema: mergeDueSchemaForEvent(), Project: project.ID, PrNumber: b.Number,
 		HeadSHA: head, PendingID: pendingID, Deadline: pending.DeadlineAt,
 	}
-	if err := s.publishMergeDue(ctx, due, deadline); err != nil {
+	ref, err := s.publishMergeDue(ctx, due, deadline)
+	if err != nil {
 		if rec != nil {
 			rec.MergePending = nil
 			// Persist the cleared pending state immediately: the workflow
@@ -301,8 +351,10 @@ func (s *Supervisor) armMergePending(ctx context.Context, gc *gitea.Client, proj
 		}
 		return nil, fmt.Errorf("schedule merge due: %w", err)
 	}
-	s.logf("worker: auto-merge pending armed key=%s pending=%s head=%s deadline=%s comment=%d",
-		b.Key(), pendingID, head, pending.DeadlineAt, noticeID)
+	pending.ScheduleStream = ref.Stream
+	pending.ScheduleSeq = ref.Sequence
+	s.logf("worker: auto-merge pending armed key=%s pending=%s head=%s deadline=%s comment=%d schedule_stream=%s schedule_seq=%d",
+		b.Key(), pendingID, head, pending.DeadlineAt, noticeID, pending.ScheduleStream, pending.ScheduleSeq)
 	return pending, nil
 }
 

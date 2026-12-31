@@ -510,6 +510,62 @@ func TestWorkerNATSScheduledMergeDueEndToEnd(t *testing.T) {
 	if !strings.Contains(logs.String(), "auto-merge pending") {
 		t.Fatalf("worker logs missing pending arm:\n%s", logs.String())
 	}
+
+	// A human comment cancels the pending countdown and best-effort deletes the
+	// scheduled NATS source message so no stale due wake-up is delivered.
+	pr2 := gitea.PullRequest{Title: "NATS canceled merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr2.Head.Ref = "feat/nats-cancel"
+	pr2.Head.SHA = "nats-cancel-head"
+	pr2.Base.Ref = "main"
+	g.seedPR(61, pr2, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}})
+	g.status["nats-cancel-head"] = "success"
+	b2 := event.Event{
+		Schema: event.SchemaV1, Delivery: "nats-cancel-arm", Provider: event.ProviderGitea,
+		Project: "demo", Repo: "o/r", Domain: event.DomainPR, Number: 61,
+		Kind: "status", Action: "success", Actor: "gitea-actions", TS: time.Now().UTC().Format(time.RFC3339),
+	}
+	publishWorkerJSEvent(t, nc, cfg, kv, b2)
+	waitWorker(t, 6*time.Second, "second merge-pending armed", func() bool {
+		rec, ok, err := kv.Resource("gitea/demo/pr/61")
+		return err == nil && ok && rec.MergePending != nil && rec.MergePending.ScheduleSeq > 0 &&
+			len(g.commentsFor(61)) == 1
+	})
+	comment := g.addComment(61, "alice", "先不要合并，我再看一下")
+	cancelEvent := event.Event{
+		Schema: event.SchemaV1, Delivery: "nats-cancel-human", Provider: event.ProviderGitea,
+		Project: "demo", Repo: "o/r", Domain: event.DomainPR, Number: 61,
+		Kind: "comment", Action: "created", Actor: "alice", TriggerCommentID: comment.ID,
+		TS: time.Now().UTC().Format(time.RFC3339),
+	}
+	publishWorkerJSEvent(t, nc, cfg, kv, cancelEvent)
+	waitWorker(t, 6*time.Second, "scheduled merge canceled", func() bool {
+		rec, ok, err := kv.Resource("gitea/demo/pr/61")
+		if err != nil || !ok || rec.MergePending != nil {
+			return false
+		}
+		for _, c := range g.commentsFor(61) {
+			if strings.Contains(c.Body, "已取消自动合并") {
+				return true
+			}
+		}
+		return false
+	})
+	waitWorker(t, 6*time.Second, "scheduled source deleted", func() bool {
+		return strings.Contains(logs.String(), "deleted scheduled merge due")
+	})
+	// Wait past the original deadline; the deleted schedule must not fire and
+	// the closed-out PR must never merge.
+	time.Sleep(3 * time.Second)
+	if len(g.merges) != 1 {
+		t.Fatalf("canceled PR merged unexpectedly: merges=%d\n%s", len(g.merges), logs.String())
+	}
+	waitWorker(t, 6*time.Second, "schedule consumer empty after delete", func() bool {
+		ci, err := js.ConsumerInfo(eventstream.ScheduleStreamName(prefix), eventstream.ScheduleConsumerName(prefix, "demo"))
+		return err == nil && ci.NumAckPending == 0 && ci.NumPending == 0
+	})
+	if strings.Contains(logs.String(), "merge due stale or canceled") {
+		t.Fatalf("unexpected stale merge due after active delete:\n%s", logs.String())
+	}
 }
 
 func TestCompleteMessageLeavesUnackedDuringShutdown(t *testing.T) {
