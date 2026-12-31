@@ -1928,7 +1928,7 @@ func (s *Supervisor) handle(ctx context.Context, b event.Event) (retErr error) {
 				rec.ImplementationState = "done"
 			}
 		}
-		if pub.PullRequestURL != "" {
+		if pub.PullRequestURL != "" && (pub.Committed || pub.Pushed || pub.PullRequestCreated) {
 			s.logf("worker: published key=%s branch=%s pr=%s committed=%t pushed=%t created=%t",
 				b.Key(), pub.Branch, pub.PullRequestURL, pub.Committed, pub.Pushed, pub.PullRequestCreated)
 			reply += publishReplySuffix(pub)

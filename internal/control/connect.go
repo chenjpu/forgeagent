@@ -110,6 +110,7 @@ func protoWorkflowFromSettings(w *settings.WorkflowConfig) *v1.WorkflowConfig {
 	rules := designrules.DefaultRules()
 	out := &v1.WorkflowConfig{
 		Enabled: w.Enabled, ParticipantsOnly: w.ParticipantsOnly,
+		SemanticIntentEnabled: w.SemanticIntentEnabled,
 		ConfirmationRules: &v1.DesignConfirmationRules{
 			StrongPhrases:    rules.StrongPhrases,
 			PolitePhrases:    rules.PolitePhrases,
@@ -159,7 +160,10 @@ func settingsWorkflowFromProto(w *v1.WorkflowConfig) *settings.WorkflowConfig {
 	if w == nil {
 		return nil
 	}
-	out := &settings.WorkflowConfig{Enabled: w.GetEnabled(), ParticipantsOnly: w.GetParticipantsOnly()}
+	out := &settings.WorkflowConfig{
+		Enabled: w.GetEnabled(), ParticipantsOnly: w.GetParticipantsOnly(),
+		SemanticIntentEnabled: w.GetSemanticIntentEnabled(),
+	}
 	if d := w.GetDesign(); d != nil {
 		out.Design = &settings.DesignWorkflowConfig{
 			InProgressLabel: d.GetInProgressLabel(),

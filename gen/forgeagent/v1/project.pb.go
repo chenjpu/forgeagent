@@ -624,8 +624,11 @@ type WorkflowConfig struct {
 	Pr                *PRWorkflowConfig             `protobuf:"bytes,4,opt,name=pr,proto3" json:"pr,omitempty"`
 	Implementation    *ImplementationWorkflowConfig `protobuf:"bytes,5,opt,name=implementation,proto3" json:"implementation,omitempty"`
 	ConfirmationRules *DesignConfirmationRules      `protobuf:"bytes,6,opt,name=confirmation_rules,json=confirmationRules,proto3" json:"confirmation_rules,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// semantic_intent_enabled lets non-exact @bot comments go through unified
+	// agent intent handling instead of direct deterministic-only rejection.
+	SemanticIntentEnabled bool `protobuf:"varint,7,opt,name=semantic_intent_enabled,json=semanticIntentEnabled,proto3" json:"semantic_intent_enabled,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *WorkflowConfig) Reset() {
@@ -698,6 +701,13 @@ func (x *WorkflowConfig) GetConfirmationRules() *DesignConfirmationRules {
 		return x.ConfirmationRules
 	}
 	return nil
+}
+
+func (x *WorkflowConfig) GetSemanticIntentEnabled() bool {
+	if x != nil {
+		return x.SemanticIntentEnabled
+	}
+	return false
 }
 
 type Project struct {
@@ -2673,14 +2683,15 @@ const file_forgeagent_v1_project_proto_rawDesc = "" +
 	"\x0epolite_phrases\x18\x02 \x03(\tR\rpolitePhrases\x12+\n" +
 	"\x11normalize_phrases\x18\x03 \x03(\tR\x10normalizePhrases\x12%\n" +
 	"\x0ereject_phrases\x18\x04 \x03(\tR\rrejectPhrases\x12\x1b\n" +
-	"\tmax_runes\x18\x05 \x01(\x05R\bmaxRunes\"\xf1\x02\n" +
+	"\tmax_runes\x18\x05 \x01(\x05R\bmaxRunes\"\xa9\x03\n" +
 	"\x0eWorkflowConfig\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12+\n" +
 	"\x11participants_only\x18\x02 \x01(\bR\x10participantsOnly\x12;\n" +
 	"\x06design\x18\x03 \x01(\v2#.forgeagent.v1.DesignWorkflowConfigR\x06design\x12/\n" +
 	"\x02pr\x18\x04 \x01(\v2\x1f.forgeagent.v1.PRWorkflowConfigR\x02pr\x12S\n" +
 	"\x0eimplementation\x18\x05 \x01(\v2+.forgeagent.v1.ImplementationWorkflowConfigR\x0eimplementation\x12U\n" +
-	"\x12confirmation_rules\x18\x06 \x01(\v2&.forgeagent.v1.DesignConfirmationRulesR\x11confirmationRules\"\xd6\a\n" +
+	"\x12confirmation_rules\x18\x06 \x01(\v2&.forgeagent.v1.DesignConfirmationRulesR\x11confirmationRules\x126\n" +
+	"\x17semantic_intent_enabled\x18\a \x01(\bR\x15semanticIntentEnabled\"\xd6\a\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
