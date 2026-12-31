@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,8 +17,10 @@ import (
 
 	"github.com/chenjpu/forgeagent/internal/designrules"
 	"github.com/chenjpu/forgeagent/internal/event"
+	"github.com/chenjpu/forgeagent/internal/eventstream"
 	"github.com/chenjpu/forgeagent/internal/gitea"
 	"github.com/chenjpu/forgeagent/internal/opencode"
+	"github.com/chenjpu/forgeagent/internal/scheduler"
 	"github.com/chenjpu/forgeagent/internal/state"
 )
 
@@ -411,7 +414,7 @@ func newWorkflowFixture(t *testing.T) (*workflowFakeGitea, *fakeOpenCode, *Super
 			"workflow": {
 				"enabled": true, "participants_only": true,
 				"design": {"prompt": "Follow RongLabel workflow and AGENTS.md"},
-				"pr": {"review_label": "status/needs-human-review", "auto_merge": true, "merge_method": "squash",
+				"pr": {"review_label": "status/needs-human-review", "auto_merge": true, "auto_merge_delay": "0s", "merge_method": "squash",
 					"cleanup": true, "default_reviewers": ["alice"], "merge_commands": ["可合并"]}
 			}
 		}]
@@ -431,6 +434,10 @@ func newWorkflowFixture(t *testing.T) (*workflowFakeGitea, *fakeOpenCode, *Super
 		t.Fatal(err)
 	}
 	return g, o, sup, store
+}
+
+func testMergeScheduleRef(sup *Supervisor, seq uint64) eventstream.ScheduleRef {
+	return eventstream.ScheduleRef{Stream: eventstream.ScheduleStreamName(sup.cfg.KVPrefix), Sequence: seq}
 }
 
 func workflowEvent(domain, kind, action, delivery string, number int, actor string) event.Event {
@@ -1027,6 +1034,776 @@ func TestWorkflowAutoMergeAndHighRiskEscalation(t *testing.T) {
 	}
 	if !hasLabel(g.issue(31).Labels, "status/needs-human-review") {
 		t.Fatalf("high-risk PR not escalated: %v", g.issue(31).Labels)
+	}
+}
+
+func TestWorkflowAutoMergeDelayPendingAndDueMerge(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	sup.projects["demo"].Workflow.PR.AutoMergeDelay = "5m"
+	now := time.Date(2026, 12, 31, 2, 0, 0, 0, time.UTC)
+	sup.now = func() time.Time { return now }
+	var dueCalls []eventstream.MergeDue
+	sup.mergeScheduleHook = func(_ context.Context, due eventstream.MergeDue, deadline time.Time) (eventstream.ScheduleRef, error) {
+		if !deadline.Equal(now.Add(5 * time.Minute)) {
+			t.Errorf("scheduled deadline = %s, want %s", deadline, now.Add(5*time.Minute))
+		}
+		dueCalls = append(dueCalls, due)
+		return testMergeScheduleRef(sup, uint64(len(dueCalls))), nil
+	}
+	pr := gitea.PullRequest{Title: "Delayed auto merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/delay"
+	pr.Head.SHA = "delay-head"
+	pr.Base.Ref = "main"
+	g.seedPR(35, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}})
+	g.status["delay-head"] = "success"
+
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "delay-open", 35, "gitea-actions")); err != nil {
+		t.Fatalf("handle arm: %v", err)
+	}
+	if len(g.merges) != 0 {
+		t.Fatalf("must not merge before delay: merges=%d", len(g.merges))
+	}
+	if len(dueCalls) != 1 || dueCalls[0].PendingID == "" || dueCalls[0].HeadSHA != "delay-head" {
+		t.Fatalf("scheduled due calls = %+v", dueCalls)
+	}
+	rec, _, _ := store.Resource("gitea/demo/pr/35")
+	if rec.MergePending == nil || rec.MergePending.PendingID != dueCalls[0].PendingID ||
+		rec.MergePending.DeadlineAt != now.Add(5*time.Minute).Format(time.RFC3339) ||
+		rec.MergePending.ScheduleSeq != 1 || rec.MergePending.ScheduleStream == "" {
+		t.Fatalf("pending state = %+v", rec.MergePending)
+	}
+	comments := g.commentsFor(35)
+	if len(comments) != 1 || comments[0].User.Login != "botuser" ||
+		!strings.Contains(comments[0].Body, "自动合并已排期") ||
+		!strings.Contains(comments[0].Body, "forgeagent:merge-pending pr=35") {
+		t.Fatalf("pending notice comments = %+v", comments)
+	}
+	noticeID := comments[0].ID
+
+	// Repeated status before deadline must not reset deadline or post another comment.
+	now = now.Add(2 * time.Minute)
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "delay-repeat", 35, "gitea-actions")); err != nil {
+		t.Fatalf("handle repeat status: %v", err)
+	}
+	if len(g.merges) != 0 || len(dueCalls) != 1 || len(g.commentsFor(35)) != 1 {
+		t.Fatalf("repeat status changed pending: merges=%d calls=%d comments=%d", len(g.merges), len(dueCalls), len(g.commentsFor(35)))
+	}
+	rec, _, _ = store.Resource("gitea/demo/pr/35")
+	if rec.MergePending == nil || rec.MergePending.DeadlineAt != now.Add(3*time.Minute).Format(time.RFC3339) {
+		t.Fatalf("deadline reset on repeat: %+v", rec.MergePending)
+	}
+
+	// Due wake-up merges after the deadline and updates the same notice.
+	now = now.Add(3*time.Minute + time.Second)
+	dueEvent := workflowEvent(event.DomainPR, "merge", "due", mergeDueDelivery(dueCalls[0].PendingID), 35, "forgeagent-scheduler")
+	if err := sup.handle(ctx, dueEvent); err != nil {
+		t.Fatalf("handle due: %v", err)
+	}
+	if len(g.merges) != 1 {
+		t.Fatalf("due merge count = %d, want 1", len(g.merges))
+	}
+	rec, _, _ = store.Resource("gitea/demo/pr/35")
+	if rec.MergePending != nil {
+		t.Fatalf("pending not cleared after merge: %+v", rec.MergePending)
+	}
+	comments = g.commentsFor(35)
+	if len(comments) != 1 || comments[0].ID != noticeID || !strings.Contains(comments[0].Body, "已自动合并") ||
+		strings.Contains(comments[0].Body, "自动合并已排期") {
+		t.Fatalf("merged notice = %+v", comments)
+	}
+	if len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("auto-merge delay must not call model: %v", o.prompts("ses_1"))
+	}
+
+	// Stale due event after completion is a no-op.
+	if err := sup.handle(ctx, dueEvent); err != nil {
+		t.Fatalf("handle duplicate due: %v", err)
+	}
+	if len(g.merges) != 1 {
+		t.Fatalf("duplicate due merged again: %d", len(g.merges))
+	}
+}
+
+func TestWorkflowAutoMergeDelayCanceledByCommentAndStaleDueNoop(t *testing.T) {
+	g, _, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	sup.projects["demo"].Workflow.PR.AutoMergeDelay = "5m"
+	now := time.Date(2026, 12, 31, 2, 0, 0, 0, time.UTC)
+	sup.now = func() time.Time { return now }
+	var pendingID string
+	var deletedRefs []eventstream.ScheduleRef
+	sup.mergeScheduleHook = func(_ context.Context, due eventstream.MergeDue, _ time.Time) (eventstream.ScheduleRef, error) {
+		pendingID = due.PendingID
+		return testMergeScheduleRef(sup, 9), nil
+	}
+	// Deletion failures are best-effort: cancellation and stale-due no-op must
+	// still succeed using the authoritative KV state.
+	sup.mergeDeleteScheduleHook = func(_ context.Context, ref eventstream.ScheduleRef) error {
+		deletedRefs = append(deletedRefs, ref)
+		return errors.New("simulated delete failure")
+	}
+	pr := gitea.PullRequest{Title: "Cancel delayed merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/cancel-delay"
+	pr.Head.SHA = "cancel-head"
+	pr.Base.Ref = "main"
+	g.seedPR(36, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}})
+	g.status["cancel-head"] = "success"
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "delay-arm-cancel", 36, "gitea-actions")); err != nil {
+		t.Fatalf("arm: %v", err)
+	}
+	if pendingID == "" || len(g.merges) != 0 {
+		t.Fatalf("arm state pending=%q merges=%d", pendingID, len(g.merges))
+	}
+	// Any new participant comment cancels the countdown.
+	c := g.addComment(36, "alice", "先等一下，先不要合并")
+	ev := workflowEvent(event.DomainPR, "comment", "created", "delay-human-comment", 36, "alice")
+	ev.TriggerCommentID = c.ID
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("cancel comment: %v", err)
+	}
+	rec, _, _ := store.Resource("gitea/demo/pr/36")
+	if rec.MergePending != nil || len(g.merges) != 0 {
+		t.Fatalf("comment must cancel pending: pending=%+v merges=%d", rec.MergePending, len(g.merges))
+	}
+	if len(deletedRefs) != 1 || deletedRefs[0] != testMergeScheduleRef(sup, 9) {
+		t.Fatalf("best-effort schedule delete refs = %+v", deletedRefs)
+	}
+	comments := g.commentsFor(36)
+	if len(comments) != 2 {
+		t.Fatalf("comments after cancel = %d, want 2", len(comments))
+	}
+	foundNotice := false
+	for _, c := range comments {
+		if strings.Contains(c.Body, "forgeagent:merge-pending pr=36") {
+			foundNotice = true
+			if !strings.Contains(c.Body, "已取消自动合并") || !strings.Contains(c.Body, "新的参与人评论") {
+				t.Fatalf("canceled notice = %+v", c)
+			}
+		}
+	}
+	if !foundNotice {
+		t.Fatalf("missing canceled pending notice: %+v", comments)
+	}
+	// Old due message arrives after cancel: must not merge.
+	now = now.Add(6 * time.Minute)
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "merge", "due", mergeDueDelivery(pendingID), 36, "forgeagent-scheduler")); err != nil {
+		t.Fatalf("stale due: %v", err)
+	}
+	if len(g.merges) != 0 {
+		t.Fatalf("stale due merged canceled PR: merges=%d", len(g.merges))
+	}
+	rec, _, _ = store.Resource("gitea/demo/pr/36")
+	if rec.MergePending != nil {
+		t.Fatalf("stale due rearmed pending: %+v", rec.MergePending)
+	}
+}
+
+func TestWorkflowAutoMergeDelayCancelsOnChecksFailure(t *testing.T) {
+	g, _, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	sup.projects["demo"].Workflow.PR.AutoMergeDelay = "5m"
+	now := time.Date(2026, 12, 31, 2, 0, 0, 0, time.UTC)
+	sup.now = func() time.Time { return now }
+	sup.mergeScheduleHook = func(_ context.Context, _ eventstream.MergeDue, _ time.Time) (eventstream.ScheduleRef, error) {
+		return testMergeScheduleRef(sup, 1), nil
+	}
+	pr := gitea.PullRequest{Title: "CI cancel delayed merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/ci-cancel"
+	pr.Head.SHA = "ci-cancel-head"
+	pr.Base.Ref = "main"
+	g.seedPR(37, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}})
+	g.status["ci-cancel-head"] = "success"
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "delay-arm-ci", 37, "gitea-actions")); err != nil {
+		t.Fatalf("arm: %v", err)
+	}
+	g.status["ci-cancel-head"] = "failure"
+	now = now.Add(time.Minute)
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "failure", "delay-ci-failure", 37, "gitea-actions")); err != nil {
+		t.Fatalf("status failure: %v", err)
+	}
+	rec, _, _ := store.Resource("gitea/demo/pr/37")
+	if rec.MergePending != nil || len(g.merges) != 0 {
+		t.Fatalf("checks failure must cancel pending: pending=%+v merges=%d", rec.MergePending, len(g.merges))
+	}
+	comments := g.commentsFor(37)
+	last := comments[len(comments)-1]
+	if !strings.Contains(last.Body, "已取消自动合并") || !strings.Contains(last.Body, "CI 检查未通过") {
+		t.Fatalf("canceled notice after checks failure = %+v", last)
+	}
+}
+
+func TestWorkflowAutoMergeDelayRearmsInPlaceAndHeadChangeCancels(t *testing.T) {
+	g, _, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	sup.projects["demo"].Workflow.PR.AutoMergeDelay = "5m"
+	now := time.Date(2026, 12, 31, 3, 0, 0, 0, time.UTC)
+	sup.now = func() time.Time { return now }
+	var dueCalls []eventstream.MergeDue
+	var deletedRefs []eventstream.ScheduleRef
+	sup.mergeScheduleHook = func(_ context.Context, due eventstream.MergeDue, _ time.Time) (eventstream.ScheduleRef, error) {
+		dueCalls = append(dueCalls, due)
+		return testMergeScheduleRef(sup, uint64(len(dueCalls))), nil
+	}
+	sup.mergeDeleteScheduleHook = func(_ context.Context, ref eventstream.ScheduleRef) error {
+		deletedRefs = append(deletedRefs, ref)
+		return nil
+	}
+	pr := gitea.PullRequest{Title: "Rearm delayed merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/rearm-delay"
+	pr.Head.SHA = "rearm-head"
+	pr.Base.Ref = "main"
+	g.seedPR(38, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}})
+	g.status["rearm-head"] = "success"
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "delay-rearm-arm", 38, "gitea-actions")); err != nil {
+		t.Fatalf("arm: %v", err)
+	}
+	if len(dueCalls) != 1 || len(g.commentsFor(38)) != 1 {
+		t.Fatalf("arm due=%d comments=%d", len(dueCalls), len(g.commentsFor(38)))
+	}
+	noticeID := g.commentsFor(38)[0].ID
+
+	// New review feedback cancels the countdown and updates the single notice.
+	g.addReview(38, gitea.Review{State: "COMMENTED", Body: "please check edge case", User: gitea.User{Login: "alice"}, CommitID: "rearm-head"})
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review", "submitted", "delay-rearm-review", 38, "alice")); err != nil {
+		t.Fatalf("review cancel: %v", err)
+	}
+	rec, _, _ := store.Resource("gitea/demo/pr/38")
+	if rec.MergePending != nil || len(g.merges) != 0 {
+		t.Fatalf("review must cancel pending: pending=%+v merges=%d", rec.MergePending, len(g.merges))
+	}
+	comments := g.commentsFor(38)
+	if len(comments) != 1 || comments[0].ID != noticeID || !strings.Contains(comments[0].Body, "已取消自动合并") ||
+		!strings.Contains(comments[0].Body, "新的评审反馈") {
+		t.Fatalf("review canceled notice = %+v", comments)
+	}
+	if len(deletedRefs) != 1 || deletedRefs[0] != testMergeScheduleRef(sup, 1) {
+		t.Fatalf("deleted refs after review cancel = %+v", deletedRefs)
+	}
+
+	// A new eligible event re-arms in place using the same notice comment.
+	now = now.Add(time.Minute)
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "delay-rearm-again", 38, "gitea-actions")); err != nil {
+		t.Fatalf("rearm: %v", err)
+	}
+	rec, _, _ = store.Resource("gitea/demo/pr/38")
+	if rec.MergePending == nil || rec.MergePending.PendingID != dueCalls[1].PendingID ||
+		rec.MergePending.DeadlineAt != now.Add(5*time.Minute).Format(time.RFC3339) ||
+		rec.MergePending.ScheduleStream != eventstream.ScheduleStreamName(sup.cfg.KVPrefix) ||
+		rec.MergePending.ScheduleSeq != 2 {
+		t.Fatalf("rearmed pending = %+v due=%+v", rec.MergePending, dueCalls)
+	}
+	comments = g.commentsFor(38)
+	if len(comments) != 1 || comments[0].ID != noticeID ||
+		!strings.Contains(comments[0].Body, "自动合并已排期") || !strings.Contains(comments[0].Body, "forgeagent:merge-pending pr=38") {
+		t.Fatalf("comments after rearm = %+v", comments)
+	}
+
+	// Head change cancels the countdown for the old head.
+	oldPendingID := dueCalls[1].PendingID
+	g.mu.Lock()
+	g.prs[38].Head.SHA = "rearm-head-2"
+	g.mu.Unlock()
+	g.status["rearm-head-2"] = "pending"
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "state", "synchronize", "delay-rearm-head-change", 38, "alice")); err != nil {
+		t.Fatalf("head change: %v", err)
+	}
+	rec, _, _ = store.Resource("gitea/demo/pr/38")
+	if rec.MergePending != nil || len(g.merges) != 0 {
+		t.Fatalf("head change must cancel pending: pending=%+v merges=%d", rec.MergePending, len(g.merges))
+	}
+	if len(deletedRefs) != 2 || deletedRefs[1] != testMergeScheduleRef(sup, 2) {
+		t.Fatalf("deleted refs after head change = %+v", deletedRefs)
+	}
+	foundHeadCancel := false
+	for _, c := range g.commentsFor(38) {
+		if c.ID == noticeID && strings.Contains(c.Body, "已取消自动合并") && strings.Contains(c.Body, "head 已变更") {
+			foundHeadCancel = true
+		}
+	}
+	if !foundHeadCancel {
+		t.Fatalf("missing head-change canceled notice: %+v", g.commentsFor(38))
+	}
+
+	// Old scheduled wake-up is stale and must not merge or re-arm.
+	now = now.Add(6 * time.Minute)
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "merge", "due", mergeDueDelivery(oldPendingID), 38, "forgeagent-scheduler")); err != nil {
+		t.Fatalf("stale due: %v", err)
+	}
+	if len(g.merges) != 0 {
+		t.Fatalf("stale due merged after head change: %d", len(g.merges))
+	}
+	if len(deletedRefs) != 2 {
+		t.Fatalf("stale due must not trigger another delete: %+v", deletedRefs)
+	}
+
+	// Once CI passes on the new head, a fresh schedule is armed in place.
+	g.status["rearm-head-2"] = "success"
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "delay-rearm-new-head", 38, "gitea-actions")); err != nil {
+		t.Fatalf("arm new head: %v", err)
+	}
+	rec, _, _ = store.Resource("gitea/demo/pr/38")
+	if rec.MergePending == nil || !strings.EqualFold(rec.MergePending.HeadSHA, "rearm-head-2") ||
+		rec.MergePending.PendingID == oldPendingID || rec.MergePending.NoticeCommentID != noticeID ||
+		rec.MergePending.ScheduleSeq != 3 {
+		t.Fatalf("new head pending = %+v", rec.MergePending)
+	}
+}
+
+func TestWorkflowAutoMergeDelayDueRechecksGuards(t *testing.T) {
+	tests := []struct {
+		name       string
+		mutate     func(*workflowFakeGitea, *Supervisor)
+		wantReason string
+		wantLabel  bool
+	}{
+		{
+			name: "checks failure",
+			mutate: func(g *workflowFakeGitea, _ *Supervisor) {
+				g.status["guard-head"] = "failure"
+			},
+			wantReason: "CI 检查未通过",
+		},
+		{
+			name: "high risk escalation",
+			mutate: func(g *workflowFakeGitea, _ *Supervisor) {
+				g.diffs[42] = "--- a/internal/auth/session.go\n+++ b/internal/auth/session.go\n@@ -1 +1 @@\n-a\n+b\n"
+			},
+			wantReason: "高风险",
+			wantLabel:  true,
+		},
+		{
+			name: "auto merge disabled",
+			mutate: func(_ *workflowFakeGitea, sup *Supervisor) {
+				sup.projects["demo"].Workflow.PR.AutoMerge = false
+			},
+			wantReason: "未开启自动合并",
+		},
+		{
+			name: "pr not mergeable",
+			mutate: func(g *workflowFakeGitea, _ *Supervisor) {
+				g.mu.Lock()
+				g.prs[42].Mergeable = false
+				g.mu.Unlock()
+			},
+			wantReason: "不可合并",
+		},
+		{
+			name: "human review label",
+			mutate: func(g *workflowFakeGitea, _ *Supervisor) {
+				g.setIssueLabels(42, "status/needs-human-review")
+			},
+			wantReason: "人工评审",
+			wantLabel:  true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			g, _, sup, store := newWorkflowFixture(t)
+			ctx := context.Background()
+			sup.projects["demo"].Workflow.PR.AutoMergeDelay = "5m"
+			now := time.Date(2026, 12, 31, 4, 0, 0, 0, time.UTC)
+			sup.now = func() time.Time { return now }
+			var due eventstream.MergeDue
+			sup.mergeScheduleHook = func(_ context.Context, d eventstream.MergeDue, _ time.Time) (eventstream.ScheduleRef, error) {
+				due = d
+				return testMergeScheduleRef(sup, 1), nil
+			}
+			pr := gitea.PullRequest{Title: "Guard due", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+			pr.Head.Ref = "feat/guard-due"
+			pr.Head.SHA = "guard-head"
+			pr.Base.Ref = "main"
+			g.seedPR(42, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}})
+			g.status["guard-head"] = "success"
+			if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "guard-arm", 42, "gitea-actions")); err != nil {
+				t.Fatalf("arm: %v", err)
+			}
+			if due.PendingID == "" {
+				t.Fatal("pending was not armed")
+			}
+			tc.mutate(g, sup)
+			now = now.Add(5*time.Minute + time.Second)
+			if err := sup.handle(ctx, workflowEvent(event.DomainPR, "merge", "due", mergeDueDelivery(due.PendingID), 42, "forgeagent-scheduler")); err != nil {
+				t.Fatalf("due: %v", err)
+			}
+			if len(g.merges) != 0 {
+				t.Fatalf("guard violation merged: %d", len(g.merges))
+			}
+			rec, _, _ := store.Resource("gitea/demo/pr/42")
+			if rec.MergePending != nil {
+				t.Fatalf("pending not cleared after cancel: %+v", rec.MergePending)
+			}
+			found := false
+			for _, c := range g.commentsFor(42) {
+				if strings.Contains(c.Body, "forgeagent:merge-pending pr=42") &&
+					strings.Contains(c.Body, "已取消自动合并") && strings.Contains(c.Body, tc.wantReason) {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("missing canceled notice containing %q: %+v", tc.wantReason, g.commentsFor(42))
+			}
+			if tc.wantLabel && !hasLabel(g.issue(42).Labels, "status/needs-human-review") {
+				t.Fatalf("expected human review label, labels=%v", g.issue(42).Labels)
+			}
+		})
+	}
+}
+
+func TestWorkflowAutoMergeDelaySurvivesWorkerRestart(t *testing.T) {
+	g, _, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	sup.projects["demo"].Workflow.PR.AutoMergeDelay = "5m"
+	now := time.Date(2026, 12, 31, 5, 0, 0, 0, time.UTC)
+	sup.now = func() time.Time { return now }
+	var due eventstream.MergeDue
+	sup.mergeScheduleHook = func(_ context.Context, d eventstream.MergeDue, _ time.Time) (eventstream.ScheduleRef, error) {
+		due = d
+		return testMergeScheduleRef(sup, 1), nil
+	}
+	pr := gitea.PullRequest{Title: "Restart delayed merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/restart-delay"
+	pr.Head.SHA = "restart-head"
+	pr.Base.Ref = "main"
+	g.seedPR(43, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}})
+	g.status["restart-head"] = "success"
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "restart-arm", 43, "gitea-actions")); err != nil {
+		t.Fatalf("arm: %v", err)
+	}
+	if due.PendingID == "" {
+		t.Fatal("pending was not armed")
+	}
+
+	// Simulate a worker restart: a new supervisor loads the same durable KV
+	// state and handles the scheduled wake-up.
+	restarted, err := NewSupervisor(sup.cfg, store, sup.oc, t.Logf)
+	if err != nil {
+		t.Fatalf("restart supervisor: %v", err)
+	}
+	now = now.Add(5*time.Minute + time.Second)
+	restarted.now = func() time.Time { return now }
+	if err := restarted.handle(ctx, workflowEvent(event.DomainPR, "merge", "due", mergeDueDelivery(due.PendingID), 43, "forgeagent-scheduler")); err != nil {
+		t.Fatalf("due after restart: %v", err)
+	}
+	if len(g.merges) != 1 {
+		t.Fatalf("restart due merge count = %d, want 1", len(g.merges))
+	}
+	rec, _, _ := store.Resource("gitea/demo/pr/43")
+	if rec.MergePending != nil {
+		t.Fatalf("pending not cleared after restart merge: %+v", rec.MergePending)
+	}
+	comments := g.commentsFor(43)
+	if len(comments) != 1 || !strings.Contains(comments[0].Body, "已自动合并") {
+		t.Fatalf("restart merged notice = %+v", comments)
+	}
+}
+
+func TestWorkflowAutoMergeDelayReconcileFallbackMergesExpiredPending(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	sup.projects["demo"].Workflow.PR.AutoMergeDelay = "5m"
+	now := time.Date(2026, 12, 31, 5, 30, 0, 0, time.UTC)
+	sup.now = func() time.Time { return now }
+	sup.mergeScheduleHook = func(_ context.Context, _ eventstream.MergeDue, _ time.Time) (eventstream.ScheduleRef, error) {
+		return testMergeScheduleRef(sup, 1), nil
+	}
+	pr := gitea.PullRequest{Title: "Reconcile delayed merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/reconcile-delay"
+	pr.Head.SHA = "reconcile-head"
+	pr.Base.Ref = "main"
+	g.seedPR(45, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}})
+	g.status["reconcile-head"] = "success"
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "reconcile-arm", 45, "gitea-actions")); err != nil {
+		t.Fatalf("arm: %v", err)
+	}
+	// The NATS due wake-up is lost; reconcile still scans expired pending state.
+	now = now.Add(6 * time.Minute)
+	runCtx, cancel := context.WithCancel(ctx)
+	events := make(chan event.Event, 2)
+	sup.sched = scheduler.NewScheduler(runCtx, func(_ context.Context, b event.Event) error {
+		events <- b
+		return nil
+	}, t.Logf, 1, 0)
+	sup.reconcileOnce(ctx)
+	var swept event.Event
+	select {
+	case swept = <-events:
+	case <-time.After(2 * time.Second):
+		cancel()
+		sup.sched.Wait()
+		t.Fatal("reconcile did not submit expired pending PR")
+	}
+	cancel()
+	sup.sched.Wait()
+	if swept.Kind != "reconcile" || swept.Domain != event.DomainPR || swept.Number != 45 {
+		t.Fatalf("reconcile event = %+v", swept)
+	}
+	if err := sup.handle(ctx, swept); err != nil {
+		t.Fatalf("handle reconcile fallback: %v", err)
+	}
+	if len(g.merges) != 1 {
+		t.Fatalf("reconcile fallback merge count = %d, want 1", len(g.merges))
+	}
+	rec, _, _ := store.Resource("gitea/demo/pr/45")
+	if rec.MergePending != nil {
+		t.Fatalf("pending not cleared after reconcile merge: %+v", rec.MergePending)
+	}
+	comments := g.commentsFor(45)
+	if len(comments) != 1 || !strings.Contains(comments[0].Body, "已自动合并") {
+		t.Fatalf("reconcile merged notice = %+v", comments)
+	}
+	if len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("reconcile fallback must not call model: %v", o.prompts("ses_1"))
+	}
+}
+
+func TestWorkflowHumanReviewMergeIgnoresAutoMergeDelay(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	sup.projects["demo"].Workflow.PR.AutoMergeDelay = "5m"
+	ctx := context.Background()
+	pr := gitea.PullRequest{Title: "Human merge unchanged", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/human-delay"
+	pr.Head.SHA = "human-head"
+	pr.Base.Ref = "main"
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(44, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.status["human-head"] = "success"
+	g.addReview(44, gitea.Review{State: "APPROVED", User: gitea.User{Login: "alice"}, CommitID: "human-head"})
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review", "submitted", "human-delay-merge", 44, "alice")); err != nil {
+		t.Fatalf("human review merge: %v", err)
+	}
+	if len(g.merges) != 1 || len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("human review path must still merge immediately: merges=%d prompts=%d",
+			len(g.merges), len(o.prompts("ses_1")))
+	}
+	rec, _, _ := store.Resource("gitea/demo/pr/44")
+	if rec.MergePending != nil {
+		t.Fatalf("human review merge must not arm pending: %+v", rec.MergePending)
+	}
+	for _, c := range g.commentsFor(44) {
+		if strings.Contains(c.Body, "forgeagent:merge-pending") {
+			t.Fatalf("human review merge must not post pending notice: %+v", c)
+		}
+	}
+}
+
+func TestWorkflowPRBareFeedbackDeferredUntilExplicitMention(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	pr := gitea.PullRequest{Title: "Deferred feedback", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/deferred"
+	pr.Head.SHA = "deferred-head"
+	pr.Base.Ref = "main"
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(62, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.status["deferred-head"] = "success"
+
+	// Bare comments, COMMENTED reviews and inline comments do not start a model
+	// turn; they are recorded as deferred context and consumed by the cursor.
+	c1 := g.addComment(62, "alice", "这个边界需要调整一下")
+	ev := workflowEvent(event.DomainPR, "comment", "created", "deferred-comment", 62, "alice")
+	ev.TriggerCommentID = c1.ID
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("handle bare comment: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 0 || len(g.commentsFor(62)) != 1 {
+		t.Fatalf("bare comment must not trigger model or reply: prompts=%d comments=%d", len(o.prompts("ses_1")), len(g.commentsFor(62)))
+	}
+	rec, _, _ := store.Resource("gitea/demo/pr/62")
+	if rec.LastCommentID != c1.ID || len(rec.DeferredFeedback) != 1 || !strings.Contains(rec.DeferredFeedback[0].Body, "这个边界需要调整一下") {
+		t.Fatalf("state after bare comment = %+v", rec)
+	}
+
+	g.addReview(62, gitea.Review{ID: 1, State: "COMMENTED", Body: "评审讨论：注意回滚", User: gitea.User{Login: "alice"}, CommitID: "deferred-head"})
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review", "submitted", "deferred-review", 62, "alice")); err != nil {
+		t.Fatalf("handle bare review: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("bare COMMENTED review must not trigger model: %d", len(o.prompts("ses_1")))
+	}
+	g.addReviewComment(1, gitea.ReviewComment{ID: 1, Body: "这里最好加测试", User: gitea.User{Login: "alice"}, CommitID: "deferred-head", Path: "internal/x.go"})
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review_comment", "created", "deferred-inline", 62, "alice")); err != nil {
+		t.Fatalf("handle bare inline: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("bare inline comment must not trigger model: %d", len(o.prompts("ses_1")))
+	}
+	rec, _, _ = store.Resource("gitea/demo/pr/62")
+	if len(rec.DeferredFeedback) != 3 {
+		t.Fatalf("deferred feedback = %+v", rec.DeferredFeedback)
+	}
+
+	// Explicit @bot mention triggers one turn carrying all deferred context.
+	c2 := g.addComment(62, "alice", "@agent 请按上面的评审意见修改")
+	ev = workflowEvent(event.DomainPR, "comment", "created", "deferred-addressed", 62, "alice")
+	ev.TriggerCommentID = c2.ID
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("handle addressed comment: %v", err)
+	}
+	prompts := o.prompts("ses_1")
+	if len(prompts) != 1 {
+		t.Fatalf("addressed feedback prompts = %d, want 1", len(prompts))
+	}
+	for _, want := range []string{"@agent 请按上面的评审意见修改", "这个边界需要调整一下", "评审讨论：注意回滚", "这里最好加测试"} {
+		if !strings.Contains(prompts[0], want) {
+			t.Errorf("repair prompt missing %q:\n%s", want, prompts[0])
+		}
+	}
+	rec, _, _ = store.Resource("gitea/demo/pr/62")
+	if len(rec.DeferredFeedback) != 0 || rec.LastCommentID != c2.ID || rec.LastReviewID != 1 || rec.LastReviewCommentID != 1 {
+		t.Fatalf("state after addressed turn = %+v", rec)
+	}
+}
+
+func TestWorkflowHumanReviewBareCommentDoesNotAutoMerge(t *testing.T) {
+	g, o, sup, _ := newWorkflowFixture(t)
+	ctx := context.Background()
+	pr := gitea.PullRequest{Title: "Bare comment no merge", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/bare-no-merge"
+	pr.Head.SHA = "bare-merge-head"
+	pr.Base.Ref = "main"
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(63, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.status["bare-merge-head"] = "success"
+	g.addReview(63, gitea.Review{ID: 1, State: "APPROVED", User: gitea.User{Login: "alice"}, CommitID: "bare-merge-head"})
+	c := g.addComment(63, "alice", "讨论一下，先不要合并")
+	ev := workflowEvent(event.DomainPR, "comment", "created", "bare-no-merge-comment", 63, "alice")
+	ev.TriggerCommentID = c.ID
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("handle bare comment: %v", err)
+	}
+	if len(g.merges) != 0 || len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("bare comment event must neither merge nor call model: merges=%d prompts=%d", len(g.merges), len(o.prompts("ses_1")))
+	}
+	// A later system status event can still perform the guarded merge.
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "bare-no-merge-status", 63, "gitea-actions")); err != nil {
+		t.Fatalf("handle status: %v", err)
+	}
+	if len(g.merges) != 1 {
+		t.Fatalf("status event merge count = %d, want 1", len(g.merges))
+	}
+}
+
+func TestWorkflowPRRequestChangesAutoTriggersOnlyDesignatedReviewer(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	g.permissions["bob"] = "write"
+	pr := gitea.PullRequest{Title: "Request changes reviewer", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/request-changes"
+	pr.Head.SHA = "rc-head"
+	pr.Base.Ref = "main"
+	pr.RequestedReviewers = []gitea.User{{Login: "alice"}}
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(64, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.status["rc-head"] = "success"
+
+	// Non-designated reviewer request changes are deferred, not auto-triggered.
+	g.addReview(64, gitea.Review{ID: 1, State: "REQUEST_CHANGES", Body: "非指定评审人建议", User: gitea.User{Login: "bob"}, CommitID: "rc-head"})
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review", "submitted", "rc-non-designated", 64, "bob")); err != nil {
+		t.Fatalf("handle non-designated review: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("non-designated request changes must not auto-trigger: %d", len(o.prompts("ses_1")))
+	}
+
+	// Designated reviewer REQUEST_CHANGES triggers without an @mention and
+	// includes its inline comments plus deferred previous context.
+	g.addReview(64, gitea.Review{ID: 2, State: "REQUEST_CHANGES", Body: "指定评审人要求修改", User: gitea.User{Login: "alice"}, CommitID: "rc-head"})
+	g.addReviewComment(2, gitea.ReviewComment{ID: 1, Body: "请补一个测试", User: gitea.User{Login: "alice"}, CommitID: "rc-head", Path: "internal/y.go"})
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "review", "submitted", "rc-designated", 64, "alice")); err != nil {
+		t.Fatalf("handle designated review: %v", err)
+	}
+	prompts := o.prompts("ses_1")
+	if len(prompts) != 1 {
+		t.Fatalf("designated request changes prompts = %d, want 1", len(prompts))
+	}
+	for _, want := range []string{"指定评审人要求修改", "请补一个测试", "非指定评审人建议"} {
+		if !strings.Contains(prompts[0], want) {
+			t.Errorf("request changes prompt missing %q:\n%s", want, prompts[0])
+		}
+	}
+	rec, _, _ := store.Resource("gitea/demo/pr/64")
+	if len(rec.DeferredFeedback) != 0 {
+		t.Fatalf("deferred feedback not cleared after successful turn: %+v", rec.DeferredFeedback)
+	}
+}
+
+func TestWorkflowAutoMergeHumanCommentDoesNotArmSchedule(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	sup.projects["demo"].Workflow.PR.AutoMergeDelay = "5m"
+	now := time.Date(2026, 12, 31, 6, 0, 0, 0, time.UTC)
+	sup.now = func() time.Time { return now }
+	var dueCalls []eventstream.MergeDue
+	sup.mergeScheduleHook = func(_ context.Context, due eventstream.MergeDue, _ time.Time) (eventstream.ScheduleRef, error) {
+		dueCalls = append(dueCalls, due)
+		return testMergeScheduleRef(sup, uint64(len(dueCalls))), nil
+	}
+	pr := gitea.PullRequest{Title: "Human comment no arm", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}}
+	pr.Head.Ref = "feat/human-no-arm"
+	pr.Head.SHA = "human-arm-head"
+	pr.Base.Ref = "main"
+	g.seedPR(65, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}})
+	g.status["human-arm-head"] = "success"
+
+	c := g.addComment(65, "alice", "先别合并，我再看一下")
+	ev := workflowEvent(event.DomainPR, "comment", "created", "human-arm-comment", 65, "alice")
+	ev.TriggerCommentID = c.ID
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("handle bare comment: %v", err)
+	}
+	rec, _, _ := store.Resource("gitea/demo/pr/65")
+	if len(dueCalls) != 0 || rec.MergePending != nil || len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("human comment must not arm auto-merge: due=%d pending=%+v prompts=%d",
+			len(dueCalls), rec.MergePending, len(o.prompts("ses_1")))
+	}
+	if rec.LastCommentID != c.ID {
+		t.Fatalf("comment cursor after ignored comment = %d, want %d", rec.LastCommentID, c.ID)
+	}
+
+	// System status event still arms normally.
+	if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "human-arm-status", 65, "gitea-actions")); err != nil {
+		t.Fatalf("handle status: %v", err)
+	}
+	rec, _, _ = store.Resource("gitea/demo/pr/65")
+	if len(dueCalls) != 1 || rec.MergePending == nil {
+		t.Fatalf("status event must arm auto-merge: due=%d pending=%+v", len(dueCalls), rec.MergePending)
+	}
+}
+
+func TestWorkflowIssueBareDesignCommentsDeferredForAddressedTurn(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	g.seedIssue(66, gitea.Issue{Title: "Deferred design", Body: "Need design", State: "open", User: gitea.User{Login: "alice"}})
+	g.addComment(66, "alice", "@agent 进入设计")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "design-deferred-start", 66, "alice")); err != nil {
+		t.Fatalf("start design: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 1 {
+		t.Fatalf("design start prompts = %d, want 1", len(o.prompts("ses_1")))
+	}
+	g.addComment(66, "alice", "请补充回滚方案")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "design-deferred-bare", 66, "alice")); err != nil {
+		t.Fatalf("bare review comment: %v", err)
+	}
+	if len(o.prompts("ses_1")) != 1 {
+		t.Fatalf("bare issue comment must not trigger model: %d", len(o.prompts("ses_1")))
+	}
+	rec, _, _ := store.Resource("gitea/demo/issue/66")
+	if len(rec.DeferredFeedback) != 1 || !strings.Contains(rec.DeferredFeedback[0].Body, "请补充回滚方案") {
+		t.Fatalf("deferred issue feedback = %+v", rec.DeferredFeedback)
+	}
+	g.addComment(66, "alice", "@agent 请按上面的意见补充")
+	if err := sup.handle(ctx, workflowEvent(event.DomainIssue, "comment", "created", "design-deferred-addressed", 66, "alice")); err != nil {
+		t.Fatalf("addressed review comment: %v", err)
+	}
+	prompts := o.prompts("ses_1")
+	if len(prompts) != 2 || !strings.Contains(prompts[1], "请补充回滚方案") {
+		t.Fatalf("addressed design prompt missing deferred context: prompts=%d\n%v", len(prompts), prompts)
+	}
+	rec, _, _ = store.Resource("gitea/demo/issue/66")
+	if len(rec.DeferredFeedback) != 0 {
+		t.Fatalf("deferred issue feedback not cleared: %+v", rec.DeferredFeedback)
 	}
 }
 
@@ -1674,7 +2451,7 @@ func TestWorkflowImplementationAutoClaimAndPublish(t *testing.T) {
 		"enabled": true, "participants_only": true,
 		"design": {"prompt": "Follow workflow"},
 		"implementation": {"enabled": true, "claim_label": "status/in-progress", "prompt": "Implement the approved design."},
-		"pr": {"review_label": "status/needs-human-review", "auto_merge": true, "merge_method": "squash", "cleanup": true}
+		"pr": {"review_label": "status/needs-human-review", "auto_merge": true, "auto_merge_delay": "0s", "merge_method": "squash", "cleanup": true}
 	}`
 	f, _, bare := newPublishFixture(t, true, workflowJSON)
 	ctx := context.Background()
@@ -1780,7 +2557,7 @@ func TestWorkflowPreassignedDesignApprovalAutoClaimsAndImplements(t *testing.T) 
 		"enabled": true, "participants_only": true,
 		"design": {"prompt": "Follow workflow"},
 		"implementation": {"enabled": true, "claim_label": "status/in-progress"},
-		"pr": {"review_label": "status/needs-human-review", "auto_merge": true, "merge_method": "squash", "cleanup": true}
+		"pr": {"review_label": "status/needs-human-review", "auto_merge": true, "auto_merge_delay": "0s", "merge_method": "squash", "cleanup": true}
 	}`
 	f, _, bare := newPublishFixture(t, true, workflowJSON)
 	ctx := context.Background()
@@ -1844,7 +2621,7 @@ func TestWorkflowImplementationResumesInterruptedClaim(t *testing.T) {
 		"enabled": true, "participants_only": true,
 		"design": {"prompt": "Follow workflow"},
 		"implementation": {"enabled": true, "claim_label": "status/in-progress"},
-		"pr": {"review_label": "status/needs-human-review", "auto_merge": true, "merge_method": "squash", "cleanup": true}
+		"pr": {"review_label": "status/needs-human-review", "auto_merge": true, "auto_merge_delay": "0s", "merge_method": "squash", "cleanup": true}
 	}`
 	f, _, _ := newPublishFixture(t, true, workflowJSON)
 	ctx := context.Background()

@@ -205,8 +205,12 @@ type DesignWorkflowConfig struct {
 // without ReviewLabel is eligible for auto-merge when AutoMerge is enabled and
 // it does not touch high-risk paths.
 type PRWorkflowConfig struct {
-	ReviewLabel      string   `json:"review_label,omitempty"`
-	AutoMerge        bool     `json:"auto_merge,omitempty"`
+	ReviewLabel string `json:"review_label,omitempty"`
+	AutoMerge   bool   `json:"auto_merge,omitempty"`
+	// AutoMergeDelay is a Go duration string controlling the pre-merge countdown
+	// for the no-review-label auto-merge path. Empty defaults to 5m; "0s"
+	// preserves immediate merging.
+	AutoMergeDelay   string   `json:"auto_merge_delay,omitempty"`
 	MergeMethod      string   `json:"merge_method,omitempty"`
 	SkipChecks       bool     `json:"skip_checks,omitempty"`
 	Cleanup          bool     `json:"cleanup,omitempty"`
@@ -228,6 +232,8 @@ const (
 	DefaultImplementationClaimLabel = "status/in-progress"
 	DefaultPRReviewLabel            = "status/needs-human-review"
 	DefaultPRMergeMethod            = "squash"
+	DefaultPRAutoMergeDelay         = "5m"
+	maxPRAutoMergeDelay             = 24 * time.Hour
 )
 
 var defaultHighRiskPRPaths = []string{
@@ -314,6 +320,13 @@ func NormalizeWorkflowConfig(c *WorkflowConfig) (*WorkflowConfig, error) {
 		}
 		p.Prompt = strings.TrimSpace(p.Prompt)
 		p.PostMergePrompt = strings.TrimSpace(p.PostMergePrompt)
+		p.AutoMergeDelay = strings.TrimSpace(p.AutoMergeDelay)
+		if p.AutoMergeDelay == "" {
+			p.AutoMergeDelay = DefaultPRAutoMergeDelay
+		}
+		if d, err := time.ParseDuration(p.AutoMergeDelay); err != nil || d < 0 || d > maxPRAutoMergeDelay {
+			return nil, fmt.Errorf("workflow.pr.auto_merge_delay %q is invalid (want duration between 0s and 24h)", p.AutoMergeDelay)
+		}
 		out.PR = &p
 	}
 	return &out, nil

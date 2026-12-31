@@ -106,3 +106,5 @@ tests: [path/to/test]
 | [59](059-pr-review-semantic-agent.md) | PR 场景：精确合并命令优先，其他 @机器人 指令统一交给 Agent 自主处理 | active | architecture |
 | [60](060-explicit-design-start-commands.md) | Issue 需求设计显式启动命令：普通 @机器人 不再自动进入设计 | active | architecture |
 | [61](061-mcp-direct-tools-codemode-off.md) | OpenCode MCP 直接工具模式：关闭 codemode 并按 <server>_<tool> 授权 | active | architecture |
+| [62](062-pr-auto-merge-delay-nats-schedule.md) | PR 自动合并冷静期：排期评论提示与 NATS 定时唤醒 | active | architecture |
+| [63](063-explicit-workflow-triggers-and-deferred-feedback.md) | 工作流显式触发收敛与未寻址反馈延迟上下文 | active | architecture |

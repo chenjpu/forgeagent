@@ -88,6 +88,10 @@ message PRWorkflowConfig {
   string prompt = 10;
   repeated string default_assignees = 11;
   string post_merge_prompt = 12;
+  // AutoMergeDelay is a Go duration string (for example "5m"); empty defaults
+  // to 5m, "0s" merges immediately. Applies to the no-review-label auto-merge
+  // path only.
+  string auto_merge_delay = 13;
 }
 
 message ImplementationWorkflowConfig {

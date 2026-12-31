@@ -387,6 +387,8 @@ const resources = {
         workflowPRAutoMerge: "无评审标签的 M/S PR 自动合并（高风险路径会升级为人工评审）",
         workflowPRAutoMergeOnHint: "已开启自动合并：无人工评审标签且未命中高风险路径的 PR，在检查通过且可合并时自动合并；带标签的 PR 由指定评审人确认当前 head 后合并。",
         workflowPRAutoMergeOffHint: "未开启自动合并：带人工评审标签的 PR 需指定评审人确认当前 head；无标签 PR 不会自动合并。",
+        workflowPRAutoMergeDelay: "自动合并等待时间",
+        workflowPRAutoMergeDelayHint: "无评审标签 PR 满足自动合并条件后，先生成 PR 评论提示并等待该时长，到期二次校验通过后再合并；留空默认 5m，0s 表示立即合并。支持 30s、5m、1h 等 Go duration。",
         workflowPRSkipChecks: "跳过 CI/combined status 检查（不推荐）",
         workflowPRSkipChecksHint: "已开启“跳过 CI 检查”：合并前不再校验 combined status，请确认已了解风险。",
         workflowPRCleanup: "合并后清理分支、关联 Issue 与锁标签",

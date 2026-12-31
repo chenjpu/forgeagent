@@ -294,8 +294,17 @@ func TestNormalizeWorkflowConfigDefaultsAndValidation(t *testing.T) {
 	if out.Design.InProgressLabel != DefaultDesignInProgressLabel || out.Design.ReviewLabel != DefaultDesignReviewLabel || out.Design.ApprovedLabel != DefaultDesignApprovedLabel {
 		t.Fatalf("design defaults = %+v", out.Design)
 	}
-	if out.PR.ReviewLabel != DefaultPRReviewLabel || out.PR.MergeMethod != "squash" {
+	if out.PR.ReviewLabel != DefaultPRReviewLabel || out.PR.MergeMethod != "squash" || out.PR.AutoMergeDelay != DefaultPRAutoMergeDelay {
 		t.Fatalf("pr defaults = %+v", out.PR)
+	}
+	if _, err := NormalizeWorkflowConfig(&WorkflowConfig{PR: &PRWorkflowConfig{AutoMergeDelay: "-1s"}}); err == nil {
+		t.Fatal("expected negative auto_merge_delay rejection")
+	}
+	if _, err := NormalizeWorkflowConfig(&WorkflowConfig{PR: &PRWorkflowConfig{AutoMergeDelay: "25h"}}); err == nil {
+		t.Fatal("expected >24h auto_merge_delay rejection")
+	}
+	if out, err := NormalizeWorkflowConfig(&WorkflowConfig{PR: &PRWorkflowConfig{AutoMergeDelay: "0s"}}); err != nil || out.PR.AutoMergeDelay != "0s" {
+		t.Fatalf("auto_merge_delay 0s = %+v err=%v", out, err)
 	}
 	if len(out.PR.HighRiskPaths) == 0 || len(out.PR.MergeCommands) == 0 {
 		t.Fatalf("pr defaults missing paths/commands: %+v", out.PR)
@@ -330,7 +339,6 @@ func TestNormalizeWorkflowConfigImplementation(t *testing.T) {
 		t.Fatal("implementation claim label must not collide with design labels")
 	}
 }
-
 
 func TestNormalizeMCPConfig(t *testing.T) {
 	cfg, err := NormalizeMCPConfig(&MCPConfig{Enabled: true, URL: " http://127.0.0.1:18080/mcp "})

@@ -79,6 +79,7 @@ interface ProjectFormValues {
   workflow_implementation_prompt?: string;
   workflow_pr_review_label?: string;
   workflow_pr_auto_merge?: boolean;
+  workflow_pr_auto_merge_delay?: string;
   workflow_pr_merge_method?: string;
   workflow_pr_skip_checks?: boolean;
   workflow_pr_cleanup?: boolean;
@@ -166,6 +167,7 @@ const defaultWorkflow = {
   ],
   implementationClaimLabel: "status/in-progress",
   prReviewLabel: "status/needs-human-review",
+  prAutoMergeDelay: "5m",
   prMergeMethod: "squash",
   prHighRiskPaths: ["internal/auth/", "internal/scope/", "migrations/", "internal/storage/", "internal/export/", "proto/"],
   prMergeCommands: ["lgtm", "可合并", "可以合并", "/merge", "approve"],
@@ -478,6 +480,7 @@ export function ProjectsPage() {
       workflow_implementation_prompt: p?.workflow?.implementation?.prompt ?? "",
       workflow_pr_review_label: p?.workflow?.pr?.reviewLabel || defaultWorkflow.prReviewLabel,
       workflow_pr_auto_merge: p?.workflow?.pr?.autoMerge ?? false,
+      workflow_pr_auto_merge_delay: p?.workflow?.pr?.autoMergeDelay || defaultWorkflow.prAutoMergeDelay,
       workflow_pr_merge_method: p?.workflow?.pr?.mergeMethod || defaultWorkflow.prMergeMethod,
       workflow_pr_skip_checks: p?.workflow?.pr?.skipChecks ?? false,
       workflow_pr_cleanup: p?.workflow?.pr?.cleanup ?? false,
@@ -611,6 +614,7 @@ export function ProjectsPage() {
             pr: create(PRWorkflowConfigSchema, {
               reviewLabel: (values.workflow_pr_review_label ?? "").trim(),
               autoMerge: Boolean(values.workflow_pr_auto_merge),
+              autoMergeDelay: (values.workflow_pr_auto_merge_delay ?? "").trim(),
               mergeMethod: (values.workflow_pr_merge_method ?? "squash").trim() || "squash",
               skipChecks: Boolean(values.workflow_pr_skip_checks),
               cleanup: Boolean(values.workflow_pr_cleanup),
@@ -1348,6 +1352,14 @@ export function ProjectsPage() {
                                     </Space>
                                     <Form.Item name="workflow_pr_skip_checks" valuePropName="checked" style={{ marginTop: 12, marginBottom: 0 }}>
                                       <Checkbox>{t("projects.workflowPRSkipChecks")}</Checkbox>
+                                    </Form.Item>
+                                    <Form.Item
+                                      label={t("projects.workflowPRAutoMergeDelay")}
+                                      name="workflow_pr_auto_merge_delay"
+                                      extra={t("projects.workflowPRAutoMergeDelayHint")}
+                                      style={{ marginTop: 12, marginBottom: 0 }}
+                                    >
+                                      <Input placeholder="5m" autoComplete="off" />
                                     </Form.Item>
                                   </Card>
                                   <Card size="small" title={t("projects.workflowPRReviewersTitle")} style={{ marginBottom: 16 }}>
