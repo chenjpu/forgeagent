@@ -1268,6 +1268,103 @@ func TestWorkflowIgnoredMentionRepliesWithReasonAndSuggestion(t *testing.T) {
 	})
 }
 
+func TestWorkflowSemanticPRAgentMergeHintAndExactCommand(t *testing.T) {
+	g, o, sup, _ := newWorkflowFixture(t)
+	sup.projects["demo"].Workflow.SemanticIntentEnabled = true
+	ctx := context.Background()
+	pr := gitea.PullRequest{
+		Title: "PR semantic", State: "open", Mergeable: true,
+		User: gitea.User{Login: "alice"}, CreatedAt: time.Now().UTC().Add(-time.Minute),
+	}
+	pr.Head.Ref = "feat/semantic-pr"
+	pr.Head.SHA = "sem-pr-head"
+	pr.Base.Ref = "main"
+	pr.RequestedReviewers = []gitea.User{{Login: "alice"}}
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(50, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.status["sem-pr-head"] = "success"
+
+	c := g.addComment(50, "alice", "@agent 可以合了")
+	ev := workflowEvent(event.DomainPR, "comment", "created", "pr-sem-hint", 50, "alice")
+	ev.TriggerCommentID = c.ID
+	o.queueReplies("这条评论没有匹配到精确的合并命令，因此未执行合并，也没有修改代码。请回复 @agent 可合并。")
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("semantic PR hint: %v", err)
+	}
+	if len(g.merges) != 0 {
+		t.Fatalf("semantic merge hint must not merge: %d", len(g.merges))
+	}
+	prompts := o.prompts("ses_1")
+	if len(prompts) != 1 {
+		t.Fatalf("semantic PR prompts = %d, want 1", len(prompts))
+	}
+	for _, want := range []string{"PR review intent handling (mandatory)", "可合并", "read-only Gitea MCP", "Do NOT modify any code"} {
+		if !strings.Contains(prompts[0], want) {
+			t.Fatalf("PR semantic prompt missing %q:\n%s", want, prompts[0])
+		}
+	}
+	comments := g.commentsFor(50)
+	if last := comments[len(comments)-1]; last.User.Login != "botuser" || !strings.Contains(last.Body, "没有匹配到精确的合并命令") {
+		t.Fatalf("semantic PR reply = %+v", last)
+	}
+
+	// Exact merge command still merges deterministically without a model call.
+	c = g.addComment(50, "alice", "@agent 可合并")
+	ev = workflowEvent(event.DomainPR, "comment", "created", "pr-exact-merge", 50, "alice")
+	ev.TriggerCommentID = c.ID
+	if err := sup.handle(ctx, ev); err != nil {
+		t.Fatalf("exact merge command: %v", err)
+	}
+	if len(g.merges) != 1 || g.mergedBody["head_commit_id"] != "sem-pr-head" {
+		t.Fatalf("exact merge failed: merges=%d body=%#v", len(g.merges), g.mergedBody)
+	}
+	if len(o.prompts("ses_1")) != 1 {
+		t.Fatalf("exact merge command must not invoke model: prompts=%d", len(o.prompts("ses_1")))
+	}
+}
+
+func TestWorkflowPRMergeCommandRequiresPureCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		comment string
+	}{
+		{"negative substring", "@agent 不可以合并"},
+		{"command with extra request", "@agent 可以合并，但先解决冲突"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, o, sup, _ := newWorkflowFixture(t)
+			sup.projects["demo"].Workflow.PR.MergeCommands = []string{"可合并", "可以合并"}
+			ctx := context.Background()
+			pr := gitea.PullRequest{
+				Title: "PR pure command", State: "open", Mergeable: true,
+				User: gitea.User{Login: "alice"}, CreatedAt: time.Now().UTC().Add(-time.Minute),
+			}
+			pr.Head.Ref = "feat/pure-command"
+			pr.Head.SHA = "pure-command-head"
+			pr.Base.Ref = "main"
+			pr.RequestedReviewers = []gitea.User{{Login: "alice"}}
+			pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+			g.seedPR(51, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+			g.status["pure-command-head"] = "success"
+			c := g.addComment(51, "alice", tc.comment)
+			ev := workflowEvent(event.DomainPR, "comment", "created", "pure-cmd-"+strings.ReplaceAll(tc.name, " ", "-"), 51, "alice")
+			ev.TriggerCommentID = c.ID
+			o.queueReplies("这不是精确合并命令，未执行合并。")
+			if err := sup.handle(ctx, ev); err != nil {
+				t.Fatalf("comment handle: %v", err)
+			}
+			// A later status event re-evaluates reviewers; the non-pure comment
+			// must not count as merge approval.
+			if err := sup.handle(ctx, workflowEvent(event.DomainPR, "status", "success", "pure-cmd-status-"+strings.ReplaceAll(tc.name, " ", "-"), 51, "gitea-actions")); err != nil {
+				t.Fatalf("status handle: %v", err)
+			}
+			if len(g.merges) != 0 {
+				t.Fatalf("non-pure merge comment must not approve/merge: merges=%d", len(g.merges))
+			}
+		})
+	}
+}
+
 func TestWorkflowStatusEventAutoMergesAfterCIFix(t *testing.T) {
 	g, o, sup, _ := newWorkflowFixture(t)
 	ctx := context.Background()

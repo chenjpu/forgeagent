@@ -1109,6 +1109,9 @@ func prInstructions(project *ProjectConfig, cfg *settings.PRWorkflowConfig, huma
 		}
 		out = append(out, fmt.Sprintf("New PR inline comment #%d by @%s at %s: %s", rc.ID, rc.User.Login, loc, excerpt(rc.Body, 1200)))
 	}
+	if project != nil && project.Workflow != nil && project.Workflow.SemanticIntentEnabled {
+		out = append(out, semanticPRInstructions(project, cfg))
+	}
 	return out
 }
 
@@ -1170,7 +1173,9 @@ func (s *Supervisor) humanMergeReady(ctx context.Context, gc *gitea.Client, proj
 		if rec.HeadBoundaryCommentID > 0 && c.ID <= rec.HeadBoundaryCommentID {
 			continue
 		}
-		if hasMergeCommand(c.Body, cfg.MergeCommands) {
+		// Only a pure merge-command comment counts as confirmation; substring
+		// hits such as "不可以合并" or "可以合并，但先改..." must never approve.
+		if mergeCommandOnly(c.Body, cfg.MergeCommands) {
 			approved[login] = true
 		}
 	}
