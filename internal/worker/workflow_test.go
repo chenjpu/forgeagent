@@ -2391,6 +2391,69 @@ func TestWorkflowHumanReviewMergeCommandComment(t *testing.T) {
 	}
 }
 
+func TestWorkflowMergedPRMergeCommandDoesNotPostIgnoredReply(t *testing.T) {
+	g, o, sup, store := newWorkflowFixture(t)
+	ctx := context.Background()
+	pr := gitea.PullRequest{Title: "PR merged race", State: "open", Mergeable: true, User: gitea.User{Login: "alice"}, CreatedAt: time.Now().UTC().Add(-time.Minute)}
+	pr.Head.Ref = "feat/merged-race"
+	pr.Head.SHA = "merged-race-sha"
+	pr.Base.Ref = "main"
+	pr.RequestedReviewers = []gitea.User{{Login: "alice"}}
+	pr.Labels = []gitea.Label{{ID: 4, Name: "status/needs-human-review"}}
+	g.seedPR(24, pr, gitea.Issue{State: "open", User: gitea.User{Login: "alice"}, Labels: pr.Labels})
+	g.status["merged-race-sha"] = "success"
+	cmd := g.addComment(24, "alice", "@agent 可合并")
+
+	// A concurrent review_request event processes first and merges the PR
+	// using the already-present pure merge command comment.
+	reviewEv := workflowEvent(event.DomainPR, "review_request", "review_requested", "merged-race-review", 24, "alice")
+	if err := sup.handle(ctx, reviewEv); err != nil {
+		t.Fatalf("review_request merge: %v", err)
+	}
+	if len(g.merges) != 1 {
+		t.Fatalf("expected review_request event to merge PR, merges=%d", len(g.merges))
+	}
+
+	// The comment.created event for the same merge command is delivered after
+	// the merge. It must be treated as already satisfied, with no ignored reply.
+	commentEv := workflowEvent(event.DomainPR, "comment", "created", "merged-race-comment", 24, "alice")
+	commentEv.TriggerCommentID = cmd.ID
+	if err := sup.handle(ctx, commentEv); err != nil {
+		t.Fatalf("comment after merge: %v", err)
+	}
+	if comments := g.commentsFor(24); len(comments) != 1 {
+		t.Fatalf("merged merge-command comment must not produce ignored reply: %+v", comments)
+	}
+	if len(o.prompts("ses_1")) != 0 {
+		t.Fatalf("merge command must not invoke model: %v", o.prompts("ses_1"))
+	}
+	if lookup, ok := store.(interface {
+		GetProcessedDelivery(string) (state.ProcessedDelivery, bool, error)
+	}); ok {
+		proc, found, err := lookup.GetProcessedDelivery("demo:merged-race-comment")
+		if err != nil || !found || proc.Reason != "workflow_handled: merge command already satisfied (PR merged)" {
+			t.Fatalf("processed comment delivery = %+v found=%v err=%v", proc, found, err)
+		}
+	}
+
+	// A normal @bot follow-up on the already merged PR should still receive
+	// the deterministic ignored/skip explanation.
+	late := g.addComment(24, "alice", "@agent 再改一下")
+	lateEv := workflowEvent(event.DomainPR, "comment", "created", "merged-race-late", 24, "alice")
+	lateEv.TriggerCommentID = late.ID
+	if err := sup.handle(ctx, lateEv); err != nil {
+		t.Fatalf("late mention after merge: %v", err)
+	}
+	comments := g.commentsFor(24)
+	if len(comments) != 3 {
+		t.Fatalf("late ordinary mention should still get ignored reply, comments=%+v", comments)
+	}
+	last := comments[len(comments)-1]
+	if last.User.Login != "botuser" || !strings.Contains(last.Body, "目标 PR 已合并或关闭") {
+		t.Fatalf("late mention ignored reply = %+v", last)
+	}
+}
+
 func TestWorkflowPostMergeCleanupDecision(t *testing.T) {
 	g, _, sup, _ := newWorkflowFixture(t)
 	ctx := context.Background()
