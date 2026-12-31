@@ -20,6 +20,7 @@ func workflowKitTemplateSetFromConfig(c *settings.WorkflowKitTemplatesConfig) *v
 		AgentsMd:          c.AGENTSMD,
 		SkillMd:           c.SkillMD,
 		OnboardingIssueMd: c.OnboardingMD,
+		WorkflowGuideMd:   c.WorkflowGuideMD,
 	}
 }
 
@@ -28,6 +29,7 @@ func workflowKitDefaultsSet() *v1.WorkflowKitTemplateSet {
 		AgentsMd:          defaultWorkflowKitAgentsTemplate,
 		SkillMd:           defaultWorkflowKitSkillTemplate,
 		OnboardingIssueMd: defaultWorkflowKitOnboardingTemplate,
+		WorkflowGuideMd:   defaultWorkflowGuideTemplate,
 	}
 }
 
@@ -42,13 +44,14 @@ func (h *connectService) GetWorkflowKitTemplates(ctx context.Context, _ *v1.GetW
 	}
 	override := doc.WorkflowKitTemplates
 	return &v1.GetWorkflowKitTemplatesResponse{
-		Revision:             doc.Revision,
-		Override:             workflowKitTemplateSetFromConfig(override),
-		Defaults:             workflowKitDefaultsSet(),
-		EffectiveVersion:     effectiveWorkflowKitTemplateVersionForConfig(override),
-		AgentsOverridden:     override != nil && strings.TrimSpace(override.AGENTSMD) != "",
-		SkillOverridden:      override != nil && strings.TrimSpace(override.SkillMD) != "",
-		OnboardingOverridden: override != nil && strings.TrimSpace(override.OnboardingMD) != "",
+		Revision:                doc.Revision,
+		Override:                workflowKitTemplateSetFromConfig(override),
+		Defaults:                workflowKitDefaultsSet(),
+		EffectiveVersion:        effectiveWorkflowKitTemplateVersionForConfig(override),
+		AgentsOverridden:        override != nil && strings.TrimSpace(override.AGENTSMD) != "",
+		SkillOverridden:         override != nil && strings.TrimSpace(override.SkillMD) != "",
+		OnboardingOverridden:    override != nil && strings.TrimSpace(override.OnboardingMD) != "",
+		WorkflowGuideOverridden: override != nil && strings.TrimSpace(override.WorkflowGuideMD) != "",
 	}, nil
 }
 
@@ -67,9 +70,10 @@ func (h *connectService) UpdateWorkflowKitTemplates(ctx context.Context, req *v1
 		return nil, connectErr(connect.CodeFailedPrecondition, "platform config revision changed; reload and retry")
 	}
 	in := &settings.WorkflowKitTemplatesConfig{
-		AGENTSMD:     req.GetAgentsMd(),
-		SkillMD:      req.GetSkillMd(),
-		OnboardingMD: req.GetOnboardingIssueMd(),
+		AGENTSMD:        req.GetAgentsMd(),
+		SkillMD:         req.GetSkillMd(),
+		OnboardingMD:    req.GetOnboardingIssueMd(),
+		WorkflowGuideMD: req.GetWorkflowGuideMd(),
 	}
 	if err := validateWorkflowKitTemplatesConfig(in); err != nil {
 		return nil, connectErr(connect.CodeInvalidArgument, err.Error())
@@ -82,10 +86,11 @@ func (h *connectService) UpdateWorkflowKitTemplates(ctx context.Context, req *v1
 		return nil, connectErr(connect.CodeUnavailable, "failed to save platform config")
 	}
 	s.audit(ctx, "config.workflow_kit_templates.update", "config:workflow_kit_templates",
-		fmt.Sprintf("revision=%d overridden=%t/%t/%t", saved.Revision,
+		fmt.Sprintf("revision=%d overridden=%t/%t/%t/%t", saved.Revision,
 			saved.WorkflowKitTemplates != nil && strings.TrimSpace(saved.WorkflowKitTemplates.AGENTSMD) != "",
 			saved.WorkflowKitTemplates != nil && strings.TrimSpace(saved.WorkflowKitTemplates.SkillMD) != "",
-			saved.WorkflowKitTemplates != nil && strings.TrimSpace(saved.WorkflowKitTemplates.OnboardingMD) != ""))
+			saved.WorkflowKitTemplates != nil && strings.TrimSpace(saved.WorkflowKitTemplates.OnboardingMD) != "",
+			saved.WorkflowKitTemplates != nil && strings.TrimSpace(saved.WorkflowKitTemplates.WorkflowGuideMD) != ""))
 	return &v1.UpdateWorkflowKitTemplatesResponse{
 		Revision:         saved.Revision,
 		Override:         workflowKitTemplateSetFromConfig(saved.WorkflowKitTemplates),
@@ -99,9 +104,9 @@ func (h *connectService) ResetWorkflowKitTemplate(ctx context.Context, req *v1.R
 	}
 	key := strings.ToLower(strings.TrimSpace(req.GetTemplate()))
 	switch key {
-	case "", "all", "agents_md", "skill_md", "onboarding_issue_md":
+	case "", "all", "agents_md", "skill_md", "onboarding_issue_md", "workflow_guide_md":
 	default:
-		return nil, connectErr(connect.CodeInvalidArgument, "template must be agents_md, skill_md, onboarding_issue_md or empty")
+		return nil, connectErr(connect.CodeInvalidArgument, "template must be agents_md, skill_md, onboarding_issue_md, workflow_guide_md or empty")
 	}
 	s := h.s
 	s.setupMu.Lock()
@@ -126,6 +131,8 @@ func (h *connectService) ResetWorkflowKitTemplate(ctx context.Context, req *v1.R
 		cur.SkillMD = ""
 	case "onboarding_issue_md":
 		cur.OnboardingMD = ""
+	case "workflow_guide_md":
+		cur.WorkflowGuideMD = ""
 	}
 	doc.WorkflowKitTemplates = normalizeWorkflowKitTemplatesConfig(cur)
 	saved, err := s.backend.SavePlatformConfig(doc)
@@ -159,9 +166,10 @@ func (h *connectService) PreviewWorkflowKitTemplate(ctx context.Context, req *v1
 		return nil, connectErr(connect.CodeNotFound, "project not found")
 	}
 	in := &settings.WorkflowKitTemplatesConfig{
-		AGENTSMD:     req.GetAgentsMd(),
-		SkillMD:      req.GetSkillMd(),
-		OnboardingMD: req.GetOnboardingIssueMd(),
+		AGENTSMD:        req.GetAgentsMd(),
+		SkillMD:         req.GetSkillMd(),
+		OnboardingMD:    req.GetOnboardingIssueMd(),
+		WorkflowGuideMD: req.GetWorkflowGuideMd(),
 	}
 	if err := validateWorkflowKitTemplatesConfig(in); err != nil {
 		return nil, connectErr(connect.CodeInvalidArgument, err.Error())

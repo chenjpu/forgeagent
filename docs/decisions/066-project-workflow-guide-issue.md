@@ -6,7 +6,7 @@ status: active
 tags: [project, workflow, guide, issue, pinned, locked, gitea, onboarding, control, worker]
 related: [37, 41, 60, 63, 65]
 changed_by: []
-code: [proto/forgeagent/v1/project.proto, internal/control/workflow_guide.go, internal/control/workflow_guide_test.go, internal/gitea/client.go, internal/gitea/pin_test.go, internal/gitea/lock_test.go, internal/worker/supervisor.go, internal/worker/workflow_guide_test.go, internal/settings/settings.go, web/src/pages/ProjectsPage.tsx, web/src/lib/i18n.ts]
+code: [proto/forgeagent/v1/project.proto, proto/forgeagent/v1/config.proto, internal/control/workflow_guide.go, internal/control/workflow_guide_body.go, internal/control/templates/workflow-kit/workflow-guide.md.tmpl, internal/control/workflow_guide_test.go, internal/control/workflow_kit_templates.go, internal/gitea/client.go, internal/gitea/pin_test.go, internal/gitea/lock_test.go, internal/worker/supervisor.go, internal/worker/workflow_guide_test.go, internal/settings/settings.go, web/src/pages/ProjectsPage.tsx, web/src/pages/PlatformSettingsPage.tsx, web/src/lib/i18n.ts]
 tests: [internal/control/workflow_guide_test.go, internal/gitea/pin_test.go, internal/gitea/lock_test.go, internal/worker/workflow_guide_test.go]
 ---
 
@@ -19,7 +19,9 @@ tests: [internal/control/workflow_guide_test.go, internal/gitea/pin_test.go, int
 项目需要一条置顶入口让参与者快速了解研发流程和精确命令，但现有 onboarding Issue 是固定模板生成流程，正文不反映 `triggers` / `workflow` 的生效命令，也没有置顶、锁定维护能力。新增由项目配置驱动的 workflow guide Issue，避免文档与 worker 实际行为漂移，并保证它是只读参考而不是讨论/回复入口。
 
 - **生成来源**：仅从控制面当前项目配置的规范化生效值渲染：bot 提及（含 `bot_username`）、`triggers.slash_commands` / `labels` / 布尔触发项、`workflow.design` 标签与 `start_commands`/`confirm_commands`（空值使用 worker 同源默认值）、`workflow.implementation` 与认领标签、`workflow.pr` 评审标签/自动合并策略/合并命令/默认评审人/高风险路径/收尾开关，以及 workflow kit 标签清单；不渲染 token、密码、env、原始 prompt 正文。
-- **唯一与幂等**：Issue 正文首行写入 `<!-- forgeagent:workflow-guide project=<id> template=v1 -->`；控制面扫描 open issues 复用同项目 marker 的 Issue，正文未变化不更新，变化则 `EditIssueBody` 原地更新，不重复创建。标题固定为 `[ForgeAgent] 研发流程与指令指南（<project_id>）`。
+- **唯一与幂等**：Issue 正文首行写入 `<!-- forgeagent:workflow-guide project=<id> template=<template_version> -->`（模板有效版本为 `v2-<模板内容哈希前8位>`）；控制面扫描 open issues 按 `<!-- forgeagent:workflow-guide project=<id> ` 前缀匹配旧/新模板版本 Issue，正文未变化不更新，变化则 `EditIssueBody` 原地更新，不重复创建。标题固定为 `[ForgeAgent] 研发流程与指令指南（<project_id>）`。
+- **系统模板可配置**：默认版式存放在 `internal/control/templates/workflow-kit/workflow-guide.md.tmpl` 并以 `go:embed` 加载；平台配置 `workflow_kit_templates.workflow_guide_md` 可平台级覆盖（与 AGENTS/SKILL/onboarding 模板共用配置校验、revision、审计、预览与恢复默认机制），控制台「平台设置 → 系统模板」提供编辑与按项目预览（预览文件包含 `workflow-guide.md`）；正文 marker 由服务端根据有效模板内容哈希自动注入，模板不得写入保留 marker。
+- **紧凑速查版式（v2）**：正文改为「研发流程速查」：顶部展示机器人、触发方式、自动认领、自动合并冷静期与默认评审人状态；Mermaid 三阶段泳道（阶段 1 Issue 设计 / 阶段 2 实现与 PR / 阶段 3 评审、合并与收尾）用 👤/🤖 和颜色区分人工节点与机器节点，保留设计审核/代码审核修改循环、两个条件均满足节点以及 CI 检测通过条件；下方为三阶段人机分工速查表、状态链路和边界说明，不包含可被误读为流程分支的侧边旁注节点。
 - **自动置顶**：通过 Gitea API 封装 `ListPinnedIssues`、`NewIssuePinsAllowed`、`PinIssue`、`MoveIssuePin`、`UnpinIssue`；同步后若未置顶先检查 `new_pin_allowed`，允许则调用 pin。置顶失败不阻断 Issue 创建/更新，返回 `pinned=false` 与 warning。
 - **自动锁定（不可编辑/回复）**：通过 Gitea API 封装 `LockIssue`（`PUT /issues/{index}/lock`，`lock_reason=resolved`）与 `UnlockIssue`，Issue 模型携带 `is_locked`；同步后若未锁定则调用 lock，使普通用户不能编辑或回复；已锁定的指南 Issue 仍可在配置变化时由控制面原地更新正文。锁定失败不阻断创建/更新与置顶，返回 `locked=false` 与 warning。
 - **API 与权限**：新增 Connect 接口 `ProjectService.SyncWorkflowGuideIssue`，仅 owner/admin 可调用；要求 `workflow.enabled=true` 且 Bot/Operator Gitea 凭据可用；失败使用泛化 Connect 错误，详细错误仅写控制面日志并记录 `project.workflow_guide.sync` 审计。

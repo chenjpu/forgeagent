@@ -873,9 +873,10 @@ const MaxWorkflowKitTemplateBytes = 128 * 1024
 // workflow-kit onboarding templates. Empty fields fall back to the embedded
 // defaults.
 type WorkflowKitTemplatesConfig struct {
-	AGENTSMD     string `json:"agents_md,omitempty"`
-	SkillMD      string `json:"skill_md,omitempty"`
-	OnboardingMD string `json:"onboarding_issue_md,omitempty"`
+	AGENTSMD        string `json:"agents_md,omitempty"`
+	SkillMD         string `json:"skill_md,omitempty"`
+	OnboardingMD    string `json:"onboarding_issue_md,omitempty"`
+	WorkflowGuideMD string `json:"workflow_guide_md,omitempty"`
 }
 
 // IsZero reports whether no template override is configured.
@@ -885,7 +886,8 @@ func (c *WorkflowKitTemplatesConfig) IsZero() bool {
 	}
 	return strings.TrimSpace(c.AGENTSMD) == "" &&
 		strings.TrimSpace(c.SkillMD) == "" &&
-		strings.TrimSpace(c.OnboardingMD) == ""
+		strings.TrimSpace(c.OnboardingMD) == "" &&
+		strings.TrimSpace(c.WorkflowGuideMD) == ""
 }
 
 // Document is the single platform configuration object persisted in KV under

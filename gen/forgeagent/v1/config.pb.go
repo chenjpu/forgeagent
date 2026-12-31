@@ -374,12 +374,13 @@ func (x *ListConfigRevisionsResponse) GetRevisions() []*ConfigRevision {
 	return nil
 }
 
-// WorkflowKitTemplateSet holds the three configurable workflow-kit templates.
+// WorkflowKitTemplateSet holds the configurable system templates.
 type WorkflowKitTemplateSet struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	AgentsMd          string                 `protobuf:"bytes,1,opt,name=agents_md,json=agentsMd,proto3" json:"agents_md,omitempty"`
 	SkillMd           string                 `protobuf:"bytes,2,opt,name=skill_md,json=skillMd,proto3" json:"skill_md,omitempty"`
 	OnboardingIssueMd string                 `protobuf:"bytes,3,opt,name=onboarding_issue_md,json=onboardingIssueMd,proto3" json:"onboarding_issue_md,omitempty"`
+	WorkflowGuideMd   string                 `protobuf:"bytes,4,opt,name=workflow_guide_md,json=workflowGuideMd,proto3" json:"workflow_guide_md,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -435,6 +436,13 @@ func (x *WorkflowKitTemplateSet) GetOnboardingIssueMd() string {
 	return ""
 }
 
+func (x *WorkflowKitTemplateSet) GetWorkflowGuideMd() string {
+	if x != nil {
+		return x.WorkflowGuideMd
+	}
+	return ""
+}
+
 type GetWorkflowKitTemplatesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -475,14 +483,15 @@ type GetWorkflowKitTemplatesResponse struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Revision int64                  `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
 	// override contains only platform-level overrides; empty fields use defaults.
-	Override             *WorkflowKitTemplateSet `protobuf:"bytes,2,opt,name=override,proto3" json:"override,omitempty"`
-	Defaults             *WorkflowKitTemplateSet `protobuf:"bytes,3,opt,name=defaults,proto3" json:"defaults,omitempty"`
-	EffectiveVersion     string                  `protobuf:"bytes,4,opt,name=effective_version,json=effectiveVersion,proto3" json:"effective_version,omitempty"`
-	AgentsOverridden     bool                    `protobuf:"varint,5,opt,name=agents_overridden,json=agentsOverridden,proto3" json:"agents_overridden,omitempty"`
-	SkillOverridden      bool                    `protobuf:"varint,6,opt,name=skill_overridden,json=skillOverridden,proto3" json:"skill_overridden,omitempty"`
-	OnboardingOverridden bool                    `protobuf:"varint,7,opt,name=onboarding_overridden,json=onboardingOverridden,proto3" json:"onboarding_overridden,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	Override                *WorkflowKitTemplateSet `protobuf:"bytes,2,opt,name=override,proto3" json:"override,omitempty"`
+	Defaults                *WorkflowKitTemplateSet `protobuf:"bytes,3,opt,name=defaults,proto3" json:"defaults,omitempty"`
+	EffectiveVersion        string                  `protobuf:"bytes,4,opt,name=effective_version,json=effectiveVersion,proto3" json:"effective_version,omitempty"`
+	AgentsOverridden        bool                    `protobuf:"varint,5,opt,name=agents_overridden,json=agentsOverridden,proto3" json:"agents_overridden,omitempty"`
+	SkillOverridden         bool                    `protobuf:"varint,6,opt,name=skill_overridden,json=skillOverridden,proto3" json:"skill_overridden,omitempty"`
+	OnboardingOverridden    bool                    `protobuf:"varint,7,opt,name=onboarding_overridden,json=onboardingOverridden,proto3" json:"onboarding_overridden,omitempty"`
+	WorkflowGuideOverridden bool                    `protobuf:"varint,8,opt,name=workflow_guide_overridden,json=workflowGuideOverridden,proto3" json:"workflow_guide_overridden,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *GetWorkflowKitTemplatesResponse) Reset() {
@@ -564,12 +573,20 @@ func (x *GetWorkflowKitTemplatesResponse) GetOnboardingOverridden() bool {
 	return false
 }
 
+func (x *GetWorkflowKitTemplatesResponse) GetWorkflowGuideOverridden() bool {
+	if x != nil {
+		return x.WorkflowGuideOverridden
+	}
+	return false
+}
+
 type UpdateWorkflowKitTemplatesRequest struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	ExpectedRevision  int64                  `protobuf:"varint,1,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
 	AgentsMd          string                 `protobuf:"bytes,2,opt,name=agents_md,json=agentsMd,proto3" json:"agents_md,omitempty"`
 	SkillMd           string                 `protobuf:"bytes,3,opt,name=skill_md,json=skillMd,proto3" json:"skill_md,omitempty"`
 	OnboardingIssueMd string                 `protobuf:"bytes,4,opt,name=onboarding_issue_md,json=onboardingIssueMd,proto3" json:"onboarding_issue_md,omitempty"`
+	WorkflowGuideMd   string                 `protobuf:"bytes,5,opt,name=workflow_guide_md,json=workflowGuideMd,proto3" json:"workflow_guide_md,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -628,6 +645,13 @@ func (x *UpdateWorkflowKitTemplatesRequest) GetSkillMd() string {
 func (x *UpdateWorkflowKitTemplatesRequest) GetOnboardingIssueMd() string {
 	if x != nil {
 		return x.OnboardingIssueMd
+	}
+	return ""
+}
+
+func (x *UpdateWorkflowKitTemplatesRequest) GetWorkflowGuideMd() string {
+	if x != nil {
+		return x.WorkflowGuideMd
 	}
 	return ""
 }
@@ -695,7 +719,8 @@ func (x *UpdateWorkflowKitTemplatesResponse) GetEffectiveVersion() string {
 type ResetWorkflowKitTemplateRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	ExpectedRevision int64                  `protobuf:"varint,1,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
-	// template is agents_md, skill_md, onboarding_issue_md, or empty for all.
+	// template is agents_md, skill_md, onboarding_issue_md, workflow_guide_md,
+	// or empty for all.
 	Template      string `protobuf:"bytes,2,opt,name=template,proto3" json:"template,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -871,6 +896,7 @@ type PreviewWorkflowKitTemplateRequest struct {
 	AgentsMd          string                 `protobuf:"bytes,2,opt,name=agents_md,json=agentsMd,proto3" json:"agents_md,omitempty"`
 	SkillMd           string                 `protobuf:"bytes,3,opt,name=skill_md,json=skillMd,proto3" json:"skill_md,omitempty"`
 	OnboardingIssueMd string                 `protobuf:"bytes,4,opt,name=onboarding_issue_md,json=onboardingIssueMd,proto3" json:"onboarding_issue_md,omitempty"`
+	WorkflowGuideMd   string                 `protobuf:"bytes,5,opt,name=workflow_guide_md,json=workflowGuideMd,proto3" json:"workflow_guide_md,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -929,6 +955,13 @@ func (x *PreviewWorkflowKitTemplateRequest) GetSkillMd() string {
 func (x *PreviewWorkflowKitTemplateRequest) GetOnboardingIssueMd() string {
 	if x != nil {
 		return x.OnboardingIssueMd
+	}
+	return ""
+}
+
+func (x *PreviewWorkflowKitTemplateRequest) GetWorkflowGuideMd() string {
+	if x != nil {
+		return x.WorkflowGuideMd
 	}
 	return ""
 }
@@ -1017,12 +1050,13 @@ const file_forgeagent_v1_config_proto_rawDesc = "" +
 	"\x05limit\x18\x01 \x01(\x05R\x05limit\"x\n" +
 	"\x1bListConfigRevisionsResponse\x12\x1c\n" +
 	"\tavailable\x18\x01 \x01(\bR\tavailable\x12;\n" +
-	"\trevisions\x18\x02 \x03(\v2\x1d.forgeagent.v1.ConfigRevisionR\trevisions\"\x80\x01\n" +
+	"\trevisions\x18\x02 \x03(\v2\x1d.forgeagent.v1.ConfigRevisionR\trevisions\"\xac\x01\n" +
 	"\x16WorkflowKitTemplateSet\x12\x1b\n" +
 	"\tagents_md\x18\x01 \x01(\tR\bagentsMd\x12\x19\n" +
 	"\bskill_md\x18\x02 \x01(\tR\askillMd\x12.\n" +
-	"\x13onboarding_issue_md\x18\x03 \x01(\tR\x11onboardingIssueMd\" \n" +
-	"\x1eGetWorkflowKitTemplatesRequest\"\xfd\x02\n" +
+	"\x13onboarding_issue_md\x18\x03 \x01(\tR\x11onboardingIssueMd\x12*\n" +
+	"\x11workflow_guide_md\x18\x04 \x01(\tR\x0fworkflowGuideMd\" \n" +
+	"\x1eGetWorkflowKitTemplatesRequest\"\xb9\x03\n" +
 	"\x1fGetWorkflowKitTemplatesResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x03R\brevision\x12A\n" +
 	"\boverride\x18\x02 \x01(\v2%.forgeagent.v1.WorkflowKitTemplateSetR\boverride\x12A\n" +
@@ -1030,12 +1064,14 @@ const file_forgeagent_v1_config_proto_rawDesc = "" +
 	"\x11effective_version\x18\x04 \x01(\tR\x10effectiveVersion\x12+\n" +
 	"\x11agents_overridden\x18\x05 \x01(\bR\x10agentsOverridden\x12)\n" +
 	"\x10skill_overridden\x18\x06 \x01(\bR\x0fskillOverridden\x123\n" +
-	"\x15onboarding_overridden\x18\a \x01(\bR\x14onboardingOverridden\"\xb8\x01\n" +
+	"\x15onboarding_overridden\x18\a \x01(\bR\x14onboardingOverridden\x12:\n" +
+	"\x19workflow_guide_overridden\x18\b \x01(\bR\x17workflowGuideOverridden\"\xe4\x01\n" +
 	"!UpdateWorkflowKitTemplatesRequest\x12+\n" +
 	"\x11expected_revision\x18\x01 \x01(\x03R\x10expectedRevision\x12\x1b\n" +
 	"\tagents_md\x18\x02 \x01(\tR\bagentsMd\x12\x19\n" +
 	"\bskill_md\x18\x03 \x01(\tR\askillMd\x12.\n" +
-	"\x13onboarding_issue_md\x18\x04 \x01(\tR\x11onboardingIssueMd\"\xb0\x01\n" +
+	"\x13onboarding_issue_md\x18\x04 \x01(\tR\x11onboardingIssueMd\x12*\n" +
+	"\x11workflow_guide_md\x18\x05 \x01(\tR\x0fworkflowGuideMd\"\xb0\x01\n" +
 	"\"UpdateWorkflowKitTemplatesResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x03R\brevision\x12A\n" +
 	"\boverride\x18\x02 \x01(\v2%.forgeagent.v1.WorkflowKitTemplateSetR\boverride\x12+\n" +
@@ -1050,13 +1086,14 @@ const file_forgeagent_v1_config_proto_rawDesc = "" +
 	"\x16WorkflowKitPreviewFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\tR\acontent\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xaa\x01\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xd6\x01\n" +
 	"!PreviewWorkflowKitTemplateRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1b\n" +
 	"\tagents_md\x18\x02 \x01(\tR\bagentsMd\x12\x19\n" +
 	"\bskill_md\x18\x03 \x01(\tR\askillMd\x12.\n" +
-	"\x13onboarding_issue_md\x18\x04 \x01(\tR\x11onboardingIssueMd\"\x8e\x01\n" +
+	"\x13onboarding_issue_md\x18\x04 \x01(\tR\x11onboardingIssueMd\x12*\n" +
+	"\x11workflow_guide_md\x18\x05 \x01(\tR\x0fworkflowGuideMd\"\x8e\x01\n" +
 	"\"PreviewWorkflowKitTemplateResponse\x12+\n" +
 	"\x11effective_version\x18\x01 \x01(\tR\x10effectiveVersion\x12;\n" +
 	"\x05files\x18\x02 \x03(\v2%.forgeagent.v1.WorkflowKitPreviewFileR\x05files2\xfc\x04\n" +

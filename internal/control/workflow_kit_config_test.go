@@ -116,15 +116,17 @@ func TestWorkflowKitTemplatesConfigRPCs(t *testing.T) {
 		AgentsMd          string `json:"agentsMd"`
 		SkillMd           string `json:"skillMd"`
 		OnboardingIssueMd string `json:"onboardingIssueMd"`
+		WorkflowGuideMd   string `json:"workflowGuideMd"`
 	}
 	var got struct {
-		Revision             string      `json:"revision"`
-		Override             templateSet `json:"override"`
-		Defaults             templateSet `json:"defaults"`
-		EffectiveVersion     string      `json:"effectiveVersion"`
-		AgentsOverridden     bool        `json:"agentsOverridden"`
-		SkillOverridden      bool        `json:"skillOverridden"`
-		OnboardingOverridden bool        `json:"onboardingOverridden"`
+		Revision                string      `json:"revision"`
+		Override                templateSet `json:"override"`
+		Defaults                templateSet `json:"defaults"`
+		EffectiveVersion        string      `json:"effectiveVersion"`
+		AgentsOverridden        bool        `json:"agentsOverridden"`
+		SkillOverridden         bool        `json:"skillOverridden"`
+		OnboardingOverridden    bool        `json:"onboardingOverridden"`
+		WorkflowGuideOverridden bool        `json:"workflowGuideOverridden"`
 	}
 	resp, body := rpcCall(t, ts.URL, "/forgeagent.v1.ConfigService/GetWorkflowKitTemplates", adminAuth, map[string]any{})
 	if resp.StatusCode != http.StatusOK {
@@ -133,16 +135,18 @@ func TestWorkflowKitTemplatesConfigRPCs(t *testing.T) {
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatalf("decode get templates: %v\n%s", err, body)
 	}
-	if got.Revision != "1" || got.Override.AgentsMd != "" || got.Defaults.AgentsMd == "" ||
-		!strings.HasPrefix(got.EffectiveVersion, "v2-") || got.AgentsOverridden || got.SkillOverridden || got.OnboardingOverridden {
+	if got.Revision != "1" || got.Override.AgentsMd != "" || got.Defaults.AgentsMd == "" || got.Defaults.WorkflowGuideMd == "" ||
+		!strings.HasPrefix(got.EffectiveVersion, "v2-") || got.AgentsOverridden || got.SkillOverridden || got.OnboardingOverridden || got.WorkflowGuideOverridden {
 		t.Fatalf("initial templates response = %+v", got)
 	}
 	defaultVersion := got.EffectiveVersion
 
 	customAgents := "# Custom {{.project_id}}\n\n{{.repo}}\n"
+	customGuide := "# Custom guide {{.project_id}}\n\n{{.repo}}\n"
 	previewReq := map[string]any{
-		"projectId": "demo",
-		"agentsMd":  customAgents,
+		"projectId":       "demo",
+		"agentsMd":        customAgents,
+		"workflowGuideMd": customGuide,
 	}
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.ConfigService/PreviewWorkflowKitTemplate", adminAuth, previewReq)
 	if resp.StatusCode != http.StatusOK {
@@ -170,8 +174,13 @@ func TestWorkflowKitTemplatesConfigRPCs(t *testing.T) {
 			t.Fatalf("preview AGENTS missing %q:\n%s", want, previewFiles["AGENTS.md"])
 		}
 	}
-	if !strings.Contains(previewFiles["onboarding-issue.md"], "forgeagent:onboarding project=demo template="+preview.EffectiveVersion) {
+	if !strings.Contains(previewFiles["onboarding-issue.md"], "forgeagent:onboarding project=demo template=v2-") {
 		t.Fatalf("preview onboarding missing marker:\n%s", previewFiles["onboarding-issue.md"])
+	}
+	if !strings.Contains(previewFiles["workflow-guide.md"], "<!-- forgeagent:workflow-guide project=demo template=v2-") ||
+		!strings.Contains(previewFiles["workflow-guide.md"], "# Custom guide demo") ||
+		!strings.Contains(previewFiles["workflow-guide.md"], "AI/demo") {
+		t.Fatalf("preview workflow guide missing marker/content:\n%s", previewFiles["workflow-guide.md"])
 	}
 
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.ConfigService/PreviewWorkflowKitTemplate", adminAuth, map[string]any{
@@ -186,6 +195,7 @@ func TestWorkflowKitTemplatesConfigRPCs(t *testing.T) {
 		"agentsMd":          customAgents,
 		"skillMd":           "",
 		"onboardingIssueMd": "",
+		"workflowGuideMd":   customGuide,
 	}
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.ConfigService/UpdateWorkflowKitTemplates", adminAuth, updateReq)
 	if resp.StatusCode != http.StatusOK {
@@ -199,11 +209,11 @@ func TestWorkflowKitTemplatesConfigRPCs(t *testing.T) {
 	if err := json.Unmarshal(body, &updated); err != nil {
 		t.Fatalf("decode update: %v\n%s", err, body)
 	}
-	if updated.Revision != "2" || updated.Override.AgentsMd != customAgents || updated.EffectiveVersion != preview.EffectiveVersion {
+	if updated.Revision != "2" || updated.Override.AgentsMd != customAgents || updated.Override.WorkflowGuideMd != customGuide || updated.EffectiveVersion != preview.EffectiveVersion {
 		t.Fatalf("updated response = %+v (preview version %q)", updated, preview.EffectiveVersion)
 	}
 	saved, found, err := mem.LoadPlatformConfig()
-	if err != nil || !found || saved.Revision != 2 || saved.WorkflowKitTemplates == nil || saved.WorkflowKitTemplates.AGENTSMD != customAgents {
+	if err != nil || !found || saved.Revision != 2 || saved.WorkflowKitTemplates == nil || saved.WorkflowKitTemplates.AGENTSMD != customAgents || saved.WorkflowKitTemplates.WorkflowGuideMD != customGuide {
 		t.Fatalf("saved document = %+v found=%v err=%v", saved, found, err)
 	}
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.ConfigService/GetWorkflowKitTemplates", adminAuth, map[string]any{})
@@ -213,7 +223,8 @@ func TestWorkflowKitTemplatesConfigRPCs(t *testing.T) {
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Revision != "2" || got.Override.AgentsMd != customAgents || !got.AgentsOverridden || got.SkillOverridden || got.EffectiveVersion != preview.EffectiveVersion {
+	if got.Revision != "2" || got.Override.AgentsMd != customAgents || got.Override.WorkflowGuideMd != customGuide ||
+		!got.AgentsOverridden || !got.WorkflowGuideOverridden || got.SkillOverridden || got.EffectiveVersion != preview.EffectiveVersion {
 		t.Fatalf("get after update = %+v", got)
 	}
 
@@ -230,6 +241,12 @@ func TestWorkflowKitTemplatesConfigRPCs(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "invalid_argument") {
 		t.Fatalf("invalid update should fail invalid_argument: %d %s", resp.StatusCode, body)
 	}
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.ConfigService/UpdateWorkflowKitTemplates", adminAuth, map[string]any{
+		"expectedRevision": 2, "workflowGuideMd": "{{.bad_key}}",
+	})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "invalid_argument") {
+		t.Fatalf("invalid guide update should fail invalid_argument: %d %s", resp.StatusCode, body)
+	}
 
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.ConfigService/ResetWorkflowKitTemplate", adminAuth, map[string]any{
 		"expectedRevision": 2, "template": "agents_md",
@@ -245,11 +262,28 @@ func TestWorkflowKitTemplatesConfigRPCs(t *testing.T) {
 	if err := json.Unmarshal(body, &reset); err != nil {
 		t.Fatal(err)
 	}
-	if reset.Revision != "3" || reset.Override.AgentsMd != "" || reset.EffectiveVersion != defaultVersion {
-		t.Fatalf("reset response = %+v default=%q", reset, defaultVersion)
+	if reset.Revision != "3" || reset.Override.AgentsMd != "" || reset.Override.WorkflowGuideMd != customGuide {
+		t.Fatalf("reset agents response = %+v", reset)
 	}
 	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.ConfigService/ResetWorkflowKitTemplate", adminAuth, map[string]any{
-		"expectedRevision": 3, "template": "unknown",
+		"expectedRevision": 3, "template": "workflow_guide_md",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("Reset workflow guide = %d %s", resp.StatusCode, body)
+	}
+	reset = struct {
+		Revision         string      `json:"revision"`
+		Override         templateSet `json:"override"`
+		EffectiveVersion string      `json:"effectiveVersion"`
+	}{}
+	if err := json.Unmarshal(body, &reset); err != nil {
+		t.Fatal(err)
+	}
+	if reset.Revision != "4" || reset.Override.WorkflowGuideMd != "" || reset.EffectiveVersion != defaultVersion {
+		t.Fatalf("reset guide response = %+v default=%q", reset, defaultVersion)
+	}
+	resp, body = rpcCall(t, ts.URL, "/forgeagent.v1.ConfigService/ResetWorkflowKitTemplate", adminAuth, map[string]any{
+		"expectedRevision": 4, "template": "unknown",
 	})
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "invalid_argument") {
 		t.Fatalf("unknown reset key should fail invalid_argument: %d %s", resp.StatusCode, body)

@@ -53,22 +53,33 @@ func guideTestProject(giteaURL string) settings.Project {
 
 func TestBuildWorkflowGuideIssueBody(t *testing.T) {
 	p := guideTestProject("https://git.example")
-	title, body := buildWorkflowGuideIssueBody(p)
+	title, body, err := buildWorkflowGuideIssueBody(p, nil)
+	if err != nil {
+		t.Fatalf("build guide: %v", err)
+	}
 	if title != "[ForgeAgent] 研发流程与指令指南（demo）" {
 		t.Fatalf("title = %q", title)
 	}
 	for _, want := range []string{
-		"<!-- forgeagent:workflow-guide project=demo template=v1 -->",
-		"Demo Project", "o/r", "@opencode", "@agent", "/agent", "ai-assist", "needs-ai",
+		"<!-- forgeagent:workflow-guide project=demo template=v2-",
+		"Demo Project", "@opencode", "@agent", "/agent", "ai-assist", "needs-ai",
 		"`start-design-x`", "`开始设计-x`", "`confirm-design-x`", "`确认设计-x`",
 		"`wf/designing`", "`wf/design-review`", "`wf/design-approved`",
 		"`wf/implementing`", "`wf/human-review`", "`lgtm`", "`/ship`",
 		"`internal/auth/`", "`migrations/`", "`alice`", "`bot/`",
 		"自动合并", "冷静期 `2m`", "squash", "已启用",
+		"**图例：👤 需要人参与 · 🤖 ForgeAgent 自动完成**",
+		"阶段 1 · Issue 设计", "阶段 2 · 实现与 PR", "阶段 3 · 评审、合并与收尾",
+		"👤 ③ 设计审核", "👤 ⑥ 代码审核", "明确指定审核人", "CI 检测通过",
+		"CI -.-> H", "CI -.-> M", "否：无评审标签且非高风险",
+		"合并条件均满足", "classDef human", "classDef bot", "pr.default_reviewers",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("guide body missing %q:\n%s", want, body)
 		}
+	}
+	if strings.Contains(body, "{{") {
+		t.Fatalf("guide body contains unrendered placeholder:\n%s", body)
 	}
 	for _, secret := range []string{
 		"operator-secret-xyz", "bot-secret-abc", "hook-secret-def",
@@ -76,6 +87,56 @@ func TestBuildWorkflowGuideIssueBody(t *testing.T) {
 	} {
 		if strings.Contains(body, secret) {
 			t.Fatalf("guide body leaked %q:\n%s", secret, body)
+		}
+	}
+}
+
+func TestBuildWorkflowGuideIssueBodyUsesConfiguredTemplate(t *testing.T) {
+	p := guideTestProject("https://git.example")
+	custom := "# 自定义指南 {{.project_id}}\n\n{{.start_commands}}\n\n{{.confirm_commands}}\n"
+	tpl := &settings.WorkflowKitTemplatesConfig{WorkflowGuideMD: custom}
+	if err := validateWorkflowKitTemplatesConfig(tpl); err != nil {
+		t.Fatalf("validate guide template: %v", err)
+	}
+	_, body, err := buildWorkflowGuideIssueBody(p, tpl)
+	if err != nil {
+		t.Fatalf("build custom guide: %v", err)
+	}
+	version := effectiveWorkflowGuideTemplateVersion(custom)
+	for _, want := range []string{
+		"<!-- forgeagent:workflow-guide project=demo template=" + version + " -->",
+		"# 自定义指南 demo",
+		"`start-design-x`", "`confirm-design-x`",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("custom guide missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "{{") || strings.Contains(body, "}}") {
+		t.Fatalf("custom guide has unrendered placeholder:\n%s", body)
+	}
+	bad := &settings.WorkflowKitTemplatesConfig{WorkflowGuideMD: "{{.missing_field}}"}
+	if err := validateWorkflowKitTemplatesConfig(bad); err == nil {
+		t.Fatal("invalid guide template should fail validation")
+	}
+}
+
+func TestWorkflowGuideMarkerPrefixMatchesPriorTemplateVersions(t *testing.T) {
+	prefix := workflowGuideMarkerPrefix("demo")
+	for _, body := range []string{
+		"<!-- forgeagent:workflow-guide project=demo template=v1 -->\n",
+		"<!-- forgeagent:workflow-guide project=demo template=v2 -->\n",
+	} {
+		if !strings.Contains(body, prefix) {
+			t.Fatalf("prefix %q should match %q", prefix, body)
+		}
+	}
+	for _, body := range []string{
+		"<!-- forgeagent:workflow-guide project=demo2 template=v2 -->\n",
+		"<!-- forgeagent:workflow-guide project=other template=v2 -->\n",
+	} {
+		if strings.Contains(body, prefix) {
+			t.Fatalf("prefix %q must not match %q", prefix, body)
 		}
 	}
 }
@@ -274,7 +335,7 @@ func TestSyncWorkflowGuideIssueCreatesUpdatesAndPins(t *testing.T) {
 	fake.mu.Lock()
 	issue := fake.issues[77]
 	if fake.createCount != 1 || fake.pinCount != 1 || fake.lockCount != 1 || issue == nil || !issue.IsLocked ||
-		!strings.Contains(issue.Body, "<!-- forgeagent:workflow-guide project=demo template=v1 -->") ||
+		!strings.Contains(issue.Body, "<!-- forgeagent:workflow-guide project=demo template=v2-") ||
 		!strings.Contains(issue.Body, "`start-design-x`") {
 		fake.mu.Unlock()
 		t.Fatalf("created issue = %+v fake=%+v", issue, fake)
