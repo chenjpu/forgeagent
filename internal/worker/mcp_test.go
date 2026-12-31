@@ -47,10 +47,10 @@ func TestEnsureMCPRegistersAndReusesRuntimeServer(t *testing.T) {
 		Token: "secret-token", AllowedTools: []string{"issue_read", "list_issues"},
 	}
 	sup := &Supervisor{
-		oc:           opencode.NewClient(srv.URL, "", "general"),
+		oc:             opencode.NewClient(srv.URL, "", "general"),
 		workerSettings: settings.WorkerSettings{MCP: cfg},
-		mcpApplied:   map[string]string{},
-		logf:         func(string, ...any) {},
+		mcpApplied:     map[string]string{},
+		logf:           func(string, ...any) {},
 	}
 	dir := filepath.Join(t.TempDir(), "ws")
 	if err := sup.ensureMCP(context.Background(), dir, cfg); err != nil {
@@ -61,7 +61,7 @@ func TestEnsureMCPRegistersAndReusesRuntimeServer(t *testing.T) {
 	}
 	conf, _ := lastBody["config"].(map[string]any)
 	headers, _ := conf["headers"].(map[string]any)
-	if conf["url"] != cfg.URL || headers["Authorization"] != "Bearer secret-token" || conf["oauth"] != false {
+	if conf["url"] != cfg.URL || headers["Authorization"] != "Bearer secret-token" || conf["oauth"] != false || conf["codemode"] != false {
 		t.Fatalf("runtime mcp config = %v", lastBody)
 	}
 	if err := sup.ensureMCP(context.Background(), dir, cfg); err != nil {
@@ -78,6 +78,14 @@ func TestEnsureMCPRegistersAndReusesRuntimeServer(t *testing.T) {
 	if putCount != 2 {
 		t.Fatalf("changed token should replace runtime server, putCount=%d", putCount)
 	}
+	changedTools := *cfg
+	changedTools.AllowedTools = []string{"issue_read", "actions_run_read"}
+	if err := sup.ensureMCP(context.Background(), dir, &changedTools); err != nil {
+		t.Fatalf("changed tools ensureMCP: %v", err)
+	}
+	if putCount != 3 {
+		t.Fatalf("changed allowed_tools should replace runtime server, putCount=%d", putCount)
+	}
 }
 
 func TestSessionPermissionsWithMCPWhitelist(t *testing.T) {
@@ -86,17 +94,17 @@ func TestSessionPermissionsWithMCPWhitelist(t *testing.T) {
 		AllowedTools: []string{"issue_read", "list_issues"},
 	}
 	rules := buildSessionPermissionsWithMCP(settings.ToolProfileReadOnly, nil, "/ws", cfg)
-	if !permissionsAllow(rules, "mcp__forgeagent-gitea__issue_read", "*") {
+	if !permissionsAllow(rules, "forgeagent-gitea_issue_read", "*") {
 		t.Fatal("allowed MCP read tool denied")
 	}
-	if permissionsAllow(rules, "mcp__forgeagent-gitea__issue_write", "*") {
+	if permissionsAllow(rules, "forgeagent-gitea_issue_write", "*") {
 		t.Fatal("unlisted MCP write tool allowed")
 	}
 	disabled := &settings.MCPConfig{Enabled: false, ServerName: "forgeagent-gitea"}
 	rules = buildSessionPermissionsWithMCP(settings.ToolProfileCustom,
-		[]settings.PermissionRule{{Action: "mcp__forgeagent-gitea__issue_read", Resource: "*", Effect: "allow"}},
+		[]settings.PermissionRule{{Action: "forgeagent-gitea_issue_read", Resource: "*", Effect: "allow"}},
 		"/ws", disabled)
-	if permissionsAllow(rules, "mcp__forgeagent-gitea__issue_read", "*") {
+	if permissionsAllow(rules, "forgeagent-gitea_issue_read", "*") {
 		t.Fatal("disabled MCP should deny MCP tools even with explicit allow")
 	}
 }
